@@ -12,6 +12,7 @@ export interface CliAction {
   node: string;
   method: string;
   feature?: Feature;
+  input?: unknown;
 }
 export type TerminalStart = {argv: string[]; env: Record<string, string>} | {cli: {node: string; method: string; input: unknown; mode?: "pipe" | "terminal"; stdin?: "keyboard" | "file"; stdout?: "screen" | "download"}; upload?: File; destination?: FileSystemFileHandle};
 

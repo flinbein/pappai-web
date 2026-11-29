@@ -47,11 +47,11 @@ export function TerminalProvider({children, nodes, shellVisible, actionVisible, 
   )}</AttachTerminal.Provider>;
 }
 
-export function TerminalSlot({node, method, feature}: Partial<CliAction>) {
+export function TerminalSlot({node, method, feature,input}: Partial<CliAction>) {
   const outlet = useRef<HTMLDivElement>(null);
   const attach = useContext(AttachTerminal)!;
   const entryKey = useLocation().key;
-  useLayoutEffect(() => attach(outlet.current!, entryKey, node && method ? {node, method, feature} : undefined),
-    [attach, entryKey, node, method, feature]);
+  useLayoutEffect(() => attach(outlet.current!, entryKey, node && method ? {node, method, feature,input} : undefined),
+    [attach, entryKey, node, method, feature,input]);
   return <div className="terminal-outlet" ref={outlet}/>;
 }

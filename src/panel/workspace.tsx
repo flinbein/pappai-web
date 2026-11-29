@@ -216,7 +216,7 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
       </nav>
     </aside>
     {nodeRoute && (selectedNode
-      ? <NodePanel key={selectedNode.id} node={selectedNode} nodes={nodes}
+      ? <NodePanel key={selectedNode.id} node={selectedNode} nodes={nodes} user={session.user!}
           action={action} chooseAction={next => void navigate(nodePath(selectedNode.id) + (next ? '/' + next : ''))}
           refresh={refresh} reply={replies[selectedNode.id]} updateReply={reply =>
             setReplies(previous => ({ ...previous, [selectedNode.id]: reply }))} />

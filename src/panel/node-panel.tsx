@@ -4,6 +4,9 @@ import type { Catalog, DirectoryNode, Status } from './api';
 import { Action, Form, Submit, useMounted } from './controls';
 import { snapshotReader } from './refresh-snapshot';
 import { usePappaiEvent } from './use-pappai-event';
+import {OptionsEditor,type Options} from './app-configuration';
+import {ManifestEditor,type Template} from './app-manifest';
+import {UserEnv} from './user-env';
 import { AppManagement } from './app-management';
 import { canCreate, choices, CreateNode } from './create-node';
 import { FeatureLinks, Method } from './features';
@@ -42,6 +45,7 @@ function Chat({ id, version, reply, updateReply }: ChatProps) {
 }
 
 interface Props {
+  user:string;
   node: DirectoryNode;
   nodes: DirectoryNode[];
   action: string;
@@ -59,7 +63,7 @@ function decodeAction(action: string) {
   }
 }
 
-export function NodePanel({ node, nodes, action, chooseAction, refresh, reply, updateReply }: Props) {
+export function NodePanel({ user, node, nodes, action, chooseAction, refresh, reply, updateReply }: Props) {
   const [status, setStatus] = useState(node.status);
   const [catalog, setCatalog] = useState<Catalog>();
   const [error, setError] = useState('');
@@ -80,6 +84,19 @@ export function NodePanel({ node, nodes, action, chooseAction, refresh, reply, u
   const createChoices = catalog ? choices.filter(([kind]) => canCreate(kind, catalog)) : [];
   const lifecycle = supports(catalog, '$.lifecycle');
   const manageApp = supports(catalog, '$.app');
+  const [revision,setRevision]=useState(0);
+  const [templates,setTemplates]=useState<Template[]>([]);
+  const [options,setOptions]=useState<Options>();
+  const [optionsError,setOptionsError]=useState('');
+  useEffect(()=>{
+    if(!manageApp) return;
+    let active=true;
+    if(catalog?.['$.app.manifest.template.list']) call<Template[]>(id,'$.app.manifest.template.list')
+      .then(t=>{if(active)setTemplates(t);}).catch(e=>{if(active)setError(errorMessage(e));});
+    call<{options:Options}>(id,'$.app.options.get').then(r=>{if(active){setOptions(r.options);setOptionsError('');}})
+      .catch(e=>{if(active){setOptions(undefined);setOptionsError(errorMessage(e));}});
+    return ()=>{active=false;};
+  },[id,manageApp,catalog,revision,runnerRevision]);
   const manageProfile = supports(catalog, '$.profile');
   const setPermissions = catalog?.['$.permissions.set'];
   const editPermissions = supports(catalog, '$.permissions') && setPermissions?.type === 'method';
@@ -108,17 +125,28 @@ export function NodePanel({ node, nodes, action, chooseAction, refresh, reply, u
   const kind = createChoices.find(([value]) => value === name)?.[0];
   const contract = catalog && name && Object.hasOwn(catalog, name) ? catalog[name] : undefined;
 
+  const selectedTemplate=section==='template' && segments.length===3 ? templates.find(t=>t.runner===name && t.template===segments[2]):undefined;
+  const cliInput=useMemo(()=>selectedTemplate?{runner:selectedTemplate.runner,template:selectedTemplate.template}:undefined,[selectedTemplate]);
+  function saved(){setRevision(n=>n+1);void getCatalog(id).then(setCatalog).catch(e=>setError(errorMessage(e)));}
   function renderAction() {
     if (!catalog) return error ? null : <p role="status">Loading actions…</p>;
+    if(manageApp && (selectedTemplate || section==='manifest' && segments.length===2 && ['file','json'].includes(name) || section==='manage' && segments.length===1)) {
+      if(selectedTemplate?.type==='cli') return <TerminalSlot node={id} method="$.app.manifest.template.setup"
+        feature={catalog['$.app.manifest.template.setup']} input={cliInput}/>;
+      const kind=selectedTemplate?'template':section==='manage'?'json':name;
+      return <ManifestEditor key={action} id={id} user={user} kind={kind} runner={selectedTemplate?.runner} template={selectedTemplate?.template}
+        title={selectedTemplate?.name??(kind==='file'?'From file':'Custom JSON')} status={status} saved={saved}
+        subscriptions={catalog['$.subscriptions.set']?()=>chooseAction('methods/'+encodeURIComponent('$.subscriptions.set')):undefined}/>;
+    }
     if (segments.length === 1) {
+      if(section==='environment' && type==='user' && catalog['$.user.env.list']) return <UserEnv id={id}/>;
+      if(section==='options' && manageApp) return options ? <OptionsEditor id={id} options={options} saved={saved}/> :
+        <p role="status">{optionsError||'Loading options…'}</p>;
       if (section === 'runners' && manageRunners) return <RunnerInstallerSlot node={id} catalog={catalog} />;
       if (section === 'permissions' && editPermissions) {
         const get = catalog['$.permissions.get'];
         return <Permissions id={id} getVersion={get?.type === 'method' ? get.version : undefined}
           setVersion={setPermissions.version} refresh={refresh} />;
-      }
-      if (section === 'manage' && manageApp) {
-        return <AppManagement nodes={nodes} id={id} refresh={refresh} feedback={setError} {...lifecycleProps} onCatalog={setCatalog} />;
       }
       if (section === 'profile' && manageProfile) {
         return <Profile id={id} nodes={nodes} {...lifecycleProps} feedback={setError}
@@ -151,17 +179,19 @@ export function NodePanel({ node, nodes, action, chooseAction, refresh, reply, u
       {hasChildren && <section id="children"><h2>Child nodes</h2>
         <p id="child-count">Visible child nodes: {nodes.filter(n => n.parentId === id).length}</p>
       </section>}
-      {lifecycle && <section aria-label="Lifecycle"><h2>Lifecycle</h2><div className="app-actions">
+      {manageApp && <AppManagement nodes={nodes} id={id} refresh={async()=>{await refresh();setRevision(n=>n+1);}} feedback={setError}
+        {...lifecycleProps} onCatalog={setCatalog} navigation={navigation} revision={revision} templates={templates} options={options}/>}
+      {type==='user' && catalog?.['$.user.env.list'] && <NodeActionLink {...navigation} path="environment">Terminal environment</NodeActionLink>}
+      {lifecycle && !manageApp && <section aria-label="Lifecycle"><h2>Lifecycle</h2><div className="app-actions">
         <Action id="lifecycle-start" disabled={status === 'working' || status === 'stopping'}
           feedback={setError} run={() => changeLifecycle('start')}>Start</Action>
         <Action id="lifecycle-stop" className="secondary" disabled={status === 'stopped' || status === 'stopping'}
           feedback={setError} run={() => changeLifecycle('stop')}>Stop</Action>
       </div></section>}
-      {(createChoices.length > 0 || chat || manageApp || manageProfile || manageRunners || editPermissions || cliShortcuts.length > 0) && <section id="actions">
+      {(createChoices.length > 0 || chat || manageProfile || manageRunners || editPermissions || cliShortcuts.length > 0) && <section id="actions">
         <h2>Actions</h2>
         <ul className="action-list">
           {chat && <li><NodeActionLink {...navigation} id="show-chat" path="chat">Message agent</NodeActionLink></li>}
-          {manageApp && <li><NodeActionLink {...navigation} id="show-management" path="manage">Manage APP</NodeActionLink></li>}
           {manageProfile && <li><NodeActionLink {...navigation} id="show-profile" path="profile">Profile settings</NodeActionLink></li>}
           {manageRunners && <li><NodeActionLink {...navigation} id="show-runners" path="runners">Manage runners</NodeActionLink></li>}
           {editPermissions && <li><NodeActionLink {...navigation} path="permissions">Edit permissions</NodeActionLink></li>}
@@ -175,7 +205,7 @@ export function NodePanel({ node, nodes, action, chooseAction, refresh, reply, u
       {catalog ? <FeatureLinks {...navigation} catalog={catalog} /> : !error && <p role="status">Loading help…</p>}
       {!action && <p id="node-error" role="alert">{error}</p>}
     </section>
-    {action && <section className={'action-column' + (section === 'methods' && streamed(contract || undefined) ? ' cli-action-column' : '')} aria-label="Node action">
+    {action && <section className={'action-column' + ((section === 'methods' && streamed(contract || undefined) || selectedTemplate?.type==='cli') ? ' cli-action-column' : '')} aria-label="Node action">
       {renderAction()}
       <p id="node-error" role="alert">{error}</p>
     </section>}

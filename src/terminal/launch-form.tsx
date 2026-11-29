@@ -26,7 +26,7 @@ export function LaunchForm({action, visible, theme, chooseTheme, defaultSandbox,
   const schema = action?.feature?.schema?.input;
   const validate = useMemo(() => inputValidator(schema), [schema]);
   const stream = action?.feature?.type === 'method';
-  const [draft, setDraft] = useState('{}');
+  const [draft, setDraft] = useState(()=>JSON.stringify(action?.input??{},null,2));
   const [usePipe, setUsePipe] = useState(false);
   const [upload, setUpload] = useState<File>();
   const [download, setDownload] = useState(false);

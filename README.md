@@ -4,7 +4,9 @@ The workspace panel and interactive terminal for [pappai](https://github.com/fli
 
 The second column also offers controls for the system interfaces advertised by this node. For example, a supported `$.lifecycle` version supplies Start and Stop, and `$.children` supplies creation forms. The controller checks each call against the current permissions. A service with an unfamiliar version can still be explored through its documentation and generic method forms.
 
-On an APP, open **Manage APP** to select the named manifest configuration, compatible runner and authorization profile. Options are stored on the APP. Secret fields can be replaced or cleared without revealing saved values.
+Select an APP to see its status, last issue, lifecycle controls, runner configuration and authorization profile. Open **Manifest** and choose **From file**, **Custom JSON** or an installed runner template. A file source follows the chosen server file. Browse directories visible to the signed-in USER or enter an absolute path. The APP needs its own file access. Form templates offer **Preview JSON** and **Apply**. Editing a field clears the preview. CLI templates open a terminal launcher. Applying to a running APP asks for confirmation.
+
+**Options** shows how many declared values block startup. Edit values, clear an override or restore a manifest default, then choose **Save changes** to apply the edits together. Stored secrets stay hidden. Select a USER and open **Terminal environment** to manage variables for newly launched shell terminals. An empty value is saved as an empty string. Use **Remove** to delete a variable.
 
 For pipe methods, use a file as standard input or save standard output to a file. Standard error stays on screen. With keyboard input, Ctrl+D closes stdin. Where a file picker is available, the shared worker streams the result to the chosen file. Other browsers use an ordinary download.
 

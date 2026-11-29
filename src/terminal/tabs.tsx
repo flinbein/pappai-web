@@ -355,7 +355,7 @@ export default function TerminalTabs({nodes, action, entryKey, visible, canChoos
       })}
       <div id="terminal-launch" role="tabpanel" aria-labelledby="new-terminal" style={{order:slides.length}}
         hidden={!ready || !visible || selected !== null} inert={!ready || !visible || selected !== null}>
-        <LaunchForm key={scope + ':' + formVersion} action={action} visible={ready && visible && selected === null} theme={launchTheme} chooseTheme={chooseTheme}
+        <LaunchForm key={scope + ':' + formVersion + ':' + JSON.stringify(action?.input)} action={action} visible={ready && visible && selected === null} theme={launchTheme} chooseTheme={chooseTheme}
           defaultSandbox={defaultSandbox} canChooseSandbox={canChooseSandbox} start={launch}/>
       </div>
     </div></div>

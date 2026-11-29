@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -22,6 +22,8 @@ for (const [fixture, title, reducedMotion] of [
   ['cli', 'CLI and shell terminals share sessions across routes, validate launch inputs and close groups'],
   ['cli', 'Terminal groups and tabs close immediately with reduced motion', true],
   ['runner', 'Workspace runner preparation survives navigation and retries registration without reinstalling'],
+  ['app-desktop','Desktop Custom JSON opens a usable Monaco editor with the manifest'],
+  ['app-template','Manifest preview, hidden values, secret references, file listing and staged option changes'],
   ['catalog', 'Feature tree, mobile navigation, interface versions and TEAM permission modes'],
 ]) test(title, {
   skip: chrome ? false : 'Set PAPPAI_CHROME_BIN to run this Chromium test',
@@ -33,6 +35,17 @@ for (const [fixture, title, reducedMotion] of [
     root: fileURLToPath(new URL('../', import.meta.url)), configFile: false,
     cacheDir: join(temp, 'vite'), logLevel: 'error',
     plugins: [{name: 'fixture-completion', configureServer(server) {
+      if (fixture === 'app-desktop') {
+        const dist=new URL('../dist/',import.meta.url);
+        server.middlewares.use(async (req,res,next)=>{
+          if(req.url==='/built-panel') {res.setHeader('Content-Type','text/html');res.end(await readFile(new URL('index.html',dist)));return;}
+          const file=req.url?.match(/^\/_web\/[\d.]+\/assets\/([\w.-]+)$/)?.[1];
+          if(!file) return next();
+          const types={js:'text/javascript',css:'text/css',ttf:'font/ttf'};
+          res.setHeader('Content-Type',types[file.split('.').at(-1)] || 'application/octet-stream');
+          res.end(await readFile(new URL('assets/'+file,dist)));
+        });
+      }
       if (fixture === 'transfer') {
         const uploaded = Promise.withResolvers();
         server.middlewares.use('/api/streams/1234/stdin', async (req,res) => {
@@ -59,8 +72,8 @@ for (const [fixture, title, reducedMotion] of [
     '--no-default-browser-check', '--user-data-dir=' + join(temp, 'chrome'),
     ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
     ...(reducedMotion ? ['--force-prefers-reduced-motion=reduce'] : []),
-    ...(fixture === 'catalog' ? ['--window-size=390,760'] : []),
-    '--dump-dom', 'http://127.0.0.1:' + port + '/tests/' + fixture + '.html' + (reducedMotion ? '?reduced' : ''),
+    ...(['catalog','app-template'].includes(fixture) ? ['--window-size=390,760'] : []),
+    '--dump-dom', 'http://127.0.0.1:' + port + '/tests/' + (fixture==='app-desktop'?'app-template':fixture) + '.html' + (reducedMotion ? '?reduced' : fixture==='app-desktop'?'?desktop':''),
   ], { windowsHide: true, timeout: 45000 });
   assert.equal(stdout.match(/<output>([\s\S]*?)<\/output>/)?.[1], 'pass');
 });

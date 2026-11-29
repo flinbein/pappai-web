@@ -1,0 +1,90 @@
+<!doctype html>
+<div id="root"></div><output></output><img hidden src="/test-pending" alt="">
+<script type="module">
+window.desktopFixture=new URL(location.href).searchParams.has('desktop');
+const nativeFetch=window.fetch.bind(window);
+window.fetch=(url,...args)=>url==='/api/session'?Promise.resolve(Response.json({user:'user'})):nativeFetch(url,...args);
+const feature=(type,version='1')=>({type,version,description:''});
+const catalog={'$.app':feature('document','2'),'$.app.manifest.template.list':feature('method')};
+const templates=[{runner:'test',template:'sample',name:'Sample template',type:'form'}];
+const form={elements:[
+  {type:'checkbox',key:'enabled',label:'Enabled'},
+  {type:'block',key:'group',visibleWhen:{select:'/enabled',in:[true]},elements:[{type:'json',key:'schema',label:'Schema',schema:'https://json-schema.org/draft/2020-12/schema'}]},
+  {type:'env',key:'env',label:'Environment'}
+],formData:{enabled:false,group:{},env:{TOKEN:'literal'}},schema:{type:'object'}};
+const calls=[];
+class Socket {
+  static OPEN=1; readyState=0;
+  constructor(){queueMicrotask(()=>{this.readyState=1;this.onopen?.();});}
+  close(){this.readyState=3;}
+  send(raw){
+    const {id,method,params}=JSON.parse(raw);calls.push({method,...params});
+    let result={};
+    if(method==='discover')result=[{id:'~',name:'Workspace',type:'workspace',parentId:null},{id:'app',name:'Demo',type:'app',parentId:'~',status:'stopped'}];
+    if(method==='help')result=catalog;
+    if(method==='files.list')result={path:'/',entries:[{name:'tmp',type:'directory'},{name:'configs',type:'directory'},{name:'demo.json',type:'file'},{name:'readme',type:'file'}]};
+    if(method==='call'){
+      const results={
+        '$.app.options.get':{options:{TOKEN:{secret:true,declared:true,set:true},MODE:{declared:true,required:true,set:false}}},
+        '$.app.runnerConfiguration.list':{pairs:[]},'$.app.runnerConfiguration.get':{selected:null},
+        '$.app.manifest.get':{manifest:{run:{}}},'$.user.env.list':{env:{HOME:'/tmp'}},
+        '$.app.manifest.template.list':templates,'$.app.manifest.template.createForm':form,
+        '$.app.manifest.template.generate':{run:{sample:params.data.formData}},
+      };result=results[params.method]??{};
+    }
+    queueMicrotask(()=>this.onmessage?.({data:JSON.stringify({id,jsonrpc:'2.0',result})}));
+  }
+}
+window.WebSocket=Socket;
+const el=q=>document.querySelector(q);
+const find=s=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===s);
+const label=s=>[...document.querySelectorAll('label')].find(l=>l.firstChild?.textContent.trim()===s)?.querySelector('input,select');
+async function wait(fn,s){for(let i=0;i<300;i++){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,12));}throw Error('Timed out: '+s);}
+function edit(field,text){
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field),'value').set.call(field,text);
+  field.dispatchEvent(new Event('input',{bubbles:true}));
+}
+const matches=m=>calls.filter(p=>p.method===m);
+function equal(a,b){if(JSON.stringify(a)!==JSON.stringify(b))throw Error(JSON.stringify(a)+' differs from '+JSON.stringify(b));}
+try {
+  history.replaceState(null,'','/nodes/app');
+  if(window.desktopFixture) {
+    const html=new DOMParser().parseFromString(await (await nativeFetch('/built-panel')).text(),'text/html');
+    for(const link of html.querySelectorAll('link[rel=stylesheet]')) document.head.append(link);
+    for(const script of html.querySelectorAll('script[type=module]')) await import(/* @vite-ignore */ script.src);
+  } else await import('../src/panel/main.tsx');
+  await wait(()=>el('[data-action="options"]')?.textContent==='Options (1)','option count');
+  if(window.desktopFixture) {
+    el('#manifest-details summary').click();el('[data-action="manifest/json"]').click();
+    await wait(()=>el('.json-editor .monaco-editor'),'desktop Monaco');
+    await wait(()=>el('.json-editor .view-lines')?.textContent.includes('run'),'initial manifest JSON');
+    if(el('.json-editor').getBoundingClientRect().height<100) throw Error('Editor has no usable height');
+  } else {
+  el('#manifest-details summary').click();
+  (await wait(()=>el('[data-action="template/test/sample"]'),'template')).click();
+  (await wait(()=>find('Preview JSON'),'preview')).click();
+  await wait(()=>el('pre[aria-label="Generated manifest"]'),'preview output');
+  equal(matches('$.app.manifest.template.generate').length,1);
+  find('Apply').click();
+  await wait(()=>matches('$.app.manifest.set').length,'apply');equal(matches('$.app.manifest.template.generate').length,1);
+  await wait(()=>!find('Apply').matches(':disabled'),'idle');
+  el('.manifest-editor input[type=checkbox]').click();
+  await wait(()=>el('textarea[aria-label="Schema"]'),'JSON input');
+  edit(el('textarea[aria-label="Schema"]'),'{"type":"wrong"}');
+  find('Preview JSON').click();await wait(()=>el('#app-feedback')?.textContent.includes('type'),'invalid schema');
+  edit(el('textarea[aria-label="Schema"]'),'{}');
+  el('.array-item input[type=checkbox]').click();
+  await wait(()=>label('Secret name'),'secret toggle');equal(label('Secret name').value,'');
+  edit(label('Secret name'),'botToken');
+  find('Preview JSON').click();await wait(()=>el('pre[aria-label="Generated manifest"]'),'updated preview');
+  equal(matches('$.app.manifest.template.generate').at(-1).data.formData,{enabled:true,group:{schema:{}},env:{TOKEN:{secret:'botToken'}}});
+  el('[data-action="manifest/file"]').click();
+  await wait(()=>find('demo.json'),'file browser');equal(matches('files.list').map(p=>p.path),['/']);
+  equal(Boolean(find('tmp /')||find('readme')),false);find('demo.json').click();await wait(()=>label('Manifest file').value==='/demo.json','selected file');
+  el('[data-action="options"]').click();await wait(()=>el('#app-options'),'options');
+  find('Clear value').click();edit(label('MODE'),'public');(await wait(()=>!find('Save changes').disabled && find('Save changes'),'edited options')).click();
+  await wait(()=>matches('$.app.options.update').length,'atomic update');equal(matches('$.app.options.update')[0].data,{set:{MODE:'public'},remove:['TOKEN']});
+  }
+  el('output').textContent='pass';
+} catch(e){el('output').textContent=e.stack;}finally{await nativeFetch('/test-finished');}
+</script>

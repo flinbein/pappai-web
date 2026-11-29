@@ -162,7 +162,7 @@ export function NodePanel({ user, node, nodes, action, chooseAction, refresh, re
         return <Method key={name} id={id} name={name} feature={contract} refresh={refresh} />;
       }
       if (section === 'create' && kind) {
-        return <CreateNode parent={node} nodes={nodes} catalog={catalog} type={kind}
+        return <CreateNode parent={node} catalog={catalog} type={kind}
           chooseType={value => chooseAction('create/' + value)} close={() => chooseAction('')} refresh={refresh} />;
       }
     }

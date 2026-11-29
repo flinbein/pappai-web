@@ -6,6 +6,7 @@ import { errorMessage, getSession, login, logout, recover, register, startPanelC
 import type { Session } from './api';
 import { Action, field, Form, Submit } from './controls';
 import type { Feedback } from './controls';
+import { McpConsent } from './mcp-consent';
 import { Workspace } from './workspace';
 import './style.css';
 
@@ -79,7 +80,7 @@ function Panel() {
   return <>
     <main>
       {session && (session.user
-        ? <Workspace key={session.browserSession ?? session.user} session={session} feedback={setNotice} signOut={async () => { await logout(); await reload(); }} />
+        ? location.pathname==='/connect/mcp' ? <McpConsent key={session.browserSession ?? session.user} /> : <Workspace key={session.browserSession ?? session.user} session={session} feedback={setNotice} signOut={async () => { await logout(); await reload(); }} />
         : <SignIn reload={reload} feedback={setNotice} />)}
       <p id="notice" role="status">{notice}</p>
     </main>

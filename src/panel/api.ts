@@ -1,7 +1,7 @@
 import { PanelConnection } from './transport';
 import { SharedPanelConnection } from './shared-client';
 
-export type NodeType = 'workspace' | 'team' | 'user' | 'app' | 'profile';
+export type NodeType = 'workspace' | 'team' | 'user' | 'app' | 'profile' | 'client';
 export type Status = 'working' | 'stopping' | 'stopped' | 'error';
 export interface DirectoryNode {
   id: string;

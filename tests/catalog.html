@@ -109,25 +109,17 @@
     assert(!el('#lifecycle-start') && !calls.some(call => call.node === 'future'), 'unknown version ran custom logic');
     await click('[data-action="methods/%24.lifecycle.start"]');
     await wait(() => el('#method-call'), 'unknown version missing generic form');
-    for (const mode of ['default','folder','empty','unrestricted']) {
+    for (const mode of ['default']) {
       await click('[data-node=team]');
       await text('#node-id','team');
       await click('[data-action="create/team"]');
       await wait(() => el('#create-node'), 'create form');
       fill('#create-name', mode);
-      await click('#create-node details summary');
-      assert(el('#create-permissions').readOnly && el('#create-permissions').value.includes('./**'), 'default preview missing');
-      if (mode === 'folder') fill('[name=teamFolder]','/data/team');
-      if (mode === 'empty') { fill('[name=permissionMode]','custom'); await wait(() => !el('#create-permissions').readOnly, 'edit rules'); fill('#create-permissions','[]'); }
-      if (mode === 'unrestricted') await click('#create-node details button');
       await click('#create-node [type=submit]');
       await text('#node-name',mode);
       const {node, data} = calls.filter(call => call.method === '$.children.createTeam').at(-1);
       assert(node === 'team' && data.name === mode, 'delegated TEAM creation targeted wrong parent');
-      if (mode === 'default') assert(!Object.hasOwn(data,'permissions'), 'omission changed');
-      if (mode === 'folder') assert(data.permissions.length === 3 && data.permissions[2].write === '/data/team' && data.permissions[1].methods.length === 4, 'folder rules changed');
-      if (mode === 'empty') assert(JSON.stringify(data.permissions) === '[]', 'empty array changed');
-      if (mode === 'unrestricted') assert(data.permissions === null, 'null changed');
+      assert(Object.keys(data).length === 1, 'creation must only send the name');
     }
     el('output').textContent = 'pass';
   } catch (error) { el('output').textContent = error.stack; }

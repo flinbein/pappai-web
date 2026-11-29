@@ -4,40 +4,19 @@ import type { Catalog, DirectoryNode } from './api';
 import { field, Form, NodeOptions, NoRestrictions, Submit } from './controls';
 import type { Refresh } from './workspace';
 
-const codexManifest = {
-  run: {
-    type: 'codex',
-    settings: {
-      developerInstructions: "Answer the message in data.input in the user's language.",
-      features: {
-        'agent.execute': {
-          type: 'method', description: 'Send a message to the agent', version: '1',
-          schema: {
-            input: { type: 'object', properties: { input: { type: 'string', minLength: 1 } }, required: ['input'], additionalProperties: false },
-            output: { type: 'string' },
-          },
-        },
-        'agent.getHistory': { type: 'method', version: '1', description: 'Read conversation history' },
-        'agent.interrupt': { type: 'method', version: '1', description: 'Interrupt the active turn' },
-      },
-    },
-  },
-  executors: { mode: 'persistent', idleTimeoutMs: 300000 },
-};
-
 export const choices = [
-  ['team', 'TEAM'], ['profile', 'PROFILE'], ['codex', 'APP · Codex'], ['app', 'APP · Custom manifest'], ['user', 'USER'],
+  ['team', 'TEAM'], ['profile', 'PROFILE'], ['app', 'APP'], ['user', 'USER'],
 ] as const;
 type Choice = typeof choices[number][0];
 
 const createMethods = {
   team: '$.children.createTeam', user: '$.children.createUser', app: '$.children.createApp',
-  codex: '$.children.createApp', profile: '$.children.createProfile',
+  profile: '$.children.createProfile',
 } as const;
 
 function teamRules(folder: string) {
   return [
-    { node: './**', methods: true, cli: true, events: true, delivery: true, discover: true },
+    { node: './**', methods: true, events: true, delivery: true, discover: true },
     { node: '.', methods: [createMethods.team, createMethods.user, createMethods.app, createMethods.profile] },
     ...(folder ? [{ write: folder }] : []),
   ];
@@ -84,8 +63,7 @@ export function CreateNode({ parent, nodes, catalog, type, chooseType, close, re
     setError('');
     setCreated(false);
   }, [type]);
-  const app = type === 'app' || type === 'codex';
-  const missingProfile = type === 'codex' && !nodes.some(node => node.type === 'profile');
+  const app = type === 'app';
   return <Form id="create-node" feedback={setError} submit={async form => {
     if (created) return;
     const profile = field(form, 'profile');
@@ -94,8 +72,7 @@ export function CreateNode({ parent, nodes, catalog, type, chooseType, close, re
       name: field(form, 'name').trim(),
       ...(!useDefault && { permissions: parseJSON(field(form, 'permissions')) }),
       ...(type === 'user' && { email: field(form, 'email') }),
-      ...(type === 'codex' && { source: { manifest: codexManifest } }),
-      ...(type === 'app' && { source: parseJSON(field(form, 'source')) }),
+      ...(app && field(form,'source').trim() && { source: parseJSON(field(form, 'source')) }),
       ...(app && profile && { profile }),
     };
     const method = createMethods[type];
@@ -109,12 +86,12 @@ export function CreateNode({ parent, nodes, catalog, type, chooseType, close, re
     </select></label>
     <label>Name<input id="create-name" name="name" maxLength={255} required /></label>
     <label id="email-field" hidden={type !== 'user'}>User email<input id="create-email" name="email" type="email" disabled={type !== 'user'} required={type === 'user'} /></label>
-    <label id="profile-field" hidden={!app}>Authentication profile<select id="create-profile" name="profile" required={type === 'codex'}>
+    <label id="profile-field" hidden={!app}>Authentication profile<select id="create-profile" name="profile">
       <NodeOptions nodes={nodes} type="profile" placeholder="Select a profile" />
     </select></label>
-    <label id="source-field" hidden={type !== 'app'}>Manifest source (JSON)<textarea id="create-source" name="source" rows={7} spellCheck={false} required={type === 'app'} /></label>
+    <label id="source-field" hidden={type !== 'app'}>Manifest source (optional JSON)<textarea id="create-source" name="source" rows={7} spellCheck={false} /></label>
     <CreatePermissions key={parent.id + '/' + type} team={type === 'team'} />
-    <p id="create-error" role="alert">{error || (missingProfile ? 'Create a PROFILE first to authenticate Codex.' : '')}</p>
-    <div className="app-actions"><Submit disabled={created || missingProfile}>Create</Submit><button className="secondary" type="button" data-close onClick={close}>Cancel</button></div>
+    <p id="create-error" role="alert">{error}</p>
+    <div className="app-actions"><Submit disabled={created}>Create</Submit><button className="secondary" type="button" data-close onClick={close}>Cancel</button></div>
   </Form>;
 }

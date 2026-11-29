@@ -13,7 +13,7 @@ export interface CliAction {
   method: string;
   feature?: Feature;
 }
-export type TerminalStart = {argv: string[]; env: Record<string, string>} | {cli: {node: string; method: string; input: CliInput}};
+export type TerminalStart = {argv: string[]; env: Record<string, string>} | {cli: {node: string; method: string; input: unknown; mode?: "pipe" | "terminal"; stdin?: "keyboard" | "file"; stdout?: "screen" | "download"}; upload?: File; destination?: FileSystemFileHandle};
 
 // Words use POSIX-style quoting. Input is never passed to a shell for expansion.
 export function splitWords(text: string) {
@@ -60,7 +60,7 @@ export function forbidsField(schema: unknown, key: string): boolean {
 }
 
 export interface Issue {path: string; message: string}
-export function inputValidator(schema: unknown): (data: CliInput) => Issue[] {
+export function inputValidator(schema: unknown): (data: unknown) => Issue[] {
   if (schema === undefined) return () => [];
   try {
     const compiled = compileSchema(schema as JsonSchema, {drafts:[draft2020], formatAssertion:true, throwOnInvalidSchema:true});

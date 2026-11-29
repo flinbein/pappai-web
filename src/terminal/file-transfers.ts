@@ -1,0 +1,49 @@
+import type {TerminalStart} from './launch-input';
+
+// Files and handles can cross a MessagePort using structured clone. Only the
+// method request may cross the network. The worker owns the HTTP transfers.
+export function browserDownload(url:string) {
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = 'stdout.bin';
+  anchor.click();
+}
+export function launchPayload(command: TerminalStart) {
+  return 'cli' in command ? {cli:command.cli} : command;
+}
+
+export function fileTransfers(command: TerminalStart, report: (message:string) => void, saveInBrowser: (url:string) => void) {
+  const upload = new AbortController();
+  const download = new AbortController();
+  let inputStarted = false, outputStarted = false;
+  function url(path: unknown, direction: string) {
+    if (typeof path !== 'string' || !/^\/api\/streams\/[a-zA-Z0-9-]+\/(stdin|stdout)$/.test(path) || !path.endsWith('/' + direction))
+      throw Error('Invalid stream address');
+    return path;
+  }
+  async function transfer(info: Record<string,unknown>) {
+    if (!('cli' in command)) return;
+    if (info.stdinClosed === true) upload.abort();
+    if (info.stdinUrl && command.upload && !inputStarted) {
+      inputStarted = true;
+      const response = await fetch(url(info.stdinUrl,'stdin'), {method:'POST', redirect:'error', signal:upload.signal,
+        headers:{'Content-Type':'application/octet-stream'}, body:command.upload});
+      if (!response.ok) throw Error('Upload failed (HTTP ' + response.status + ')');
+    }
+    if (info.stdoutUrl && command.cli.stdout === 'download' && !outputStarted) {
+      outputStarted = true;
+      const path = url(info.stdoutUrl,'stdout');
+      if (!command.destination) { saveInBrowser(path); return; }
+      const response = await fetch(path, {redirect:'error', signal:download.signal});
+      if (!response.ok || !response.body) throw Error('Download failed (HTTP ' + response.status + ')');
+      const writable = await command.destination.createWritable();
+      await response.body.pipeTo(writable, {signal:download.signal});
+    }
+  }
+  return {
+    receive(info: Record<string,unknown>) {
+      void transfer(info).catch(error => { if (error?.name !== 'AbortError') report(String(error)); });
+    },
+    abort() { upload.abort(); download.abort(); },
+  };
+}

@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
-import { call, errorMessage, formatJSON, getCatalog, statusLabel, supports } from './api';
+import { call, errorMessage, getCatalog, statusLabel, streamed, supports } from './api';
 import type { Catalog, DirectoryNode, Status } from './api';
 import { Action, Form, Submit, useMounted } from './controls';
 import { snapshotReader } from './refresh-snapshot';
@@ -25,10 +25,10 @@ function Chat({ id, version, reply, updateReply }: ChatProps) {
   return <section id="chat"><h2>Message agent</h2>
     <Form id="send-message" feedback={() => {}} submit={async () => {
       if (!message.trim() || reply?.pending) return;
-      updateReply({ pending: true, text: 'Waiting for the agent to reply…' });
+      updateReply({ pending: true, text: 'Sending message…' });
       try {
-        const result = await call(id, 'agent.execute', { input: message }, version);
-        updateReply({ pending: false, text: typeof result === 'string' ? result : formatJSON(result) });
+        await call(id, 'agent.sendMessage', { input: message }, version);
+        updateReply({ pending: false, text: 'Message accepted' });
         setMessage(current => current === message ? '' : current);
       } catch (error) {
         updateReply({ pending: false, text: errorMessage(error) });
@@ -99,9 +99,9 @@ export function NodePanel({ node, nodes, action, chooseAction, refresh, reply, u
     if (mounted.current) await Promise.all([readStatus(), refresh()]);
   }
   const lifecycleProps = { status, changeLifecycle: lifecycle ? changeLifecycle : undefined };
-  const execute = type === 'app' ? catalog?.['agent.execute'] : undefined;
+  const execute = type === 'app' ? catalog?.['agent.sendMessage'] : undefined;
   const chat = execute?.type === 'method' && execute.version === '1';
-  const cliShortcuts = type === 'profile' ? Object.entries(catalog ?? {}).filter(([, feature]) => feature.type === 'cli') : [];
+  const cliShortcuts = type === 'profile' ? Object.entries(catalog ?? {}).filter(([, feature]) => streamed(feature)) : [];
   const segments = decodeAction(action);
   const [section, name] = segments;
   const navigation = { nodeId: id, action: segments.map(encodeURIComponent).join('/'), chooseAction };
@@ -118,7 +118,7 @@ export function NodePanel({ node, nodes, action, chooseAction, refresh, reply, u
           setVersion={setPermissions.version} refresh={refresh} />;
       }
       if (section === 'manage' && manageApp) {
-        return <AppManagement id={id} refresh={refresh} feedback={setError} {...lifecycleProps} onCatalog={setCatalog} />;
+        return <AppManagement nodes={nodes} id={id} refresh={refresh} feedback={setError} {...lifecycleProps} onCatalog={setCatalog} />;
       }
       if (section === 'profile' && manageProfile) {
         return <Profile id={id} nodes={nodes} {...lifecycleProps} feedback={setError}
@@ -130,7 +130,7 @@ export function NodePanel({ node, nodes, action, chooseAction, refresh, reply, u
     }
     if (segments.length === 2) {
       if (section === 'methods' && name && contract) {
-        if (contract.type === 'cli') return <TerminalSlot node={id} method={name} feature={contract} />;
+        if (streamed(contract)) return <TerminalSlot node={id} method={name} feature={contract} />;
         return <Method key={name} id={id} name={name} feature={contract} refresh={refresh} />;
       }
       if (section === 'create' && kind) {
@@ -175,7 +175,7 @@ export function NodePanel({ node, nodes, action, chooseAction, refresh, reply, u
       {catalog ? <FeatureLinks {...navigation} catalog={catalog} /> : !error && <p role="status">Loading help…</p>}
       {!action && <p id="node-error" role="alert">{error}</p>}
     </section>
-    {action && <section className={'action-column' + (section === 'methods' && contract?.type === 'cli' ? ' cli-action-column' : '')} aria-label="Node action">
+    {action && <section className={'action-column' + (section === 'methods' && streamed(contract || undefined) ? ' cli-action-column' : '')} aria-label="Node action">
       {renderAction()}
       <p id="node-error" role="alert">{error}</p>
     </section>}

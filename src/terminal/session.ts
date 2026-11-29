@@ -1,3 +1,4 @@
+import {browserDownload, fileTransfers, launchPayload} from './file-transfers';
 import {bindSharedScreen, type SharedScreen} from './shared-screen';
 import {activeTerminalPort} from '../panel/shared-client';
 import {openInstallerSocket} from '../panel/installer-socket';
@@ -39,6 +40,7 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: str
     socket.binaryType = 'arraybuffer';
     return socket;
   }
+  const files = typeof command === 'object' && 'cli' in command ? fileTransfers(command, message => term.writeln(message), browserDownload) : undefined;
   const socket = shared ? undefined : openSocket();
   const encoder = new TextEncoder();
   let modifiers = noModifiers;
@@ -63,6 +65,8 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: str
   function send(data: Uint8Array<ArrayBuffer>) {
     if (shared) return shared.send(data);
     if (!socket) return;
+    if (typeof command === 'object' && 'cli' in command && command.cli.mode === 'pipe' && command.cli.stdin !== 'file' &&
+        data.length === 1 && data[0] === 4 && online()) { socket.send(JSON.stringify({eof:true})); return; }
     for (let i = 0; online() && i < data.length; i += 16384) socket.send(data.subarray(i, i + 16384));
   }
   function setModifiers(next: Modifiers) {
@@ -116,7 +120,7 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: str
   if (socket) socket.onopen = () => {
     const dimensions = {cols: term.cols, rows: term.rows};
     lastSize = JSON.stringify(dimensions);
-    const start = typeof command === 'string' ? {command} : command;
+    const start = typeof command === 'string' ? {command} : 'port' in command ? {} : launchPayload(command);
     socket.send(JSON.stringify({...start, ...dimensions}));
   };
   function finish(result: TerminalEnd) {
@@ -137,6 +141,7 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: str
       });
     } else if (typeof data === 'string') {
       const info = JSON.parse(data);
+      files?.receive(info);
       if (info.startFailed === true && !started) {
         finish({error: info.error || 'Could not start terminal'});
       } else if (info.started === true && !started && !finished) {
@@ -150,6 +155,7 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: str
   };
   if (socket) socket.onclose = () => finish({disconnected: true});
   function close() {
+    files?.abort();
     socket?.close();
   }
   if (socket) window.addEventListener('pagehide', close);

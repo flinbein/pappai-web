@@ -17,6 +17,7 @@ const chrome = [process.env.PAPPAI_CHROME_BIN,
 ].find(path => path && existsSync(path));
 
 for (const [fixture, title, reducedMotion] of [
+  ['transfer','SharedWorker finishes binary input and output after the initiating frame closes'],
   ['hook', 'React event hook orders registration before effects, updates callbacks and cleans up'],
   ['cli', 'CLI and shell terminals share sessions across routes, validate launch inputs and close groups'],
   ['cli', 'Terminal groups and tabs close immediately with reduced motion', true],
@@ -32,6 +33,15 @@ for (const [fixture, title, reducedMotion] of [
     root: fileURLToPath(new URL('../', import.meta.url)), configFile: false,
     cacheDir: join(temp, 'vite'), logLevel: 'error',
     plugins: [{name: 'fixture-completion', configureServer(server) {
+      if (fixture === 'transfer') {
+        const uploaded = Promise.withResolvers();
+        server.middlewares.use('/api/streams/1234/stdin', async (req,res) => {
+          const chunks = [];
+          for await (const chunk of req) chunks.push(chunk);
+          uploaded.resolve(Buffer.concat(chunks)); res.writeHead(204).end();
+        });
+        server.middlewares.use('/api/streams/1234/stdout', async (_req,res) => res.end(await uploaded.promise));
+      }
       server.middlewares.use('/test-pending', (_req, res) => {
         void finished.promise.then(() => { res.writeHead(204); res.end(); });
       });

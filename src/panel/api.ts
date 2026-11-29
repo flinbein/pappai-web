@@ -14,8 +14,13 @@ export interface Feature {
   type: 'method' | 'cli' | 'event' | 'document';
   version: string;
   description: string;
+  terminal?: boolean;
+  pipe?: boolean;
   doc?: string;
   schema?: {input?: unknown; output?: unknown; data?: unknown};
+}
+export function streamed(feature?: Feature) {
+  return feature?.type === 'cli' || (feature?.type === 'method' && (feature.terminal || feature.pipe));
 }
 export type Catalog = Record<string, Feature>;
 // Specialized controls implement these versions of the controller's service documents.

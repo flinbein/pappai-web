@@ -25,8 +25,15 @@ export function LaunchForm({action, visible, theme, chooseTheme, defaultSandbox,
   const form = useRef<HTMLFormElement>(null);
   const schema = action?.feature?.schema?.input;
   const validate = useMemo(() => inputValidator(schema), [schema]);
-  const showArgs = !forbidsField(schema, 'args');
-  const showEnv = !forbidsField(schema, 'env');
+  const stream = action?.feature?.type === 'method';
+  const [draft, setDraft] = useState('{}');
+  const [usePipe, setUsePipe] = useState(false);
+  const [upload, setUpload] = useState<File>();
+  const [download, setDownload] = useState(false);
+  const [launchError, setLaunchError] = useState('');
+  const pipe = stream && action.feature?.pipe && (usePipe || !action.feature.terminal);
+  const showArgs = !stream && !forbidsField(schema, 'args');
+  const showEnv = !stream && !forbidsField(schema, 'env');
   const issues: Issue[] = [];
   let words = args;
   if (!structured) {
@@ -48,7 +55,12 @@ export function LaunchForm({action, visible, theme, chooseTheme, defaultSandbox,
   const input: CliInput = {};
   if (showArgs && (words.length || argsTouched)) input.args = words;
   if (showEnv && (env.length || envTouched)) input.env = variables;
-  if (action) issues.push(...validate(input));
+  let methodInput: unknown = input;
+  if (stream) {
+    try { methodInput = JSON.parse(draft); }
+    catch { issues.push({path:'#', message:'Enter valid JSON.'}); }
+  }
+  if (action) issues.push(...validate(methodInput));
   function invalid(path: string) {
     return issues.some(issue => issue.path === path || issue.path.startsWith(path + '/')) || undefined;
   }
@@ -58,16 +70,34 @@ export function LaunchForm({action, visible, theme, chooseTheme, defaultSandbox,
     }
   }, [visible]);
   const label = action ? 'Arguments' : 'Command';
-  return <form ref={form} onSubmit={event => {
+  return <form ref={form} onSubmit={async event => {
     event.preventDefault();
     if (issues.length) return;
-    start(action ? {cli:{node:action.node, method:action.method, input}} : {argv:words, env:variables}, !action && canChooseSandbox && sandbox);
+    setLaunchError('');
+    try {
+      const picker = (window as Window & {showSaveFilePicker?: () => Promise<FileSystemFileHandle>}).showSaveFilePicker;
+      const destination = pipe && download && picker ? await picker.call(window) : undefined;
+      start(action ? {cli:{node:action.node, method:action.method, input:methodInput,
+        ...(stream && {mode:pipe ? 'pipe' : 'terminal'}),
+        ...(pipe && {stdin:upload ? 'file' : 'keyboard', stdout:download ? 'download' : 'screen'})},
+        ...(pipe && upload && {upload}), ...(destination && {destination})} : {argv:words, env:variables}, !action && canChooseSandbox && sandbox);
+    } catch (error) { if (!(error instanceof DOMException && error.name === 'AbortError')) setLaunchError(String(error)); }
   }}>
     {action && <header className="cli-launch-context"><strong>{action.method}</strong><code>{action.node}</code></header>}
     {action?.feature && <details className="cli-reference">
       <summary>Documentation</summary>
       <FeatureReference feature={action.feature}/>
     </details>}
+    {stream && <label>Method input (JSON)<textarea value={draft} rows={4} spellCheck={false} onChange={e => setDraft(e.target.value)}/></label>}
+    {stream && action.feature?.pipe && action.feature.terminal &&
+      <label>Mode<select value={pipe ? 'pipe' : 'terminal'} onChange={e => setUsePipe(e.target.value === 'pipe')}>
+        <option value="terminal">Terminal</option><option value="pipe">Pipes</option>
+      </select></label>}
+    {pipe && <>
+      <label>Standard input (keyboard when empty)<input type="file" onChange={e => setUpload(e.target.files?.[0])}/></label>
+      <label><input type="checkbox" checked={download} onChange={e => setDownload(e.target.checked)}/>Save standard output to file</label>
+    </>}
+    {launchError && <p role="alert">{launchError}</p>}
     {showArgs && <fieldset className="launch-fields" aria-invalid={invalid('#/args')}>
       <legend>{label}</legend>
       {!structured && <textarea id="terminal-command" name="command" aria-label={label} rows={1} value={command}

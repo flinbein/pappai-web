@@ -1,3 +1,4 @@
+import {browserDownload} from './file-transfers';
 import {type CSSProperties, useCallback, useLayoutEffect, useRef, useState} from 'react';
 import {flushSync} from 'react-dom';
 import {TerminalView} from './view';
@@ -239,7 +240,8 @@ export default function TerminalTabs({nodes, action, entryKey, visible, canChoos
   const registryHandler = useRef<(event: TerminalEvent) => void>(() => {});
   useLayoutEffect(() => {
     registryHandler.current = event => {
-      if (event.type === 'terminal.created') {
+      if (event.type === 'terminal.download') browserDownload(event.url);
+      else if (event.type === 'terminal.created') {
         const launch = launches.current.get(event.requestId);
         if (!launch) return;
         launches.current.delete(event.requestId);

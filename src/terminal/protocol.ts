@@ -34,6 +34,7 @@ export type TerminalRequest =
   | {type: 'terminal.remove'; ids: number[]};
 
 export type TerminalEvent =
+  | {type:"terminal.download"; url:string}
   | {type: 'terminal.registry'; worker?: string; entries: TerminalEntry[]; seq: number}
   | {type: 'terminal.created'; id: number; requestId: string}
   | ({type: 'terminal.snapshot'; owner: boolean; data: string} & Frame & Size)

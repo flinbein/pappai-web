@@ -1,0 +1,30 @@
+<!doctype html><output></output><img hidden src="/test-pending" alt="">
+<script type="module">
+const url = new URL('./transfer-worker.js',location.href);
+const worker = new SharedWorker(url, {type:'module'});
+worker.port.start();
+try {
+  const frame = document.createElement('iframe');
+  frame.srcdoc = '<!doctype html>';
+  document.body.append(frame);
+  await new Promise(resolve => frame.onload = resolve);
+  const originator = new frame.contentWindow.SharedWorker(url, {type:'module'});
+  const directory = await navigator.storage.getDirectory();
+  const destination = await directory.getFileHandle('stdout.bin',{create:true});
+  const bytes = new Uint8Array(2 * 1024 * 1024);
+  for(let i=0;i<bytes.length;i++) bytes[i]=i%251;
+  const reply = new Promise(resolve => originator.port.onmessage=e=>resolve(e.data));
+  originator.port.postMessage({command:{cli:{node:'test',method:'copy',input:{},mode:'pipe',stdout:'download',stdin:'file'},destination,upload:new File([bytes],'stdin.bin')}});
+  if (await reply !== 'attached') throw Error('No transfer owner');
+  frame.remove();
+  let result;
+  for(let i=0;i<300;i++){
+    const file = await destination.getFile();
+    if(file.size===bytes.length){result=new Uint8Array(await file.arrayBuffer());break;}
+    await new Promise(resolve=>setTimeout(resolve,20));
+  }
+  if(!result || result.some((v,i)=>v!==bytes[i])) throw Error('Transferred file differs');
+  document.querySelector('output').textContent='pass';
+} catch(error){document.querySelector('output').textContent=String(error);}
+finally {await fetch('/test-finished');}
+</script>

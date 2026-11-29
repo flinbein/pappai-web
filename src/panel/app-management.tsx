@@ -1,6 +1,7 @@
+import {AppConfiguration} from './app-configuration';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { call, errorMessage, formatJSON, getCatalog, parseJSON, statusLabel } from './api';
-import type { Catalog, Status } from './api';
+import type { Catalog, DirectoryNode, Status } from './api';
 import { Action, useMounted } from './controls';
 import type { Feedback } from './controls';
 import type { Refresh } from './workspace';
@@ -8,6 +9,7 @@ import { snapshotReader } from './refresh-snapshot';
 import { usePappaiEvent } from './use-pappai-event';
 
 interface AppState {
+  profile?:string;
   lastIssue: string | null;
   manifestChanged: boolean;
 }
@@ -18,6 +20,7 @@ interface Pool {
   restarting: boolean;
 }
 interface Props {
+  nodes: DirectoryNode[];
   id: string;
   status?: Status;
   changeLifecycle?: (command: 'start' | 'stop') => Promise<void>;
@@ -25,10 +28,11 @@ interface Props {
   feedback: Feedback;
   refresh: Refresh;
 }
-export function AppManagement({ id, status, changeLifecycle, onCatalog, feedback, refresh }: Props) {
+export function AppManagement({ id, nodes, status, changeLifecycle, onCatalog, feedback, refresh }: Props) {
   const [state, setState] = useState<AppState>();
   const [pool, setPool] = useState<Pool>();
   const [manifest, setManifest] = useState<string>();
+  const [revision,setRevision] = useState(0);
   const [saved, setSaved] = useState('');
   const editor = useRef<HTMLTextAreaElement>(null);
   const mounted = useMounted();
@@ -69,6 +73,7 @@ export function AppManagement({ id, status, changeLifecycle, onCatalog, feedback
     const [updated, catalog] = await Promise.all([call(id, '$.app.manifest.get'), getCatalog(id)]);
     if (!mounted.current) return;
     onCatalog(catalog);
+    setRevision(n => n+1);
     if (editor.current?.value === draft) {
       setManifest(formatJSON(updated));
       setSaved('Manifest saved');
@@ -98,5 +103,6 @@ export function AppManagement({ id, status, changeLifecycle, onCatalog, feedback
       <Action id="app-save" disabled={manifest === undefined} feedback={setSaved} run={save}>Save manifest</Action>
       <p id="app-feedback" role="status">{saved}</p>
     </details>
+    <AppConfiguration key={id + revision} id={id} nodes={nodes} profile={state?.profile} onChange={async () => { await readState(); onCatalog(await getCatalog(id)); }}/>
   </section>;
 }

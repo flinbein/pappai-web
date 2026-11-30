@@ -28,11 +28,6 @@ function actionName(action: string) {
   return group === 'create' ? 'Create ' + name.toUpperCase() : name || names[group] || group;
 }
 export type Refresh = (preferred?: string) => Promise<void>;
-export interface Reply {
-  text: string;
-  pending: boolean;
-}
-
 interface TreeProps {
   nodes: DirectoryNode[];
   selected?: string;
@@ -100,6 +95,14 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
   const defaultPane = action ? 'action' : location.pathname === '/' ? 'tree' : 'node';
   const pane = view.pane === 'tree' || (view.pane === 'node' && location.pathname !== '/') ||
     (view.pane === 'action' && action) ? view.pane : defaultPane;
+  const openDefaultChat = useCallback(() => {
+    // React may still be committing an older help result after a navigation.
+    // Compare the live history entry, including breadcrumb changes and Back.
+    const entry = history.state;
+    if (!selected || (entry?.key ?? 'default') !== location.key || entry?.pappaiView?.pane ||
+        location.pathname.replace(/\/$/, '') !== nodePath(selected)) return;
+    void navigate(nodePath(selected) + '/chat', {replace:true});
+  }, [location.key, location.pathname, selected, navigate]);
   const breadcrumbs = useRef<HTMLElement>(null);
   useEffect(() => {
     if (narrow) breadcrumbs.current?.querySelector('[aria-current="step"]')?.scrollIntoView({block:'nearest',inline:'nearest'});
@@ -108,7 +111,6 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
   const menu = useRef<HTMLDetailsElement>(null);
   useEffect(() => { if (menu.current) menu.current.open = false; }, [location.key]);
   const [folded, setFolded] = useState(new Set<string>());
-  const [replies, setReplies] = useState<Record<string, Reply>>({});
   const directory = useRef<DirectoryNode[]>([]);
   const preferred = useRef<string | undefined>(undefined);
   const [creationNotice, setCreationNotice] = useState('');
@@ -217,9 +219,10 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
     </aside>
     {nodeRoute && (selectedNode
       ? <NodePanel key={selectedNode.id} node={selectedNode} nodes={nodes} user={session.user!}
-          action={action} chooseAction={next => void navigate(nodePath(selectedNode.id) + (next ? '/' + next : ''))}
-          refresh={refresh} reply={replies[selectedNode.id]} updateReply={reply =>
-            setReplies(previous => ({ ...previous, [selectedNode.id]: reply }))} />
+          action={action} chooseAction={next => {
+            if (!action) patchView({pane:'node'});
+            void navigate(nodePath(selectedNode.id) + (next ? '/' + next : ''));
+          }} openDefaultChat={openDefaultChat} refresh={refresh} />
       : <section className={pane === 'action' ? 'action-column' : 'node-column'}><p id="pick-node" role="status">{
         !directoryLoaded ? 'Loading node tree…' : selected ? 'Node unavailable.' : 'Select a node in the tree.'
       }</p></section>)}

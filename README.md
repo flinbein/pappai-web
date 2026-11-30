@@ -16,6 +16,12 @@ Choose a terminal theme when launching a tab or change it live with the palette 
 
 For a new TEAM, **Node permissions** previews the default rules for managing descendants and creating immediate children. Leave **Team folder** empty to use the controller's default. Enter a folder to include a file write rule, or choose **Custom rules** to edit the JSON. An explicit `[]` gives the TEAM an empty rule list. **No restrictions** sets local rules to `null` and is also available under **Edit permissions** for an existing node. Review the JSON and submit the form to apply it. An APP needs an unrestricted permission path to the workspace to act as an administrator.
 
+## Agent chat
+
+Selecting a node with compatible send and history methods opens its chat. Send a message using **Send message** or Ctrl+Enter (Cmd+Enter on macOS). An accepted message with a message ID shows **Queued** in the sending pane until that ID appears in shared history. Agents that omit the ID show a brief **Queued** notice. Assistant replies support Markdown, including a **Copy code** button on code blocks. Expand an event to read its payload.
+
+The chat opens on the newest page. **Load older messages** preserves your place. While reading earlier messages, select **New messages** to jump to newly arrived replies. Advertised history events update the conversation and **Refresh** checks it manually. Compatible activity and interrupt features add a working indicator and an **Interrupt** button.
+
 ## CLI methods
 
 Select an advertised CLI in **Documentation**, or use a PROFILE shortcut in **Actions**. Open **+** to read the CLI documentation and input schema in the launch form. Selecting a running terminal gives its output the full pane. The launch form shows the target node and method. Enter arguments, set environment variables and choose a theme. The browser checks the method’s JSON Schema and marks invalid fields before opening a terminal. A method that accepts no arguments or environment needs only a theme and **Run**.

@@ -9,6 +9,8 @@
     {id:'team',parentId:'~',type:'team',name:'Team'},
     {id:'user',parentId:'team',type:'user',name:'User',status:'stopped'},
     {id:'future',parentId:'~',type:'user',name:'Future'},
+    {id:'agent',parentId:'~',type:'app',name:'Conversational node'},
+    {id:'slow',parentId:'~',type:'app',name:'Slow agent'},
   ];
   const feature = (type, description, version = '1') => ({type,version,description,doc:description + ' manual'});
   const lifecycle = {
@@ -30,6 +32,13 @@
       'guide.shell':{...feature('cli','Launch shell'),schema:{input:{type:'object',additionalProperties:false}}}},
   };
   const calls = [];
+  const method = (input,output) => ({...feature('method','Chat method','37'),schema:{input,output}});
+  catalogs.agent = {
+    'agent.sendMessage':method({required:['input']},{required:['accepted','messageId']}),
+    'agent.getHistory':method({type:'object'},{required:['messages','hasMoreBefore','hasMoreAfter']}),
+  };
+  catalogs.slow = catalogs.agent;
+  let releaseHelp;
   class Socket {
     static OPEN = 1;
     readyState = 0;
@@ -39,8 +48,13 @@
       let result = {};
       if (method === 'discover') result = nodes;
       if (method === 'help') result = catalogs[params.node] ?? {};
+      if (method === 'help' && params.node === 'slow') {
+        releaseHelp = () => this.onmessage?.({data:JSON.stringify({id,jsonrpc:'2.0',result})});
+        return;
+      }
       if (method === 'call') {
         calls.push(params);
+        if (params.method === 'agent.getHistory') result = {messages:[],hasMoreBefore:false,hasMoreAfter:false};
         if (params.method === '$.lifecycle.get') result = {status:nodes[2].status};
         if (params.method === '$.lifecycle.start') nodes[2].status = 'working';
         if (params.method === '$.children.createTeam') {
@@ -121,6 +135,21 @@
       assert(node === 'team' && data.name === mode, 'delegated TEAM creation targeted wrong parent');
       assert(Object.keys(data).length === 1, 'creation must only send the name');
     }
+    const previousLength = history.length;
+    await click('[data-node=agent]');
+    await wait(() => location.pathname === '/nodes/agent/chat' && el('#workspace[data-pane=action]'), 'automatic chat');
+    assert(history.length === previousLength + 1, 'automatic chat added a history entry');
+    await click('.breadcrumbs button:nth-of-type(2)');
+    await wait(() => el('#workspace[data-pane=node]'), 'return to node from chat');
+    await click('[data-action="methods/agent.sendMessage"]');
+    await wait(() => el('#method-call'), 'chat method documentation stays generic');
+    await click('[data-node=slow]');
+    await wait(() => releaseHelp, 'pending slow catalog');
+    await click('[data-node=team]');
+    releaseHelp();
+    await text('#node-id','team');
+    assert(location.pathname === '/nodes/team', 'late help navigated away from team');
+    assert(!calls.some(call => call.method === 'agent.sendMessage'), 'recognition sent a real message');
     el('output').textContent = 'pass';
   } catch (error) { el('output').textContent = error.stack; }
   finally { await nativeFetch('/test-finished'); }

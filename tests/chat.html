@@ -1,0 +1,118 @@
+<!doctype html>
+<link rel="stylesheet" href="../src/panel/style.css">
+<div id="root" class="action-column" style="height:590px;width:500px"></div>
+<output></output><img hidden src="/test-pending" alt="">
+<script type="module">
+import {createElement} from 'react';
+import {createRoot} from 'react-dom/client';
+import {startPanelConnection} from '../src/panel/api.ts';
+import {ChatPanel} from '../src/panel/chat-panel.tsx';
+
+const entry = i => ({id:String(i), role:'assistant', text:'Entry ' + i});
+const messages = Array.from({length:40}, (_, i) => entry(i));
+const catalog = Object.fromEntries(['agent.getHistory','agent.sendMessage','agent.status.get','agent.interrupt']
+  .map(key => [key,{type:'method',version:'1',schema:{input:true,output:true}}]));
+catalog['agent.historyChanged'] = catalog['agent.status.updated'] = {type:'event',version:'1'};
+let socket, acknowledge, heldRead, pauseRead = false, working = false, badPage = false;
+const subscriptions = new Map();
+const cursors = [];
+class Socket {
+  readyState = 0;
+  constructor(){ socket=this; queueMicrotask(()=>{this.readyState=1; this.onopen();}); }
+  receive(body){this.onmessage({data:JSON.stringify({jsonrpc:'2.0',...body})});}
+  send(raw){
+    const {id,method,params} = JSON.parse(raw);
+    let result={};
+    if (method==='subscriptions.add') {
+      const sub=params.subscriptions[0]; subscriptions.set(sub.events,sub.id);
+    } else if(params.method==='agent.sendMessage') {
+      acknowledge=value=>this.receive({id,result:value}); return;
+    } else if(params.method==='agent.getHistory') {
+      const {after,before,limit}=params.data;
+      const start=after ? messages.findIndex(m=>m.id===after)+1 : Math.max(0,(before ? messages.findIndex(m=>m.id===before) : messages.length)-limit);
+      const end=before ? messages.findIndex(m=>m.id===before) : Math.min(messages.length,start+limit);
+      result={messages:messages.slice(start,end),hasMoreBefore:start>0,hasMoreAfter:end<messages.length};
+      cursors.push(params.data);
+      if (badPage) result={messages:[{}],hasMoreBefore:false,hasMoreAfter:false};
+      if(pauseRead){pauseRead=false;heldRead=()=>this.receive({id,result});return;}
+    } else if(params.method==='agent.status.get') result={status:working?'working':'idle',sender:'user'};
+    else if(params.method==='agent.interrupt') working=false;
+    queueMicrotask(()=>this.receive({id,result}));
+  }
+  close(){}
+}
+window.WebSocket=Socket;
+function changed(event='agent.historyChanged',data={}) {
+  socket.receive({method:'event',params:{from:'app',event,data,subscriptionIds:[subscriptions.get(event)]}});
+}
+const el = selector=>document.querySelector(selector);
+const row = id=>el('[data-message-id="'+id+'"]');
+const button = label=>[...document.querySelectorAll('button')].find(b=>b.textContent===label);
+const assert=(ok,text)=>{if(!ok) throw Error(text);};
+async function until(check,text){
+  for(let i=0;i<240;i++){const result=check(); if(result)return result; await new Promise(r=>setTimeout(r,10));}
+  throw Error('Timed out waiting for '+text);
+}
+function send(text) {
+  const area=el('#message');
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(area,text);
+  area.dispatchEvent(new Event('input',{bubbles:true}));
+  el('#send-message').requestSubmit();
+}
+try{
+  startPanelConnection('user',()=>{});
+  createRoot(el('#root')).render(createElement(ChatPanel,{id:'app',catalog,nodes:[{id:'user',name:'Alice'}],user:'user'}));
+  await until(()=>row(39),'initial history');
+  assert(!row(19),'latest page only');
+  const viewport=el('.chat-timeline');
+  await until(()=>viewport.scrollTop>0,'initial scroll to bottom');
+  viewport.scrollTop=0; viewport.dispatchEvent(new Event('scroll'));
+  const top=row(20).getBoundingClientRect().top;
+  button('Load older messages').click();
+  await until(()=>row(0),'older history');
+  assert(Math.abs(row(20).getBoundingClientRect().top-top)<2,'prepend moved visible message');
+
+  pauseRead=true; changed(); await until(()=>heldRead,'history request');
+  for(let i=40;i<65;i++) messages.push(entry(i));
+  changed(); heldRead();
+  await until(()=>row(64),'event during history read');
+  assert(cursors.some(q=>q.after==='59'),'missing second incremental page');
+  assert(Math.abs(row(20).getBoundingClientRect().top-top)<2,'append moved reading position');
+  button('New messages ↓').click();
+  await until(()=>viewport.scrollHeight-viewport.scrollTop-viewport.clientHeight<2,'jump to latest');
+
+  send('same text'); await until(()=>acknowledge,'send request');
+  acknowledge({accepted:true,messageId:'mine'}); acknowledge=null;
+  await until(()=>el('[data-queued]'),'local queue');
+  messages.push({id:'other',role:'user',text:'same text',sender:'other'}); changed();
+  await until(()=>row('other'),'other sender'); assert(el('[data-queued]'),'queue hidden for another sender');
+  messages.push({id:'mine',role:'user',text:'same text',sender:'user'}); changed();
+  await until(()=>row('mine') && !el('[data-queued]'),'confirmed queue');
+
+  send('before ack'); await until(()=>acknowledge,'second send');
+  messages.push({id:'race',role:'user',text:'before ack',sender:'user'}); changed();
+  await until(()=>row('race'),'history preceding acknowledgement'); acknowledge({accepted:true});
+  await until(()=>!el('#message').value,'second acknowledgement');
+  assert(!el('[data-queued]'),'created duplicate queued message');
+  assert(el('.chat-notice')?.textContent==='Queued','acknowledgement without ID should show a notice');
+  messages.push({id:'event',role:'event',sender:'user',text:'task.updated\n{"open":true}'});
+  changed(); await until(()=>row('event'),'event row');
+  const details=row('event').querySelector('details');
+  assert(details && !details.open && details.querySelector('summary').textContent.includes('task.updated'),'collapsed event');
+  details.querySelector('summary').click(); assert(details.open && details.textContent.includes('"open":true'),'event payload');
+  messages.push({id:'md',role:'assistant',text:['**Bold**','', '<script>alert(1)<'+ '/script>','', '[bad](javascript:alert(1))','', '```js','sample();','```'].join('\n')}); changed();
+  await until(()=>row('md'),'Markdown'); assert(row('md').querySelector('strong:not(.chat-sender)'),'bold');
+  assert(!row('md').querySelector('script,a[href^="javascript:"]'),'unsafe Markdown');
+  assert(button('Copy code'),'copy button');
+  Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text;}}});
+  button('Copy code').click(); await until(()=>window.copied==='sample();','copy code');
+  working=true; changed('agent.status.updated',{status:'working',sender:'user'});
+  await until(()=>el('.chat-activity').textContent.includes('Alice'),'working sender'); button('Interrupt').click();
+  await until(()=>button('Interrupt').disabled && el('.chat-activity').textContent==='Idle','interrupt');
+  badPage=true; changed();
+  await until(()=>el('[role=alert]')?.textContent.includes('invalid chat history'),'malformed history response');
+  badPage=false; el('[aria-label="Refresh chat"]').click(); await until(()=>!el('[role=alert]'),'manual recovery');
+  el('output').textContent='pass';
+}catch(error){el('output').textContent=error.stack;}
+finally {await fetch('/test-finished');}
+</script>

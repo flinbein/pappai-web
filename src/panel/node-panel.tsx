@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
 import { call, errorMessage, getCatalog, statusLabel, streamed, supports } from './api';
 import type { Catalog, DirectoryNode, Status } from './api';
-import { Action, Form, Submit, useMounted } from './controls';
+import { Action, useMounted } from './controls';
 import { snapshotReader } from './refresh-snapshot';
 import { usePappaiEvent } from './use-pappai-event';
 import {OptionsEditor,type Options} from './app-configuration';
@@ -15,34 +15,9 @@ import { TerminalSlot } from './terminal-slot';
 import { Profile } from './profile';
 import { Permissions } from './permissions';
 import { RunnerCatalogRevision, RunnerInstallerSlot } from './runner-installer-slot';
-import type { Refresh, Reply } from './workspace';
-
-interface ChatProps {
-  id: string;
-  version: string;
-  reply?: Reply;
-  updateReply: (reply: Reply) => void;
-}
-function Chat({ id, version, reply, updateReply }: ChatProps) {
-  const [message, setMessage] = useState('');
-  return <section id="chat"><h2>Message agent</h2>
-    <Form id="send-message" feedback={() => {}} submit={async () => {
-      if (!message.trim() || reply?.pending) return;
-      updateReply({ pending: true, text: 'Sending message…' });
-      try {
-        await call(id, 'agent.sendMessage', { input: message }, version);
-        updateReply({ pending: false, text: 'Message accepted' });
-        setMessage(current => current === message ? '' : current);
-      } catch (error) {
-        updateReply({ pending: false, text: errorMessage(error) });
-      }
-    }}>
-      <label>Message<textarea id="message" rows={3} required value={message} onChange={event => setMessage(event.target.value)} /></label>
-      <Submit disabled={reply?.pending}>Send message</Submit>
-    </Form>
-    <pre id="reply" role="status">{reply?.text}</pre>
-  </section>;
-}
+import { ChatPanel } from './chat-panel';
+import { chatCapabilities } from './chat-capabilities';
+import type { Refresh } from './workspace';
 
 interface Props {
   user:string;
@@ -51,8 +26,7 @@ interface Props {
   action: string;
   chooseAction: (path: string) => void;
   refresh: Refresh;
-  reply?: Reply;
-  updateReply: (reply: Reply) => void;
+  openDefaultChat: () => void;
 }
 
 function decodeAction(action: string) {
@@ -63,7 +37,7 @@ function decodeAction(action: string) {
   }
 }
 
-export function NodePanel({ user, node, nodes, action, chooseAction, refresh, reply, updateReply }: Props) {
+export function NodePanel({ user, node, nodes, action, chooseAction, refresh, openDefaultChat }: Props) {
   const [status, setStatus] = useState(node.status);
   const [catalog, setCatalog] = useState<Catalog>();
   const [error, setError] = useState('');
@@ -116,8 +90,10 @@ export function NodePanel({ user, node, nodes, action, chooseAction, refresh, re
     if (mounted.current) await Promise.all([readStatus(), refresh()]);
   }
   const lifecycleProps = { status, changeLifecycle: lifecycle ? changeLifecycle : undefined };
-  const execute = type === 'app' ? catalog?.['agent.sendMessage'] : undefined;
-  const chat = execute?.type === 'method' && execute.version === '1';
+  const chat = useMemo(() => chatCapabilities(catalog).chat, [catalog]);
+  useEffect(() => {
+    if (chat && !action) openDefaultChat();
+  }, [chat, action, openDefaultChat]);
   const cliShortcuts = type === 'profile' ? Object.entries(catalog ?? {}).filter(([, feature]) => streamed(feature)) : [];
   const segments = decodeAction(action);
   const [section, name] = segments;
@@ -153,7 +129,7 @@ export function NodePanel({ user, node, nodes, action, chooseAction, refresh, re
           canImport={catalog['codex.setup']?.type === 'method' && catalog['codex.setup'].version === '1'} />;
       }
       if (section === 'chat' && chat) {
-        return <Chat id={id} version={execute.version} reply={reply} updateReply={updateReply} />;
+        return <ChatPanel key={id} id={id} catalog={catalog} nodes={nodes} user={user} />;
       }
     }
     if (segments.length === 2) {
@@ -191,7 +167,7 @@ export function NodePanel({ user, node, nodes, action, chooseAction, refresh, re
       {(createChoices.length > 0 || chat || manageProfile || manageRunners || editPermissions || cliShortcuts.length > 0) && <section id="actions">
         <h2>Actions</h2>
         <ul className="action-list">
-          {chat && <li><NodeActionLink {...navigation} id="show-chat" path="chat">Message agent</NodeActionLink></li>}
+          {chat && <li><NodeActionLink {...navigation} id="show-chat" path="chat">Chat</NodeActionLink></li>}
           {manageProfile && <li><NodeActionLink {...navigation} id="show-profile" path="profile">Profile settings</NodeActionLink></li>}
           {manageRunners && <li><NodeActionLink {...navigation} id="show-runners" path="runners">Manage runners</NodeActionLink></li>}
           {editPermissions && <li><NodeActionLink {...navigation} path="permissions">Edit permissions</NodeActionLink></li>}

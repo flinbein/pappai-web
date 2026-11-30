@@ -18,6 +18,7 @@ const chrome = [process.env.PAPPAI_CHROME_BIN,
 
 for (const [fixture, title, reducedMotion] of [
   ['transfer','SharedWorker finishes binary input and output after the initiating frame closes'],
+  ['chat','Chat reconciles queued sends, reads paged history and preserves the reading position'],
   ['hook', 'React event hook orders registration before effects, updates callbacks and cleans up'],
   ['cli', 'CLI and shell terminals share sessions across routes, validate launch inputs and close groups'],
   ['cli', 'Terminal groups and tabs close immediately with reduced motion', true],

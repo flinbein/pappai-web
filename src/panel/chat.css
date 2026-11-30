@@ -1,0 +1,28 @@
+.action-column:has(> #chat) { display:flex; flex-direction:column; overflow:hidden; padding:0; }
+#chat { display:flex; flex:1; flex-direction:column; position:relative; min-width:0; min-height:0; }
+.chat-header { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; padding:.8rem 1rem; border-bottom:1px solid var(--line); }
+#chat .chat-header h2 { flex:1; margin:0; }
+.chat-activity { color:var(--muted); font-size:.85rem; }
+.chat-activity[data-status=working] { color:var(--blue); }
+.chat-activity[data-status=working]::before { content:''; display:inline-block; width:.5rem; height:.5rem; margin-right:.4rem; border-radius:50%; background:currentColor; }
+.chat-timeline { flex:1; min-height:0; overflow:auto; overflow-anchor:none; padding:1rem; }
+.chat-empty { color:var(--muted); }
+.chat-message { margin:0 0 1rem; padding:.65rem .85rem; overflow-wrap:anywhere; }
+.chat-message[data-role=user] { background:var(--light); border-radius:.65rem; margin-left:clamp(0rem,2vw,2rem); }
+.chat-message[data-role=event] { border-left:2px solid var(--line); color:var(--muted); }
+.chat-sender { display:block; font-size:.8rem; margin-bottom:.3rem; color:var(--muted); }
+.chat-text { white-space:pre-wrap; }
+.chat-message > :last-child { margin-bottom:0; }
+.chat-message table { display:block; overflow:auto; border-collapse:collapse; }
+.chat-message th,.chat-message td { border:1px solid var(--line); padding:.25rem .5rem; }
+.chat-code { margin:.65rem 0; background:#f2f6f8; border-radius:.4rem; padding:.5rem; }
+.chat-code button { display:block; margin-left:auto; font-size:.8rem; }
+#chat .chat-code pre { overflow:auto; white-space:pre; margin:0; padding:.5rem 0; }
+.chat-older,.chat-new { align-self:center; }
+.chat-new { margin:.35rem; }
+#chat form { padding:.5rem 1rem .8rem; border-top:1px solid var(--line); }
+#chat form label { margin:0; }
+#chat form textarea { max-height:25dvh; font:inherit; }
+#chat form button { margin-top:.45rem; }
+#chat > [role=alert] { margin:.3rem 1rem; }
+#chat .chat-event { margin:0; } .chat-event-source,.chat-notice { color:var(--muted); } .chat-notice { margin:.25rem 1rem; }

@@ -109,6 +109,18 @@ try{
   assert(button('Copy code'),'copy button');
   Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text;}}});
   button('Copy code').click(); await until(()=>window.copied==='sample();','copy code');
+  const unsupported=['https://example.invalid/image.png','//example.invalid/image.png','/api/session',
+    '/workspace-other/image.png','/workspace/%2e%2e/image.png','/workspace/a%2f..%2fimage.png'];
+  messages.push({id:'images',role:'assistant',text:['![Dice](/workspace/blue%20die.png)',
+    '![Missing](/workspace/missing.png)',...unsupported.map((url,i)=>'![Fallback '+i+']('+url+')')].join('\n\n')});
+  changed(); await until(()=>row('images'),'image message');
+  row('images').scrollIntoView();
+  const preview=await until(()=>row('images').querySelector('img[alt="Dice"]'),'workspace image element');
+  await until(()=>preview.naturalWidth===1,'workspace PNG decoded');
+  assert(preview.getAttribute('src')==='/files/workspace/blue%20die.png' && preview.loading==='lazy','authorized lazy image URL');
+  await until(()=>row('images').textContent.includes('Missing'),'failed image description');
+  assert(row('images').querySelectorAll('img').length===1 && unsupported.every((_,i)=>
+    row('images').textContent.includes('Fallback '+i)),'unsupported sources render as text');
   working=true; changed('agent.status.updated',{status:'working',sender:'user'});
   await until(()=>el('.chat-activity').textContent.includes('Alice'),'working sender'); button('Interrupt').click();
   await until(()=>button('Interrupt').disabled && el('.chat-activity').textContent==='Idle','interrupt');

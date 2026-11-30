@@ -3,6 +3,18 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Components } from 'react-markdown';
 
+function workspaceImageUrl(src: unknown) {
+  const prefix = '/workspace/';
+  if (typeof src !== 'string' || !src.startsWith(prefix) || /[?#]/.test(src)) return;
+  try {
+    const parts = src.slice(prefix.length).split('/').map(decodeURIComponent);
+    if (parts.some(part => !part || part === '.' || part === '..' || /[/\\\u0000-\u001f\u007f]/.test(part))) return;
+    return '/files/workspace/' + parts.map(encodeURIComponent).join('/');
+  } catch {
+    return;
+  }
+}
+
 const components: Components = {
   pre({children, node}) {
     const [feedback, setFeedback] = useState('');
@@ -16,7 +28,12 @@ const components: Components = {
       <pre>{children}</pre>
     </div>;
   },
-  img({alt}) { return <span>{alt}</span>; },
+  img({src, alt}) {
+    const url = workspaceImageUrl(src);
+    const [failedUrl, setFailedUrl] = useState<string>();
+    if (!url || url === failedUrl) return <span>{alt}</span>;
+    return <img src={url} alt={alt} loading="lazy" decoding="async" onError={() => setFailedUrl(url)}/>;
+  },
   a({href, children}) {
     if (!href) return <>{children}</>;
     const url = /^\/workspace(?:[/?#]|$)/.test(href) ? '/files' + href : href;

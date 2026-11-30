@@ -36,6 +36,13 @@ for (const [fixture, title, reducedMotion] of [
     root: fileURLToPath(new URL('../', import.meta.url)), configFile: false,
     cacheDir: join(temp, 'vite'), logLevel: 'error',
     plugins: [{name: 'fixture-completion', configureServer(server) {
+      if (fixture === 'chat') {
+        server.middlewares.use('/files/workspace/blue%20die.png', (_req,res) => {
+          res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment','X-Content-Type-Options':'nosniff'});
+          res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aWQAAAAASUVORK5CYII=','base64'));
+        });
+        server.middlewares.use('/files/workspace/missing.png', (_req,res) => res.writeHead(404).end());
+      }
       if (fixture === 'app-desktop') {
         const dist=new URL('../dist/',import.meta.url);
         server.middlewares.use(async (req,res,next)=>{

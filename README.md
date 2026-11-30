@@ -18,7 +18,7 @@ For a new TEAM, **Node permissions** previews the default rules for managing des
 
 ## Agent chat
 
-Selecting a node with compatible send and history methods opens its chat. Send a message using **Send message** or Ctrl+Enter (Cmd+Enter on macOS). An accepted message with a message ID shows **Queued** in the sending pane until that ID appears in shared history. Agents that omit the ID show a brief **Queued** notice. Assistant replies support Markdown, including a **Copy code** button on code blocks. Expand an event to read its payload.
+Selecting a node with compatible send and history methods opens its chat. Send a message using **Send message** or Ctrl+Enter (Cmd+Enter on macOS). An accepted message with a message ID shows **Queued** in the sending pane until that ID appears in shared history. Agents that omit the ID show a brief **Queued** notice. Assistant replies support Markdown, including a **Copy code** button on code blocks. Links to paths under `/workspace` open through the authenticated file browser. Expand an event to read its payload.
 
 The chat opens on the newest page. **Load older messages** preserves your place. While reading earlier messages, select **New messages** to jump to newly arrived replies. Advertised history events update the conversation and **Refresh** checks it manually. Compatible activity and interrupt features add a working indicator and an **Interrupt** button.
 

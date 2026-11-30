@@ -100,8 +100,11 @@ try{
   const details=row('event').querySelector('details');
   assert(details && !details.open && details.querySelector('summary').textContent.includes('task.updated'),'collapsed event');
   details.querySelector('summary').click(); assert(details.open && details.textContent.includes('"open":true'),'event payload');
-  messages.push({id:'md',role:'assistant',text:['**Bold**','', '<script>alert(1)<'+ '/script>','', '[bad](javascript:alert(1))','', '```js','sample();','```'].join('\n')}); changed();
+  messages.push({id:'md',role:'assistant',text:['**Bold**','[file](/workspace/hello.txt) [served](/files/workspace/hello.txt) [other](/workspaces/test)','', '<script>alert(1)<'+ '/script>','', '[bad](javascript:alert(1))','', '```js','sample();','```'].join('\n')}); changed();
   await until(()=>row('md'),'Markdown'); assert(row('md').querySelector('strong:not(.chat-sender)'),'bold');
+  const hrefFor = label => [...row('md').querySelectorAll('a')].find(a => a.textContent === label)?.getAttribute('href');
+  assert(hrefFor('file') === '/files/workspace/hello.txt', 'workspace file link');
+  assert(hrefFor('served') === '/files/workspace/hello.txt' && hrefFor('other') === '/workspaces/test', 'other links preserved');
   assert(!row('md').querySelector('script,a[href^="javascript:"]'),'unsafe Markdown');
   assert(button('Copy code'),'copy button');
   Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text;}}});

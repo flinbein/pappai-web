@@ -17,7 +17,11 @@ const components: Components = {
     </div>;
   },
   img({alt}) { return <span>{alt}</span>; },
-  a({href, children}) { return href ? <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> : <>{children}</>; },
+  a({href, children}) {
+    if (!href) return <>{children}</>;
+    const url = /^\/workspace(?:[/?#]|$)/.test(href) ? '/files' + href : href;
+    return <a href={url} target="_blank" rel="noopener noreferrer">{children}</a>;
+  },
 };
 
 export function ChatMarkdown({text}: {text: string}) {

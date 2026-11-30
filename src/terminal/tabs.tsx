@@ -76,6 +76,7 @@ interface Props {
 }
 
 export default function TerminalTabs({nodes, action, entryKey, visible, canChooseSandbox, defaultSandbox, onOnlineChange}: Props) {
+  const profileTerminal = action?.method.endsWith('.terminal') && nodes.some(node => node.id === action.node && node.type === 'profile');
   const port = activeTerminalPort();
   // Direct WebSocket terminals live only within this document.
   const [pageId] = useState(() => crypto.getRandomValues(new Uint32Array(4)).join('-'));
@@ -355,7 +356,7 @@ export default function TerminalTabs({nodes, action, entryKey, visible, canChoos
       })}
       <div id="terminal-launch" role="tabpanel" aria-labelledby="new-terminal" style={{order:slides.length}}
         hidden={!ready || !visible || selected !== null} inert={!ready || !visible || selected !== null}>
-        <LaunchForm key={scope + ':' + formVersion + ':' + JSON.stringify(action?.input)} action={action} visible={ready && visible && selected === null} theme={launchTheme} chooseTheme={chooseTheme}
+        <LaunchForm key={scope + ':' + formVersion + ':' + JSON.stringify(action?.input)} action={action} startLabel={!action || profileTerminal ? 'Start' : 'Run'} visible={ready && visible && selected === null} theme={launchTheme} chooseTheme={chooseTheme}
           defaultSandbox={defaultSandbox} canChooseSandbox={canChooseSandbox} start={launch}/>
       </div>
     </div></div>

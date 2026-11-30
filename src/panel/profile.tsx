@@ -14,7 +14,7 @@ interface Props {
 }
 export function Profile({ id, nodes, canImport, status, changeLifecycle, feedback }: Props) {
   const [scope, setScope] = useState<string>();
-  const [app, setApp] = useState('');
+  const [subject, setSubject] = useState('');
   const [result, setResult] = useState('');
   const mounted = useMounted();
   const readProfile = useCallback(async () => {
@@ -38,16 +38,16 @@ export function Profile({ id, nodes, canImport, status, changeLifecycle, feedbac
     <Form id="profile-scope" feedback={setResult} submit={async () => {
       const value = parseJSON(scope ?? '');
       if (!Array.isArray(value)) throw new Error('The access scope must be a JSON array.');
-      if (app && !value.includes(app)) value.push(app);
+      if (subject && !value.includes(subject)) value.push(subject);
       await call(id, '$.profile.scope.set', { scope: value });
       setScope(formatJSON(value));
-      setApp('');
+      setSubject('');
       setResult('Access scope saved.');
     }}>
       <label>Access scope (JSON)<textarea id="scope" rows={3} required spellCheck={false}
         disabled={scope === undefined} value={scope ?? ''} onChange={event => setScope(event.target.value)} /></label>
-      <label>Append an APP to the access scope<select id="scope-app" value={app} onChange={event => setApp(event.target.value)}>
-        <NodeOptions nodes={nodes} type="app" placeholder="None" />
+      <label>Append an APP or USER to the access scope<select id="scope-app" value={subject} onChange={event => setSubject(event.target.value)}>
+        <NodeOptions nodes={nodes} type={['app','user']} placeholder="None" />
       </select></label>
       <Submit disabled={scope === undefined}>Save access scope</Submit>
     </Form>

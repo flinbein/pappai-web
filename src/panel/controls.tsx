@@ -80,8 +80,9 @@ export function NoRestrictions({ onSelect }: { onSelect: () => void }) {
   </>;
 }
 
-export function NodeOptions({ nodes, type, placeholder }: { nodes: DirectoryNode[]; type: NodeType; placeholder: string }) {
-  return <><option value="">{placeholder}</option>{nodes.filter(node => node.type === type).map(node =>
+export function NodeOptions({ nodes, type, placeholder }: { nodes: DirectoryNode[]; type: NodeType | NodeType[]; placeholder: string }) {
+  const types = Array.isArray(type) ? type : [type];
+  return <><option value="">{placeholder}</option>{nodes.filter(node => types.includes(node.type)).map(node =>
     <option key={node.id} value={node.id}>{node.name} · {node.id}</option>)}</>;
 }
 

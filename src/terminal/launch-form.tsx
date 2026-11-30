@@ -6,6 +6,7 @@ import {FeatureReference} from '../panel/features';
 
 interface Props {
   action?: CliAction;
+  startLabel: 'Start' | 'Run';
   visible: boolean;
   theme: ThemeName;
   chooseTheme(theme: ThemeName): void;
@@ -14,7 +15,7 @@ interface Props {
   start(request: TerminalStart, sandbox: boolean): void;
 }
 
-export function LaunchForm({action, visible, theme, chooseTheme, defaultSandbox, canChooseSandbox, start}: Props) {
+export function LaunchForm({action, startLabel, visible, theme, chooseTheme, defaultSandbox, canChooseSandbox, start}: Props) {
   const [command, setCommand] = useState(action ? '' : '/bin/sh -i');
   const [structured, setStructured] = useState(false);
   const [args, setArgs] = useState<string[]>([]);
@@ -134,6 +135,6 @@ export function LaunchForm({action, visible, theme, chooseTheme, defaultSandbox,
     </label>}
     <fieldset className="launch-themes"><legend>Theme</legend><ThemeChoices value={theme} choose={chooseTheme}/></fieldset>
     {issues.length > 0 && <ul className="launch-issues" role="status">{issues.map((issue,i) => <li key={i}>{issue.message}</li>)}</ul>}
-    <button id="start-terminal" type="submit" disabled={issues.length > 0}>{action ? 'Run' : 'Start'}</button>
+    <button id="start-terminal" type="submit" disabled={issues.length > 0}>{startLabel}</button>
   </form>;
 }

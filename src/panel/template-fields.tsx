@@ -74,7 +74,7 @@ function FieldControl({field,value,scope,change,user,path}:FieldProps) {
     case 'path':case 'directory':case 'file':return <><ServerPath label={label} value={text} change={change} user={user} directory={field.type==='directory'} filters={field.filters}/>{description}</>;
     case 'textarea':return <label>{label}<textarea rows={6} value={text} required={field.required} onChange={e=>change(e.target.value)}/>{description}</label>;
     case 'number':case 'integer':return <label>{label}<input type="number" value={typeof value==='number'?value:''} required={field.required}
-      min={field.minimum} max={field.maximum} onChange={e=>change(e.target.value===''?undefined:e.target.valueAsNumber)}/>{description}</label>;
+      step={field.type==='number' ? 'any' : 1} min={field.minimum} max={field.maximum} onChange={e=>change(e.target.value===''?undefined:e.target.valueAsNumber)}/>{description}</label>;
     case 'text':case 'string':return <label>{label}<input value={text} placeholder={field.placeholder} required={field.required} onChange={e=>change(e.target.value)}/>{description}</label>;
     default:return <p role="alert">Unsupported field type: {field.type}</p>;
   }

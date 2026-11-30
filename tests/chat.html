@@ -10,10 +10,11 @@ import {ChatPanel} from '../src/panel/chat-panel.tsx';
 
 const entry = i => ({id:String(i), role:'assistant', text:'Entry ' + i});
 const messages = Array.from({length:40}, (_, i) => entry(i));
-const catalog = Object.fromEntries(['agent.getHistory','agent.sendMessage','agent.status.get','agent.interrupt']
+const catalog = Object.fromEntries(['agent.getHistory','agent.sendMessage','agent.status.get','agent.interrupt','agent.context.get']
   .map(key => [key,{type:'method',version:'1',schema:{input:true,output:true}}]));
-catalog['agent.historyChanged'] = catalog['agent.status.updated'] = {type:'event',version:'1'};
+catalog['agent.context.updated'] = catalog['agent.historyChanged'] = catalog['agent.status.updated'] = {type:'event',version:'1'};
 let socket, acknowledge, heldRead, pauseRead = false, working = false, badPage = false;
+let contextMeasurement = null;
 const subscriptions = new Map();
 const cursors = [];
 class Socket {
@@ -36,6 +37,10 @@ class Socket {
       if (badPage) result={messages:[{}],hasMoreBefore:false,hasMoreAfter:false};
       if(pauseRead){pauseRead=false;heldRead=()=>this.receive({id,result});return;}
     } else if(params.method==='agent.status.get') result={status:working?'working':'idle',sender:'user'};
+    else if(params.method==='agent.context.get') {
+      if (!subscriptions.has('agent.context.updated')) throw Error('Context read preceded subscription');
+      result=contextMeasurement;
+    }
     else if(params.method==='agent.interrupt') working=false;
     queueMicrotask(()=>this.receive({id,result}));
   }
@@ -63,6 +68,10 @@ try{
   startPanelConnection('user',()=>{});
   createRoot(el('#root')).render(createElement(ChatPanel,{id:'app',catalog,nodes:[{id:'user',name:'Alice'}],user:'user'}));
   await until(()=>row(39),'initial history');
+  await until(()=>el('#root').textContent.includes('Context —'),'unknown context');
+  contextMeasurement={usedTokens:52,windowTokens:100,ratio:0.52};
+  changed('agent.context.updated',{previous:null,current:contextMeasurement});
+  await until(()=>/Context 52\s*%/.test(el('#root').textContent),'context update');
   assert(!row(19),'latest page only');
   const viewport=el('.chat-timeline');
   await until(()=>viewport.scrollTop>0,'initial scroll to bottom');

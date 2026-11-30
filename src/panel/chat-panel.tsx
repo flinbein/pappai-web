@@ -11,6 +11,7 @@ import './chat.css';
 
 interface Props { id: string; catalog: Catalog; nodes: DirectoryNode[]; user: string }
 const limit = 20;
+type ContextMeasurement = {usedTokens:number; windowTokens:number | null; ratio:number | null};
 type Activity = {status:'working' | 'idle'; sender?:string};
 
 export function ChatPanel({id, catalog, nodes, user}: Props) {
@@ -22,6 +23,7 @@ export function ChatPanel({id, catalog, nodes, user}: Props) {
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [input, setInput] = useState('');
+  const [context, setContext] = useState<ContextMeasurement | null>(null);
   const [status, setStatus] = useState<Activity>();
   const [historyError, setHistoryError] = useState('');
   const [statusError, setStatusError] = useState('');
@@ -101,6 +103,25 @@ export function ChatPanel({id, catalog, nodes, user}: Props) {
     refreshStatus();
   }, {disabled:!capabilities.statusEvents, onSubscribed:refreshStatus,
     onError:error => { setStatusError(errorMessage(error)); refreshStatus(); }});
+  const contextVersion = catalog['agent.context.get']?.type === 'method' ? catalog['agent.context.get'].version : undefined;
+  const contextEvents = catalog['agent.context.updated']?.type === 'event';
+  const readContext = useMemo(() => snapshotReader(
+    () => call<ContextMeasurement | null>(id, 'agent.context.get', {}, contextVersion),
+    result => { if (mounted.current) setContext(result); },
+  ), [id, contextVersion, mounted]);
+  const refreshContext = useCallback(() => {
+    if (contextVersion) void readContext().catch(() => {
+      // Receiving context events and calling context.get have separate permissions.
+    });
+  }, [contextVersion, readContext]);
+  usePappaiEvent({node:id, events:'agent.context.updated'}, event => {
+    setContext((event.data as {current?:ContextMeasurement | null} | null)?.current ?? null);
+    refreshContext();
+  }, {disabled:!contextEvents, onSubscribed:refreshContext, onError:refreshContext});
+  useEffect(() => {
+    setContext(null);
+    if (!contextEvents) refreshContext();
+  }, [id, contextEvents, refreshContext]);
   const lifecycle = nodes.find(node => node.id === id)?.status;
   useEffect(() => { refresh(); refreshStatus(); }, [refresh, refreshStatus, lifecycle]);
 
@@ -171,6 +192,12 @@ export function ChatPanel({id, catalog, nodes, user}: Props) {
   return <section id="chat" aria-label="Agent chat">
     <header className="chat-header"><h2>Chat</h2>
       {status && (capabilities.status || capabilities.statusEvents) && <span role="status" className="chat-activity" data-status={status.status}>{status.status === 'working' ? (status.sender ? 'Working · ' + senderLabel(status.sender) : 'Working') : 'Idle'}</span>}
+      {(contextVersion || contextEvents) && <small title={context?.windowTokens
+        ? context.usedTokens.toLocaleString() + ' / ' + context.windowTokens.toLocaleString() + ' tokens'
+        : 'Model context usage'}>
+        Context {context?.ratio != null ? new Intl.NumberFormat(undefined,{style:'percent',maximumFractionDigits:1}).format(context.ratio)
+          : context ? context.usedTokens.toLocaleString() + ' tokens' : '—'}
+      </small>}
       {capabilities.interrupt && <button className="secondary" type="button" disabled={stopping || status?.status === 'idle'} onClick={interrupt}>Interrupt</button>}
       <button type="button" className="secondary" aria-label="Refresh chat" onClick={() => { refresh(); refreshStatus(); }}>Refresh</button>
     </header>

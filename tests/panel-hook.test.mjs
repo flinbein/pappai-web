@@ -37,6 +37,9 @@ for (const [fixture, title, reducedMotion] of [
     cacheDir: join(temp, 'vite'), logLevel: 'error',
     plugins: [{name: 'fixture-completion', configureServer(server) {
       if (fixture === 'chat') {
+        server.middlewares.use('/api/session', (_req,res) => {
+          res.setHeader('Content-Type','application/json'); res.end('{"user":"user"}');
+        });
         server.middlewares.use('/tests/chat.html', (_req,res,next) => {
           res.setHeader('Content-Security-Policy',"default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'");
           next();

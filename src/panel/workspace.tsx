@@ -81,6 +81,7 @@ function Console({ refresh, feedback }: { refresh: Refresh; feedback: Feedback }
 
 export function Workspace({ session, feedback, signOut }: { session: Session; feedback: Feedback; signOut: () => Promise<void> }) {
   const [nodes, setNodes] = useState<DirectoryNode[]>([]);
+  const [permissionRevision, setPermissionRevision] = useState(0);
   const [directoryLoaded, setDirectoryLoaded] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
@@ -163,7 +164,12 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
     void readDirectory().catch(error => { if (mounted.current) feedback(errorMessage(error)); });
   }, [readDirectory, feedback, mounted]);
   usePappaiEvent({ events: ['$.node.created', '$.permissions.changed', '$.effectivePermissions.invalidated', '$.lifecycle.statusChanged'] },
-    synchronize, { onSubscribed: synchronize, onError: error => {
+    event => {
+      if (event.event === '$.effectivePermissions.invalidated' && event.from === session.user) {
+        setPermissionRevision(revision => revision + 1);
+      }
+      synchronize();
+    }, { onSubscribed: synchronize, onError: error => {
       feedback('Could not subscribe to node tree updates: ' + errorMessage(error));
       synchronize();
     } });
@@ -221,7 +227,7 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
           action={action} chooseAction={next => {
             if (!action) patchView({pane:'node'});
             void navigate(nodePath(selectedNode.id) + (next ? '/' + next : ''));
-          }} openDefaultChat={openDefaultChat} refresh={refresh} />
+          }} openDefaultChat={openDefaultChat} refresh={refresh} permissionRevision={permissionRevision} />
       : <section className={pane === 'action' ? 'action-column' : 'node-column'}><p id="pick-node" role="status">{
         !directoryLoaded ? 'Loading node tree…' : selected ? 'Node unavailable.' : 'Select a node in the tree.'
       }</p></section>)}

@@ -8,6 +8,8 @@ type PanelRequest =
   | {type: 'panel.documentLock'; name: string}
   | {type: 'panel.rpc'; id: number; method: string; params: unknown}
   | {type: 'panel.subscribe'; id: number; filter: EventFilter}
+  | {type: 'panel.subscribeCurrent'; id: number; filter: EventFilter; connection: number}
+  | {type: 'panel.watchConnection' | 'panel.unwatchConnection'}
   | {type: 'panel.unsubscribe'; id: number};
 type InstallerRequest = Parameters<InstallerSockets['receive']>[0];
 type Request = PanelRequest | TerminalRequest | InstallerRequest;
@@ -17,6 +19,7 @@ type Client = {
   lifetime: AbortController;
   subscriptions: Map<number, () => void>;
   installers: InstallerSockets;
+  stopObservingConnection?: () => void;
 };
 
 const scope = globalThis as unknown as {
@@ -47,6 +50,7 @@ function connectPanel() {
 function detach(client: Client) {
   if (!clients.delete(client)) return;
   client.lifetime.abort();
+  client.stopObservingConnection?.();
   for (const unsubscribe of client.subscriptions.values()) unsubscribe();
   client.subscriptions.clear();
   client.installers.dispose();
@@ -81,13 +85,23 @@ function dispatch(client: Client, message: Request) {
       );
       break;
     }
-    case 'panel.subscribe': {
+    case 'panel.watchConnection':
+      client.stopObservingConnection ??= panel!.observeConnection(connection =>
+        port.postMessage({type:'panel.connection', connection}));
+      break;
+    case 'panel.unwatchConnection':
+      client.stopObservingConnection?.();
+      client.stopObservingConnection = undefined;
+      break;
+    case 'panel.subscribe':
+    case 'panel.subscribeCurrent': {
       const {id, filter} = message;
       subscriptions.get(id)?.();
       subscriptions.set(id, panel!.subscribe(filter,
         event => port.postMessage({type: 'panel.event', id, event}),
         () => port.postMessage({type: 'panel.ready', id}),
         error => port.postMessage({type: 'panel.error', id, error: error.message}),
+        message.type === 'panel.subscribeCurrent' ? message.connection : undefined,
       ));
       break;
     }

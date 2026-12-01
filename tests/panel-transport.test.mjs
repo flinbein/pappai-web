@@ -98,6 +98,24 @@ test('disposing a listener while connecting leaves no subscription on the socket
   assert.deepEqual(socket.sent, []);
 });
 
+test('connection observers can restore subscriptions only after a fresh check', async t => {
+  const {client, sockets} = setup(t);
+  const changes = [];
+  client.observeConnection(connection => changes.push(connection));
+  const old = sockets[0];
+  old.open();
+  client.subscribe({events:'settings'}, () => assert.fail(), undefined, undefined, 1);
+  assert.equal(old.sent[0].method, 'subscriptions.add');
+  old.close(1006);
+  await delay(10);
+  const next = sockets[1];
+  next.open();
+  assert.deepEqual(next.sent, []);
+  assert.deepEqual(changes, [null, 1, null, 2]);
+  client.subscribe({events:'settings'}, () => assert.fail(), undefined, undefined, 1);
+  assert.deepEqual(next.sent, []);
+});
+
 for (const code of [4401, 1006]) {
   test('revoked session stops reconnects on close ' + code, async t => {
     const ctx = setup(t, async () => false);

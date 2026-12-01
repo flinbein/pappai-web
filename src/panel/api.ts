@@ -116,6 +116,11 @@ export function subscribePanelEvent(...args: Parameters<PanelConnection['subscri
   return active.connection.subscribe(...args);
 }
 
+export function observePanelConnection(notify: (connection: number | null) => void) {
+  if (!active) throw new Error('Your session has ended. Sign in again.');
+  return active.connection.observeConnection(notify);
+}
+
 export async function rpc<T = unknown>(method: string, params: unknown): Promise<T> {
   if (!active) throw new Error('Your session has ended. Sign in again.');
   return active.connection.rpc<T>(method, params);

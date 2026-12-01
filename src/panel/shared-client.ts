@@ -16,7 +16,7 @@ export function legacyTerminalWorkerId(port: MessagePort) {
   return legacyWorkerLookup.get(port)?.() ?? Promise.resolve(undefined);
 }
 
-export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'subscribe' | 'stop'> {
+export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'subscribe' | 'stop' | 'observeConnection'> {
   private worker: SharedWorker;
   private port: MessagePort;
   private stopped = false;
@@ -24,6 +24,8 @@ export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'sub
   private nextId = 0;
   private requests = new Map<number, {resolve(value: unknown): void; reject(error: Error): void}>();
   private subscriptions = new Map<number, Listener>();
+  private observers = new Set<(connection: number | null) => void>();
+  private connection?: number | null;
 
   constructor(user: string, browserSession: string, onExpired: (reason?: string) => void) {
     const options = { type: 'module' as const, name: JSON.stringify([user, browserSession]), extendedLifetime: true };
@@ -55,6 +57,10 @@ export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'sub
         case 'panel.event': this.subscriptions.get(data.id)?.receive(data.event); break;
         case 'panel.ready': this.subscriptions.get(data.id)?.ready?.(); break;
         case 'panel.error': this.subscriptions.get(data.id)?.error?.(new Error(data.error)); break;
+        case 'panel.connection':
+          this.connection = data.connection;
+          for (const notify of this.observers) notify(data.connection);
+          break;
       }
     };
     this.port.start();
@@ -89,10 +95,23 @@ export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'sub
     });
   }
 
-  subscribe(filter: EventFilter, receive: Listener['receive'], ready?: Listener['ready'], error?: Listener['error']) {
+  observeConnection(notify: (connection: number | null) => void) {
+    if (!this.observers.size) this.port.postMessage({type:'panel.watchConnection'});
+    this.observers.add(notify);
+    if (this.connection !== undefined) notify(this.connection);
+    return () => {
+      if (this.observers.delete(notify) && !this.observers.size) {
+        this.connection = undefined;
+        if (!this.stopped) this.port.postMessage({type:'panel.unwatchConnection'});
+      }
+    };
+  }
+
+  subscribe(filter: EventFilter, receive: Listener['receive'], ready?: Listener['ready'], error?: Listener['error'], connection?: number) {
     if (this.stopped) throw new Error('The workspace connection was interrupted.');
     const id = ++this.nextId;
-    this.port.postMessage({type: 'panel.subscribe', id, filter});
+    this.port.postMessage(connection === undefined ? {type:'panel.subscribe', id, filter} :
+      {type:'panel.subscribeCurrent', id, filter, connection});
     this.subscriptions.set(id, {receive, ready, error});
     return () => {
       if (this.subscriptions.delete(id)) this.port.postMessage({type: 'panel.unsubscribe', id});
@@ -125,5 +144,6 @@ export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'sub
     for (const request of this.requests.values()) request.reject(new Error('The workspace connection was interrupted.'));
     this.requests.clear();
     this.subscriptions.clear();
+    this.observers.clear();
   }
 }

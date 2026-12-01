@@ -13,10 +13,19 @@ const messages = Array.from({length:40}, (_, i) => entry(i));
 const catalog = Object.fromEntries(['$.app.get','agent.getHistory','agent.sendMessage','agent.status.get','agent.interrupt','agent.context.get','agent.session.get','agent.session.clear','agent.context.compact']
   .map(key => [key,{type:'method',version:'1',schema:{input:true,output:true}}]));
 catalog['agent.session.updated'] = catalog['agent.session.cleared'] = catalog['agent.context.updated'] = catalog['agent.historyChanged'] = catalog['agent.status.updated'] = {type:'event',version:'1',schema:{data:true}};
+const settingsSchema={type:'object',properties:{model:{type:['string','null']},effort:{type:['string','null']}},additionalProperties:false};
+catalog['agent.model.get']={type:'method',version:'1',schema:{input:{type:'object',additionalProperties:false},output:settingsSchema}};
+catalog['agent.model.list']={...catalog['agent.model.get'],schema:{input:true,output:true}};
+catalog['agent.model.set']={...catalog['agent.model.get'],schema:{input:{
+  type:'object',properties:{model:{type:'string'},effort:{type:'string'}},minProperties:1,additionalProperties:false,
+},output:settingsSchema}};
+catalog['agent.model.updated']={type:'event',schema:{data:true}};
 let socket, acknowledge, heldRead, pauseRead = false, working = false, badPage = false;
 let contextMeasurement = null;
 let compactions = 0, starts = 0;
 let session = {sessionId:'old-session',startedAt:'2026-11-30T16:00:00Z',sizeBytes:750};
+let settings={model:'alpha',effort:'low'}, maySubscribe=true, allowExact=false, eventChecks=0, settingsReads=0;
+const exactChanges=[], appliedChanges=[];
 const subscriptions = new Map();
 const cursors = [];
 class Socket {
@@ -28,6 +37,23 @@ class Socket {
     let result={};
     if (method==='subscriptions.add') {
       const sub=params.subscriptions[0]; subscriptions.set(sub.events,sub.id);
+      if(sub.events==='agent.model.updated' && !maySubscribe) throw Error('Unauthorized model subscription');
+    } else if (method==='checkPermissions') {
+      const {mode,action}=params;
+      if(mode==='withoutData'){
+        assert(!Object.hasOwn(action,'data'),'potential permission omitted data');
+        if(action.type==='event') eventChecks++;
+        result={decision:action.type==='event' ? (maySubscribe ? 'allowed' : 'dependsOnData') : 'dependsOnData'};
+      } else {
+        if(action.method==='agent.model.set') exactChanges.push(action.data);
+        result={allowed:action.method!=='agent.model.set' || allowExact};
+      }
+    } else if(params.method==='agent.model.get') {
+      settingsReads++; result=settings;
+    } else if(params.method==='agent.model.list') {
+      result={models:[{id:'alpha',name:'Alpha'},{id:'beta',name:'Beta',efforts:['high'],defaultEffort:'high'}],efforts:['low','medium']};
+    } else if(params.method==='agent.model.set') {
+      appliedChanges.push(params.data); settings={...settings,...params.data}; result=settings;
     } else if(params.method==='agent.sendMessage') {
       acknowledge=value=>this.receive({id,result:value}); return;
     } else if(params.method==='agent.getHistory') {
@@ -50,7 +76,7 @@ class Socket {
     else if(params.method==='agent.interrupt') working=false;
     queueMicrotask(()=>this.receive({id,result}));
   }
-  close(){}
+  close(){ this.readyState=3; this.onclose({code:1006}); }
 }
 window.WebSocket=Socket;
 function changed(event='agent.historyChanged',data={}) {
@@ -69,6 +95,11 @@ function send(text) {
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(area,text);
   area.dispatchEvent(new Event('input',{bubbles:true}));
   el('#send-message').requestSubmit();
+}
+function choose(label,value) {
+  const select=el('select[aria-label="'+label+'"]');
+  select.value=value;
+  select.dispatchEvent(new Event('change',{bubbles:true}));
 }
 try{
   startPanelConnection('user',()=>{});
@@ -95,6 +126,36 @@ try{
   await until(()=>compactions===1,'compact method');
   button('Send message').click();
   await until(()=>el('#message')?.value==='Draft','return to unchanged draft');
+  const modelButton=await until(()=>el('button.chat-model-summary'),'model summary');
+  await until(()=>!modelButton.disabled,'model settings available');
+  assert(modelButton.textContent==='Alpha • low','model summary uses the catalog display name');
+  modelButton.click();
+  await until(()=>el('#chat-model-settings'),'model settings editor');
+  choose('Effort','medium');
+  await until(()=>exactChanges.length===1,'conditional exact permission');
+  assert(button('Apply').disabled && appliedChanges.length===0,'conditional denial keeps apply disabled');
+  allowExact=true;
+  choose('Model','beta');
+  await until(()=>!button('Apply').disabled,'allowed model and default effort');
+  const preflightCount=exactChanges.length;
+  button('Apply').click();
+  await until(()=>el('#message')?.value==='Draft' && modelButton.textContent==='Beta • high','atomic model update preserved draft');
+  assert(exactChanges.length===preflightCount && JSON.stringify(appliedChanges)==='[{"model":"beta","effort":"high"}]',
+    'one atomic call with no Apply preflight');
+  settings={model:'alpha',effort:'low'}; changed('agent.model.updated',{current:settings});
+  await until(()=>modelButton.textContent.includes('low'),'live model update');
+  maySubscribe=false;
+  const previousChecks=eventChecks;
+  subscriptions.clear();
+  settings={model:null,effort:null};
+  socket.close();
+  const refreshSettings=await until(()=>eventChecks>previousChecks && el('button[aria-label="Refresh model settings"]'),'fallback after reconnect');
+  await until(()=>el('.chat-model-summary')?.textContent==='Unknown','both null display Unknown');
+  assert(!subscriptions.has('agent.model.updated'),'reconnect did not restore conditional subscription');
+  const reads=settingsReads;
+  settings={effort:'low'};
+  refreshSettings.click();
+  await until(()=>settingsReads>reads && el('.chat-model-summary')?.textContent==='low','manual refresh and field presence');
   assert(!row(19),'latest page only');
   const viewport=el('.chat-timeline');
   await until(()=>viewport.scrollTop>0,'initial scroll to bottom');

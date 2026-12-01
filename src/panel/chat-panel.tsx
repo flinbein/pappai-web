@@ -3,6 +3,7 @@ import { call, errorMessage } from './api';
 import type { Catalog, DirectoryNode, Status } from './api';
 import { chatCapabilities } from './chat-capabilities';
 import { ChatHistory, historyPage, type HistoryPage } from './chat-history';
+import { useChatModel } from './chat-model';
 import { MarkdownContent } from './markdown-content';
 import { Action, useMounted } from './controls';
 import { snapshotReader } from './refresh-snapshot';
@@ -15,6 +16,7 @@ interface Props {
   nodes: DirectoryNode[];
   user: string;
   lifecycle?: Status;
+  permissionRevision?: number;
   startAgent?: () => Promise<void>;
 }
 const limit = 20;
@@ -29,7 +31,7 @@ function contextMeasurement(value: unknown): ContextMeasurement | null {
   return snapshot;
 }
 
-export function ChatPanel({id, catalog, nodes, user, lifecycle, startAgent}: Props) {
+export function ChatPanel({id, catalog, nodes, user, lifecycle, permissionRevision = 0, startAgent}: Props) {
   const capabilities = useMemo(() => chatCapabilities(catalog), [catalog]);
   const mounted = useMounted();
   const [history] = useState(() => new ChatHistory());
@@ -59,6 +61,7 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, startAgent}: Pro
   const stopped = lifecycle === 'stopped' || lifecycle === 'error';
   const unavailable = stopped || lifecycle === 'stopping';
   const contextOpen = !unavailable && capabilities.context && showContext;
+  const modelSettings = useChatModel(id, catalog, unavailable, permissionRevision, () => setShowContext(false));
   const thinking = !unavailable && status?.status === 'working' && capabilities.status && capabilities.statusEvents;
   const appVersion = catalog['$.app.get']?.type === 'method' ? catalog['$.app.get'].version : undefined;
   const used = context?.usedTokens.toLocaleString() ?? '—';
@@ -193,7 +196,7 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, startAgent}: Pro
       area.scrollTop += anchor.current.element.getBoundingClientRect().top - anchor.current.top;
       anchor.current = null;
     } else if (following.current) area.scrollTop = area.scrollHeight;
-  }, [revision, contextOpen, thinking, unavailable]);
+  }, [revision, contextOpen, modelSettings.open, thinking, unavailable]);
 
   async function loadOlder() {
     if (olderBusy || !history.messages.length) return;
@@ -294,18 +297,21 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, startAgent}: Pro
           run={async () => { await call(id, 'agent.context.compact', {}, catalog['agent.context.compact'].version); }}
           feedback={setActionError}>Compact</Action>}
         <button type="button" className="secondary chat-back" onClick={() => setShowContext(false)}>Send message</button>
-      </div> : <form id="send-message" onSubmit={event => { event.preventDefault(); void send(); }}>
+      </div> : modelSettings.open ? modelSettings.editor : <form id="send-message" onSubmit={event => { event.preventDefault(); void send(); }}>
         <textarea id="message" rows={3} value={input} placeholder="Message to agent" aria-label="Message to agent"
           onChange={event => setInput(event.target.value)}
           onKeyDown={event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }}/>
         <button type="submit" className="chat-send" aria-label={sending ? 'Sending message' : 'Send message'}
           title="Send message" disabled={!input.trim() || sending || !history.initialized || unavailable}>➤</button>
       </form>}
-      {!unavailable && capabilities.context && <button type="button" className="chat-context-bar" aria-expanded={contextOpen}
-        aria-label="Context details" title={'Context: ' + used + ' used / ' + free + ' free'}
-        onClick={() => setShowContext(open => !open)}>
-        <span className="chat-context-track"><span style={{width: (context?.ratio ?? 0) * 100 + '%'}} /></span>
-      </button>}
+      {!unavailable && (modelSettings.modelStatus || capabilities.context) && <div className="chat-composer-status">
+        {modelSettings.modelStatus}
+        {capabilities.context && <button type="button" className="chat-context-bar" aria-expanded={contextOpen}
+          aria-label="Context details" title={'Context: ' + used + ' used / ' + free + ' free'}
+          onClick={() => { modelSettings.close(); setShowContext(open => !open); }}>
+          <span className="chat-context-track"><span style={{width: (context?.ratio ?? 0) * 100 + '%'}} /></span>
+        </button>}
+      </div>}
     </div>
   </section>;
 }

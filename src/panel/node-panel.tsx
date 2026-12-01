@@ -23,6 +23,7 @@ interface Props {
   user:string;
   node: DirectoryNode;
   nodes: DirectoryNode[];
+  permissionRevision: number;
   action: string;
   chooseAction: (path: string) => void;
   refresh: Refresh;
@@ -37,7 +38,7 @@ function decodeAction(action: string) {
   }
 }
 
-export function NodePanel({ user, node, nodes, action, chooseAction, refresh, openDefaultChat }: Props) {
+export function NodePanel({ user, node, nodes, permissionRevision, action, chooseAction, refresh, openDefaultChat }: Props) {
   const [status, setStatus] = useState(node.status);
   const [catalog, setCatalog] = useState<Catalog>();
   const [error, setError] = useState('');
@@ -129,7 +130,7 @@ export function NodePanel({ user, node, nodes, action, chooseAction, refresh, op
           canImport={catalog['codex.setup']?.type === 'method' && catalog['codex.setup'].version === '1'} />;
       }
       if (section === 'chat' && chat) {
-        return <ChatPanel key={id} id={id} catalog={catalog} nodes={nodes} user={user} lifecycle={status}
+        return <ChatPanel key={id} id={id} catalog={catalog} nodes={nodes} user={user} lifecycle={status} permissionRevision={permissionRevision}
           startAgent={lifecycleProps.changeLifecycle ? () => changeLifecycle('start') : undefined} />;
       }
     }

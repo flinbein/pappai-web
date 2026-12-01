@@ -17,6 +17,7 @@ type Registration = {
   error?: (error: Error) => void;
   addId?: number;
   active: boolean;
+  connection?: number;
 };
 
 type Request = {
@@ -38,6 +39,9 @@ export class PanelConnection {
   private nextId = 0;
   private requests = new Map<number, Request>();
   private listeners = new Map<string, Registration>();
+  private connectionObservers = new Set<(connection: number | null) => void>();
+  private generation = 0;
+  private currentConnection: number | null = null;
 
   constructor(openSocket: () => WebSocket, checkSession: () => Promise<boolean>, onExpired: () => void, retryMs = 1000) {
     this.openSocket = openSocket;
@@ -61,6 +65,7 @@ export class PanelConnection {
       for (const request of this.requests.values()) {
         if (request.body !== undefined) this.send(socket, request);
       }
+      if (this.socket === socket) this.reportConnection(++this.generation);
     };
     socket.onmessage = ({ data }) => {
       if (this.socket === socket && typeof data === 'string') this.message(data);
@@ -94,12 +99,26 @@ export class PanelConnection {
 
   private disconnect() {
     this.socket = undefined;
-    for (const listener of this.listeners.values()) {
+    for (const [id, listener] of this.listeners) {
+      if (listener.connection !== undefined) this.listeners.delete(id);
       listener.active = false;
       listener.addId = undefined;
     }
     for (const request of this.requests.values()) request.reject(disconnected());
     this.requests.clear();
+    this.reportConnection(null);
+  }
+
+  private reportConnection(connection: number | null) {
+    if (this.currentConnection === connection) return;
+    this.currentConnection = connection;
+    for (const notify of this.connectionObservers) notify(connection);
+  }
+
+  observeConnection(notify: (connection: number | null) => void) {
+    this.connectionObservers.add(notify);
+    notify(this.currentConnection);
+    return () => { this.connectionObservers.delete(notify); };
   }
 
   stop() {
@@ -108,6 +127,7 @@ export class PanelConnection {
     const socket = this.socket;
     this.disconnect();
     this.listeners.clear();
+    this.connectionObservers.clear();
     socket?.close();
   }
 
@@ -199,10 +219,15 @@ export class PanelConnection {
     });
   }
 
-  subscribe(filter: EventFilter, receive: Registration['receive'], ready?: Registration['ready'], error?: Registration['error']) {
+  subscribe(filter: EventFilter, receive: Registration['receive'], ready?: Registration['ready'],
+    error?: Registration['error'], connection?: number) {
     if (this.stopped) throw disconnected();
+    if (connection !== undefined && connection !== this.currentConnection) {
+      error?.(disconnected());
+      return () => {};
+    }
     const id = 'panel-' + ++this.nextId;
-    const listener: Registration = { filter, receive, ready, error, active: false };
+    const listener: Registration = { filter, receive, ready, error, active: false, connection };
     this.listeners.set(id, listener);
     this.add(id, listener);
     return () => {

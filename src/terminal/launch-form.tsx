@@ -10,19 +10,17 @@ interface Props {
   visible: boolean;
   theme: ThemeName;
   chooseTheme(theme: ThemeName): void;
-  defaultSandbox: boolean;
-  canChooseSandbox: boolean;
+  canRunAsAdministrator: boolean;
   start(request: TerminalStart, sandbox: boolean): void;
 }
 
-export function LaunchForm({action, startLabel, visible, theme, chooseTheme, defaultSandbox, canChooseSandbox, start}: Props) {
+export function LaunchForm({action, startLabel, visible, theme, chooseTheme, canRunAsAdministrator, start}: Props) {
   const [command, setCommand] = useState(action ? '' : '/bin/sh -i');
   const [structured, setStructured] = useState(false);
   const [args, setArgs] = useState<string[]>([]);
   const [env, setEnv] = useState<{key:string; value:string}[]>([]);
   const [argsTouched, setArgsTouched] = useState(false);
   const [envTouched, setEnvTouched] = useState(false);
-  const [sandbox, setSandbox] = useState(defaultSandbox);
   const form = useRef<HTMLFormElement>(null);
   const schema = action?.feature?.schema?.input;
   const validate = useMemo(() => inputValidator(schema), [schema]);
@@ -34,7 +32,7 @@ export function LaunchForm({action, startLabel, visible, theme, chooseTheme, def
   const [launchError, setLaunchError] = useState('');
   const pipe = stream && action.feature?.pipe && (usePipe || !action.feature.terminal);
   const showArgs = !stream && !forbidsField(schema, 'args');
-  const showEnv = !stream && !forbidsField(schema, 'env');
+  const showEnv = !!action && !stream && !forbidsField(schema, 'env');
   const issues: Issue[] = [];
   let words = args;
   if (!structured) {
@@ -74,6 +72,7 @@ export function LaunchForm({action, startLabel, visible, theme, chooseTheme, def
   return <form ref={form} onSubmit={async event => {
     event.preventDefault();
     if (issues.length) return;
+    const administrator = !action && canRunAsAdministrator && (event.nativeEvent as SubmitEvent).submitter?.id === 'start-admin-terminal';
     setLaunchError('');
     try {
       const picker = (window as Window & {showSaveFilePicker?: () => Promise<FileSystemFileHandle>}).showSaveFilePicker;
@@ -81,7 +80,7 @@ export function LaunchForm({action, startLabel, visible, theme, chooseTheme, def
       start(action ? {cli:{node:action.node, method:action.method, input:methodInput,
         ...(stream && {mode:pipe ? 'pipe' : 'terminal'}),
         ...(pipe && {stdin:upload ? 'file' : 'keyboard', stdout:download ? 'download' : 'screen'})},
-        ...(pipe && upload && {upload}), ...(destination && {destination})} : {argv:words, env:variables}, !action && canChooseSandbox && sandbox);
+        ...(pipe && upload && {upload}), ...(destination && {destination})} : {argv:words, env:variables}, !action && !administrator);
     } catch (error) { if (!(error instanceof DOMException && error.name === 'AbortError')) setLaunchError(String(error)); }
   }}>
     {action && <header className="cli-launch-context"><strong>{action.method}</strong><code>{action.node}</code></header>}
@@ -112,11 +111,11 @@ export function LaunchForm({action, startLabel, visible, theme, chooseTheme, def
         <button type="button" aria-label={'Remove argument ' + index} onClick={() => {setArgsTouched(true); setArgs(args.filter((_,i) => i !== index));}}>×</button>
       </div>)}
       <button type="button" onClick={() => {setArgsTouched(true); setArgs([...args,'']);}}>Add argument</button></div>}
-      <button type="button" id="terminal-arguments-mode" aria-pressed={structured} onClick={() => {
+      {action && <button type="button" id="terminal-arguments-mode" aria-pressed={structured} onClick={() => {
         if (structured) setCommand(joinWords(args));
         else { try {setArgs(splitWords(command));} catch { return; } }
         setStructured(!structured);
-      }}>{structured ? 'Compact input' : 'Edit as rows'}</button>
+      }}>{structured ? 'Compact input' : 'Edit as rows'}</button>}
     </fieldset>}
     {showEnv && <details className="launch-environment"><summary aria-invalid={invalid('#/env') || invalid('#/env-row')}>Environment</summary>
       <div className="launch-rows">{env.map(({key, value}, index) => {
@@ -130,11 +129,15 @@ export function LaunchForm({action, startLabel, visible, theme, chooseTheme, def
         </div>;
       })}<button type="button" onClick={() => {setEnvTouched(true); setEnv([...env,{key:'',value:''}]);}}>Add variable</button></div>
     </details>}
-    {!action && canChooseSandbox && <label className="terminal-sandbox-choice">
-      <input id="terminal-sandbox" type="checkbox" checked={sandbox} onChange={event => setSandbox(event.target.checked)}/>Run in sandbox
-    </label>}
-    <fieldset className="launch-themes"><legend>Theme</legend><ThemeChoices value={theme} choose={chooseTheme}/></fieldset>
+    <details className="launch-themes">
+      <summary>Theme: {theme}</summary>
+      <ThemeChoices value={theme} choose={chooseTheme}/>
+    </details>
     {issues.length > 0 && <ul className="launch-issues" role="status">{issues.map((issue,i) => <li key={i}>{issue.message}</li>)}</ul>}
-    <button id="start-terminal" type="submit" disabled={issues.length > 0}>{startLabel}</button>
+    <div className="terminal-launch-actions">
+      <button id="start-terminal" type="submit" disabled={issues.length > 0}>{startLabel}</button>
+      {!action && canRunAsAdministrator && <button id="start-admin-terminal" type="submit" disabled={issues.length > 0}
+        title="Saved user environment variables are not applied.">Run as administrator</button>}
+    </div>
   </form>;
 }

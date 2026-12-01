@@ -71,11 +71,10 @@ interface Props {
   entryKey?: string;
   visible: boolean;
   canChooseSandbox: boolean;
-  defaultSandbox: boolean;
   onOnlineChange(online: boolean): void;
 }
 
-export default function TerminalTabs({nodes, action, entryKey, visible, canChooseSandbox, defaultSandbox, onOnlineChange}: Props) {
+export default function TerminalTabs({nodes, action, entryKey, visible, canChooseSandbox, onOnlineChange}: Props) {
   const profileTerminal = action?.method.endsWith('.terminal') && nodes.some(node => node.id === action.node && node.type === 'profile');
   const port = activeTerminalPort();
   // Direct WebSocket terminals live only within this document.
@@ -342,7 +341,8 @@ export default function TerminalTabs({nodes, action, entryKey, visible, canChoos
         </div>;
       })}
       <button id="new-terminal" type="button" role="tab" aria-controls="terminal-launch" aria-selected={selected === null}
-        aria-label="New terminal" title="New terminal" onClick={() => select(null)}><span>+</span></button>
+        aria-label="New terminal" title="New terminal" style={selected === null ? themeStyle(launchTheme) : undefined}
+        onClick={() => select(null)}><span>+</span></button>
     </div>
     <div className="terminal-deck"><div className="terminal-track" ref={track}>
       {tabs.filter(tab => !tab.closing).map(tab => {
@@ -354,10 +354,10 @@ export default function TerminalTabs({nodes, action, entryKey, visible, canChoos
         return <TerminalView key={tab.id} id={tab.id} command={tab.command} port={port} owner={tab.owner} epoch={tab.epoch} position={position} sandbox={tab.sandbox} theme={tab.theme}
           onThemeChange={theme => chooseTheme(theme, tab.id)} connection={tab.state} visible={active} update={update} carousel={carousel}/>;
       })}
-      <div id="terminal-launch" role="tabpanel" aria-labelledby="new-terminal" style={{order:slides.length}}
+      <div id="terminal-launch" role="tabpanel" aria-labelledby="new-terminal" style={{...themeStyle(launchTheme),order:slides.length}}
         hidden={!ready || !visible || selected !== null} inert={!ready || !visible || selected !== null}>
-        <LaunchForm key={scope + ':' + formVersion + ':' + JSON.stringify(action?.input)} action={action} startLabel={!action || profileTerminal ? 'Start' : 'Run'} visible={ready && visible && selected === null} theme={launchTheme} chooseTheme={chooseTheme}
-          defaultSandbox={defaultSandbox} canChooseSandbox={canChooseSandbox} start={launch}/>
+        <LaunchForm key={scope + ':' + formVersion + ':' + JSON.stringify(action?.input)} action={action} startLabel={profileTerminal ? 'Start' : 'Run'} visible={ready && visible && selected === null} theme={launchTheme} chooseTheme={chooseTheme}
+          canRunAsAdministrator={canChooseSandbox} start={launch}/>
       </div>
     </div></div>
   </div>;

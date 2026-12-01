@@ -19,7 +19,10 @@
     readyState = 0;
     constructor(url) {
       this.terminal = String(url).includes('/api/ws/terminal');
-      if (this.terminal) sockets.push(this);
+      if (this.terminal) {
+        this.sandbox = new URL(url).searchParams.has('sandbox');
+        sockets.push(this);
+      }
       queueMicrotask(() => { this.readyState = 1; this.onopen?.(); });
     }
     send(raw) {
@@ -74,7 +77,7 @@
     await import('../src/panel/main.tsx');
     await click('[data-cli-method=inspect]');
     await wait(() => el('#terminal-command'),'CLI form');
-    assert(!el('#terminal-sandbox') && el('.cli-launch-context').textContent.includes(profile.id),'action context');
+    assert(!el('#start-admin-terminal') && el('.cli-launch-context').textContent.includes(profile.id),'action context');
     await click('#terminal-launch form .cli-reference > summary');
     await click('#terminal-launch #schema-block > summary');
     assert(el('#terminal-launch form #feature-doc').textContent === catalog.inspect.doc
@@ -134,9 +137,26 @@
     if (motion) await checkWidthTransition(members.parentElement, members.getBoundingClientRect().width);
     assert(all('.terminal-frame:not([data-outside])').length===0 && !active(),'carousel excludes both collapsed groups');
     await wait(() => el('#terminal-command')?.value==='/bin/sh -i','global shell form');
-    assert(el('#start-terminal').textContent === 'Start','shell submit label');
+    assert(el('#start-terminal').textContent === 'Run' && el('#start-admin-terminal').title.includes('environment'),
+      'shell run modes');
+    assert(!el('#terminal-arguments-mode') && !el('.launch-environment') && !el('#terminal-sandbox'), 'simplified shell launcher');
+    const themePicker = el('.launch-themes');
+    const preview = el('#terminal-launch');
+    const initialBackground = getComputedStyle(preview).backgroundColor;
+    assert(!themePicker.open, 'themes are collapsed by default');
+    await click('.launch-themes summary');
+    const lightTheme = all('.launch-themes button').find(button => button.textContent.includes('Catppuccin Latte'));
+    lightTheme.click();
+    await wait(() => getComputedStyle(preview).backgroundColor !== initialBackground, 'live theme preview');
+    assert(themePicker.open && themePicker.querySelector('summary').textContent === 'Theme: Catppuccin Latte',
+      'choosing a theme keeps the picker open');
+    await click('.launch-themes summary');
+    assert(!themePicker.open, 'theme summary closes the picker');
     await launch(4);
-    assert(JSON.stringify(sockets[3].request.argv)==='["/bin/sh","-i"]' && !sockets[3].request.cli,'shell frame');
+    assert(JSON.stringify(sockets[3].request.argv)==='["/bin/sh","-i"]' && !sockets[3].request.cli && sockets[3].sandbox,
+      'Run opens a sandboxed shell');
+    assert(getComputedStyle(el('.terminal-frame:not([hidden]) .terminal-view')).backgroundColor === getComputedStyle(preview).backgroundColor,
+      'new terminal inherits the previewed theme');
     group('inspect').click();
     await wait(() => selection(1) && active()===first,'remember child');
     await click('[data-close-terminal="1"]');
@@ -195,6 +215,15 @@
     await wait(() => history.state.key === originalEntry && history.state.pappaiView.terminal.id === null &&
       el('#new-terminal[aria-selected=true]'), 'an entry whose terminal was removed restores the launch form');
     assert(sockets.length === 5, 'history navigation preserved existing PTYs');
+    fill('#terminal-command','env "MODE=two words" /bin/sh');
+    await click('#start-admin-terminal');
+    await wait(() => sockets[5]?.request, 'administrator shell');
+    assert(!sockets[5].sandbox && JSON.stringify(sockets[5].request.argv)==='["env","MODE=two words","/bin/sh"]',
+      'administrator launch and quoted environment assignment');
+    await click('#new-terminal');
+    el('#terminal-command').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+    await wait(() => sockets[6]?.request, 'keyboard launch');
+    assert(sockets[6].sandbox, 'Enter launches the sandbox');
     document.querySelector('output').textContent='pass';
   } catch(error) {document.querySelector('output').textContent=error.stack;}
   finally {await nativeFetch('/test-finished');}

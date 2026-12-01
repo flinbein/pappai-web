@@ -88,7 +88,6 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
   const selected = match?.params.nodeId ?? (location.pathname === '/' ? nodes[0]?.id : undefined);
   const action = match ? location.pathname.split('/').slice(3).join('/').replace(/\/$/, '') : '';
   const terminalRoute = location.pathname === '/terminal';
-  const requestedSandbox = new URLSearchParams(location.search).get('sandbox') === '1';
   const [live, setLive] = useState(false);
   const [view, patchView] = useEntryState();
   const narrow = useSyncExternalStore(subscribeWidth, () => narrowScreen.matches);
@@ -180,7 +179,7 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
   const consoleRoute = location.pathname === '/rpc';
   const nodeRoute = !!match || location.pathname === '/';
   const title = terminalRoute ? 'Terminal' : consoleRoute ? 'RPC console' : selectedNode?.name ?? selected;
-  return <TerminalProvider nodes={nodes} defaultSandbox={requestedSandbox} canChooseSandbox={session.canChooseSandbox}
+  return <TerminalProvider nodes={nodes} canChooseSandbox={session.canChooseSandbox}
     shellVisible={terminalRoute && (!narrow || pane === 'node')} actionVisible={nodeRoute && (!narrow || pane === 'action')}
     onOnlineChange={setLive}><RunnerInstallerProvider><div id="workspace" data-pane={pane} data-action={Boolean(action && selectedNode)}>
     <nav ref={breadcrumbs} className="breadcrumbs" aria-label="Workspace panes">

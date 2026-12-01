@@ -26,3 +26,17 @@ test('stream-only calls, missing schemas and incompatible message entries cannot
   const history = method({type:'object'},{properties:{messages:{items:{type:'string'}}}});
   assert.equal(chatCapabilities({...catalog,'agent.getHistory':history}).chat,false);
 });
+
+test('context controls require a compatible snapshot and event, with compaction optional', () => {
+  const snapshot = {type:'object',properties:{usedTokens:{type:'integer'},windowTokens:{type:'integer'},ratio:{type:'number'}},
+    required:['usedTokens','windowTokens','ratio']};
+  const get = method({type:'object'},snapshot);
+  const updated = {type:'event',schema:{data:{type:'object',required:['previous','current'],
+    properties:{previous:snapshot,current:snapshot}}}};
+  const features = {...catalog,'agent.context.get':get,'agent.context.updated':updated};
+  assert.equal(chatCapabilities(features).context,true);
+  assert.equal(chatCapabilities(features).compact,false);
+  assert.equal(chatCapabilities({...features,'agent.context.updated':{...updated,schema:{data:false}}}).context,false);
+  assert.equal(chatCapabilities({...features,'agent.context.compact':method(true,true)}).compact,true);
+  assert.equal(chatCapabilities({...features,'agent.context.compact':method(true,false)}).compact,false);
+});

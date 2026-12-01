@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { call, formatJSON, parseJSON } from './api';
 import type { Catalog, Feature } from './api';
 import { field, Form, Submit, useMounted } from './controls';
+import { MarkdownContent } from './markdown-content';
 import { NodeActionLink } from './node-action-link';
 import type { NodeNavigation } from './node-action-link';
 import type { Refresh } from './workspace';
@@ -76,7 +77,7 @@ function FeatureSchema({ feature }: { feature: Feature }) {
 export function FeatureReference({ feature }: { feature: Feature }) {
   return <>
     <p id="feature-description">{feature.type} · v{feature.version} · {feature.description}</p>
-    {feature.doc && <pre id="feature-doc">{feature.doc}</pre>}
+    {feature.doc && <MarkdownContent id="feature-doc" text={feature.doc} />}
     <FeatureSchema feature={feature} />
   </>;
 }

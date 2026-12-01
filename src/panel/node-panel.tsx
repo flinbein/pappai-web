@@ -129,7 +129,8 @@ export function NodePanel({ user, node, nodes, action, chooseAction, refresh, op
           canImport={catalog['codex.setup']?.type === 'method' && catalog['codex.setup'].version === '1'} />;
       }
       if (section === 'chat' && chat) {
-        return <ChatPanel key={id} id={id} catalog={catalog} nodes={nodes} user={user} />;
+        return <ChatPanel key={id} id={id} catalog={catalog} nodes={nodes} user={user} lifecycle={status}
+          startAgent={lifecycleProps.changeLifecycle ? () => changeLifecycle('start') : undefined} />;
       }
     }
     if (segments.length === 2) {

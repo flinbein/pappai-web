@@ -10,11 +10,13 @@ import {ChatPanel} from '../src/panel/chat-panel.tsx';
 
 const entry = i => ({id:String(i), role:'assistant', text:'Entry ' + i});
 const messages = Array.from({length:40}, (_, i) => entry(i));
-const catalog = Object.fromEntries(['agent.getHistory','agent.sendMessage','agent.status.get','agent.interrupt','agent.context.get']
+const catalog = Object.fromEntries(['agent.getHistory','agent.sendMessage','agent.status.get','agent.interrupt','agent.context.get','agent.session.get','agent.session.clear','agent.context.compact']
   .map(key => [key,{type:'method',version:'1',schema:{input:true,output:true}}]));
-catalog['agent.context.updated'] = catalog['agent.historyChanged'] = catalog['agent.status.updated'] = {type:'event',version:'1'};
+catalog['agent.session.updated'] = catalog['agent.session.cleared'] = catalog['agent.context.updated'] = catalog['agent.historyChanged'] = catalog['agent.status.updated'] = {type:'event',version:'1',schema:{data:true}};
 let socket, acknowledge, heldRead, pauseRead = false, working = false, badPage = false;
 let contextMeasurement = null;
+let compactions = 0, starts = 0;
+let session = {sessionId:'old-session',startedAt:'2026-11-30T16:00:00Z',sizeBytes:750};
 const subscriptions = new Map();
 const cursors = [];
 class Socket {
@@ -41,6 +43,9 @@ class Socket {
       if (!subscriptions.has('agent.context.updated')) throw Error('Context read preceded subscription');
       result=contextMeasurement;
     }
+    else if(params.method==='agent.context.compact') {compactions++;result={accepted:true};}
+    else if(params.method==='agent.session.get') result=session;
+    else if(params.method==='agent.session.clear') result={accepted:true};
     else if(params.method==='agent.interrupt') working=false;
     queueMicrotask(()=>this.receive({id,result}));
   }
@@ -66,12 +71,29 @@ function send(text) {
 }
 try{
   startPanelConnection('user',()=>{});
-  createRoot(el('#root')).render(createElement(ChatPanel,{id:'app',catalog,nodes:[{id:'user',name:'Alice'}],user:'user'}));
+  const root=createRoot(el('#root'));
+  const render=lifecycle=>root.render(createElement(ChatPanel,{id:'app',catalog,nodes:[
+    {id:'app',name:'Test agent'},{id:'user',name:'Alice'}
+  ],user:'user',lifecycle,startAgent:async()=>{starts++;render('working');}}));
+  render('working');
   await until(()=>row(39),'initial history');
-  await until(()=>el('#root').textContent.includes('Context —'),'unknown context');
+  assert(!el('#chat h2') && row(39).querySelector('.chat-sender').textContent==='Test agent','agent node name and no header');
+  const bar=el('.chat-context-bar');
+  assert(bar.title.includes('— used'),'unknown context');
   contextMeasurement={usedTokens:52,windowTokens:100,ratio:0.52};
   changed('agent.context.updated',{previous:null,current:contextMeasurement});
-  await until(()=>/Context 52\s*%/.test(el('#root').textContent),'context update');
+  await until(()=>bar.querySelector('.chat-context-track > span').style.width==='52%','context meter');
+  assert(bar.title==='Context: 52 used / 48 free','context hover detail');
+  const draft=el('#message');
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(draft,'Draft');
+  draft.dispatchEvent(new Event('input',{bubbles:true}));
+  bar.click();
+  await until(()=>!el('#message') && el('#chat-context-details'),'context replaces composer');
+  assert(el('#chat-context-details').textContent.includes('52') && el('#chat-context-details').textContent.includes('100'),'context values');
+  button('Compact').click();
+  await until(()=>compactions===1,'compact method');
+  button('Send message').click();
+  await until(()=>el('#message')?.value==='Draft','return to unchanged draft');
   assert(!row(19),'latest page only');
   const viewport=el('.chat-timeline');
   await until(()=>viewport.scrollTop>0,'initial scroll to bottom');
@@ -131,11 +153,32 @@ try{
   assert(row('images').querySelectorAll('img').length===1 && unsupported.every((_,i)=>
     row('images').textContent.includes('Fallback '+i)),'unsupported sources render as text');
   working=true; changed('agent.status.updated',{status:'working',sender:'user'});
-  await until(()=>el('.chat-activity').textContent.includes('Alice'),'working sender'); button('Interrupt').click();
-  await until(()=>button('Interrupt').disabled && el('.chat-activity').textContent==='Idle','interrupt');
+  await until(()=>el('.chat-state').textContent.includes('Working'),'working state');
+  button('Cancel').click();
+  await until(()=>!button('Cancel') && !el('.chat-state').textContent.trim(),'idle state');
   badPage=true; changed();
   await until(()=>el('[role=alert]')?.textContent.includes('invalid chat history'),'malformed history response');
   badPage=false; el('[aria-label="Refresh chat"]').click(); await until(()=>!el('[role=alert]'),'manual recovery');
+  messages.push({id:'mermaid',role:'assistant',text:['```mermaid','flowchart LR','  A[Agent] --> B[Workspace]','```'].join('\n')});
+  messages.push({id:'bad-mermaid',role:'assistant',text:['```mermaid','not a diagram','```'].join('\n')});
+  changed();
+  const diagram=await until(()=>row('mermaid')?.querySelector('iframe[title="Mermaid diagram"]'),'Mermaid diagram');
+  const diagramBody=new DOMParser().parseFromString(diagram.srcdoc,'text/html');
+  assert(diagramBody.querySelector('svg')?.textContent.includes('Workspace'),'inline diagram');
+  assert(diagram.hasAttribute('sandbox') && diagram.sandbox.length===0 && diagramBody.querySelector('meta[http-equiv]')?.content.startsWith("default-src 'none'"),'diagram isolation');
+  await until(()=>row('bad-mermaid')?.querySelector('.chat-code pre')?.textContent.includes('not a diagram'),'invalid diagram fallback');
+  assert(!el('#root').textContent.includes('History 750 bytes') && !button('Clear session'),'session metadata hidden');
+  render('stopped');
+  await until(()=>el('.chat-state').textContent.includes('Agent is stopped'),'stopped state');
+  assert(el('.chat-send').disabled,'send disabled for stopped agent');
+  button('Start').click();
+  await until(()=>starts===1 && !button('Start'),'restart through the lifecycle action');
+  const oldSession=session;
+  session=null;
+  messages.length=0;
+  changed('agent.session.cleared',{sessionId:oldSession.sessionId});
+  changed('agent.session.updated',{previous:oldSession,current:null});
+  await until(()=>!row(39) && el('.chat-empty')?.textContent==='No messages yet.','cleared chat history');
   el('output').textContent='pass';
 }catch(error){el('output').textContent=error.stack;}
 finally {await fetch('/test-finished');}

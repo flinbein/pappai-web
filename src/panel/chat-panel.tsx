@@ -1,20 +1,35 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { call, errorMessage } from './api';
-import type { Catalog, DirectoryNode } from './api';
+import type { Catalog, DirectoryNode, Status } from './api';
 import { chatCapabilities } from './chat-capabilities';
 import { ChatHistory, historyPage, type HistoryPage } from './chat-history';
-import { ChatMarkdown } from './chat-markdown';
-import { useMounted } from './controls';
+import { MarkdownContent } from './markdown-content';
+import { Action, useMounted } from './controls';
 import { snapshotReader } from './refresh-snapshot';
 import { usePappaiEvent } from './use-pappai-event';
 import './chat.css';
 
-interface Props { id: string; catalog: Catalog; nodes: DirectoryNode[]; user: string }
+interface Props {
+  id: string;
+  catalog: Catalog;
+  nodes: DirectoryNode[];
+  user: string;
+  lifecycle?: Status;
+  startAgent?: () => Promise<void>;
+}
 const limit = 20;
 type ContextMeasurement = {usedTokens:number; windowTokens:number | null; ratio:number | null};
 type Activity = {status:'working' | 'idle'; sender?:string};
 
-export function ChatPanel({id, catalog, nodes, user}: Props) {
+function contextMeasurement(value: unknown): ContextMeasurement | null {
+  const snapshot = value as ContextMeasurement | null;
+  if (!snapshot || !Number.isSafeInteger(snapshot.usedTokens) || snapshot.usedTokens < 0 ||
+      (snapshot.windowTokens !== null && (!Number.isSafeInteger(snapshot.windowTokens) || snapshot.windowTokens < 1)) ||
+      (snapshot.ratio !== null && (!Number.isFinite(snapshot.ratio) || snapshot.ratio < 0 || snapshot.ratio > 1))) return null;
+  return snapshot;
+}
+
+export function ChatPanel({id, catalog, nodes, user, lifecycle, startAgent}: Props) {
   const capabilities = useMemo(() => chatCapabilities(catalog), [catalog]);
   const mounted = useMounted();
   const [history] = useState(() => new ChatHistory());
@@ -23,6 +38,7 @@ export function ChatPanel({id, catalog, nodes, user}: Props) {
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [input, setInput] = useState('');
+  const [showContext, setShowContext] = useState(false);
   const [context, setContext] = useState<ContextMeasurement | null>(null);
   const [status, setStatus] = useState<Activity>();
   const [historyError, setHistoryError] = useState('');
@@ -38,6 +54,14 @@ export function ChatPanel({id, catalog, nodes, user}: Props) {
   const viewport = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const anchor = useRef<{element: Element; top: number} | null>(null);
+  const agentName = nodes.find(node => node.id === id)?.name || id;
+  const stopped = lifecycle === 'stopped' || lifecycle === 'error';
+  const unavailable = stopped || lifecycle === 'stopping';
+  const contextOpen = capabilities.context && showContext;
+  const used = context?.usedTokens.toLocaleString() ?? '—';
+  const windowSize = context?.windowTokens?.toLocaleString() ?? '—';
+  const free = context && context.windowTokens !== null
+    ? Math.max(0, context.windowTokens - context.usedTokens).toLocaleString() : '—';
   const historyVersion = catalog['agent.getHistory'].version;
   const statusVersion = catalog['agent.status.get']?.version;
   const read = useCallback((cursor: {before?: string; after?: string}) =>
@@ -90,40 +114,56 @@ export function ChatPanel({id, catalog, nodes, user}: Props) {
     },
   ), [id, statusVersion, mounted]);
   const refreshStatus = useCallback(() => {
-    if (capabilities.status) void readStatus().catch(error => { if (mounted.current) setStatusError(errorMessage(error)); });
-  }, [capabilities.status, readStatus, mounted]);
+    if (capabilities.status && !unavailable) void readStatus().catch(error => { if (mounted.current) setStatusError(errorMessage(error)); });
+  }, [capabilities.status, readStatus, mounted, unavailable]);
 
   usePappaiEvent({node:id, events:'agent.historyChanged'}, refresh, {
-    disabled:!capabilities.historyEvents, onSubscribed:refresh,
+    disabled:!capabilities.historyEvents || unavailable, onSubscribed:refresh,
     onError:error => { setActionError(errorMessage(error)); refresh(); },
   });
   usePappaiEvent({node:id, events:'agent.status.updated'}, event => {
     const activity = event.data as Activity | null;
     if ((activity?.status === 'working' || activity?.status === 'idle') && (activity.sender === undefined || typeof activity.sender === 'string')) setStatus(activity);
     refreshStatus();
-  }, {disabled:!capabilities.statusEvents, onSubscribed:refreshStatus,
+  }, {disabled:!capabilities.statusEvents || unavailable, onSubscribed:refreshStatus,
     onError:error => { setStatusError(errorMessage(error)); refreshStatus(); }});
-  const contextVersion = catalog['agent.context.get']?.type === 'method' ? catalog['agent.context.get'].version : undefined;
-  const contextEvents = catalog['agent.context.updated']?.type === 'event';
+  const contextVersion = capabilities.context ? catalog['agent.context.get'].version : undefined;
   const readContext = useMemo(() => snapshotReader(
     () => call<ContextMeasurement | null>(id, 'agent.context.get', {}, contextVersion),
-    result => { if (mounted.current) setContext(result); },
+    result => { if (mounted.current) setContext(contextMeasurement(result)); },
   ), [id, contextVersion, mounted]);
   const refreshContext = useCallback(() => {
-    if (contextVersion) void readContext().catch(() => {
+    if (contextVersion && !unavailable) void readContext().catch(() => {
       // Receiving context events and calling context.get have separate permissions.
     });
-  }, [contextVersion, readContext]);
+  }, [contextVersion, readContext, unavailable]);
   usePappaiEvent({node:id, events:'agent.context.updated'}, event => {
-    setContext((event.data as {current?:ContextMeasurement | null} | null)?.current ?? null);
+    setContext(contextMeasurement((event.data as {current?:unknown} | null)?.current));
     refreshContext();
-  }, {disabled:!contextEvents, onSubscribed:refreshContext, onError:refreshContext});
+  }, {disabled:!capabilities.context || unavailable, onSubscribed:refreshContext, onError:refreshContext});
   useEffect(() => {
+    if (!capabilities.context) { setShowContext(false); setContext(null); }
+  }, [capabilities.context]);
+  usePappaiEvent({node:id,events:'agent.session.cleared'}, () => {
+    history.apply({messages:[],hasMoreBefore:false,hasMoreAfter:false},'initial');
+    anchor.current = null;
+    following.current = true;
+    setUnseen(false);
     setContext(null);
-    if (!contextEvents) refreshContext();
-  }, [id, contextEvents, refreshContext]);
-  const lifecycle = nodes.find(node => node.id === id)?.status;
-  useEffect(() => { refresh(); refreshStatus(); }, [refresh, refreshStatus, lifecycle]);
+    redraw();
+    refresh();
+    refreshContext();
+  }, {disabled:catalog['agent.session.cleared']?.type !== 'event'});
+  useEffect(() => {
+    if (unavailable) {
+      setHistoryError('');
+      setStatusError('');
+      setStatus(undefined);
+      return;
+    }
+    refresh();
+    refreshStatus();
+  }, [refresh, refreshStatus, lifecycle, unavailable]);
 
   useLayoutEffect(() => {
     const area = viewport.current;
@@ -132,7 +172,7 @@ export function ChatPanel({id, catalog, nodes, user}: Props) {
       area.scrollTop += anchor.current.element.getBoundingClientRect().top - anchor.current.top;
       anchor.current = null;
     } else if (following.current) area.scrollTop = area.scrollHeight;
-  }, [revision]);
+  }, [revision, contextOpen]);
 
   async function loadOlder() {
     if (olderBusy || !history.messages.length) return;
@@ -153,7 +193,7 @@ export function ChatPanel({id, catalog, nodes, user}: Props) {
   }
 
   async function send() {
-    if (!input.trim() || sending || !history.initialized) return;
+    if (!input.trim() || sending || !history.initialized || unavailable) return;
     setSending(true);
     setActionError('');
     try {
@@ -190,28 +230,17 @@ export function ChatPanel({id, catalog, nodes, user}: Props) {
   }
 
   return <section id="chat" aria-label="Agent chat">
-    <header className="chat-header"><h2>Chat</h2>
-      {status && (capabilities.status || capabilities.statusEvents) && <span role="status" className="chat-activity" data-status={status.status}>{status.status === 'working' ? (status.sender ? 'Working · ' + senderLabel(status.sender) : 'Working') : 'Idle'}</span>}
-      {(contextVersion || contextEvents) && <small title={context?.windowTokens
-        ? context.usedTokens.toLocaleString() + ' / ' + context.windowTokens.toLocaleString() + ' tokens'
-        : 'Model context usage'}>
-        Context {context?.ratio != null ? new Intl.NumberFormat(undefined,{style:'percent',maximumFractionDigits:1}).format(context.ratio)
-          : context ? context.usedTokens.toLocaleString() + ' tokens' : '—'}
-      </small>}
-      {capabilities.interrupt && <button className="secondary" type="button" disabled={stopping || status?.status === 'idle'} onClick={interrupt}>Interrupt</button>}
-      <button type="button" className="secondary" aria-label="Refresh chat" onClick={() => { refresh(); refreshStatus(); }}>Refresh</button>
-    </header>
     <div className="chat-timeline" ref={viewport} onScroll={event => {
       const area = event.currentTarget;
       following.current = area.scrollHeight - area.scrollTop - area.clientHeight < 32;
       if (following.current) setUnseen(false);
     }}>
       {history.hasOlder && <button className="secondary chat-older" type="button" disabled={olderBusy} onClick={loadOlder}>Load older messages</button>}
-      {!history.messages.length && <p className="chat-empty">{history.initialized ? 'No messages yet.' : historyError ? '' : 'Loading history…'}</p>}
+      {!history.messages.length && <p className="chat-empty">{history.initialized ? 'No messages yet.' : historyError || unavailable ? '' : 'Loading history…'}</p>}
       {history.messages.map(message => <article className="chat-message" key={message.id} data-role={message.role} data-message-id={message.id}>
         {message.role === 'event' ? eventBody(message.text, message.sender) : <>
-          <strong className="chat-sender">{message.role === 'assistant' ? 'Assistant' : senderLabel(message.sender) || 'User'}</strong>
-          {message.role === 'assistant' ? <ChatMarkdown text={message.text}/> : <div className="chat-text">{message.text}</div>}
+          <strong className="chat-sender">{message.role === 'assistant' ? agentName : senderLabel(message.sender) || 'User'}</strong>
+          {message.role === 'assistant' ? <MarkdownContent text={message.text}/> : <div className="chat-text">{message.text}</div>}
         </>}
         {message.truncated && <small>Message truncated</small>}
       </article>)}
@@ -225,12 +254,36 @@ export function ChatPanel({id, catalog, nodes, user}: Props) {
       setUnseen(false);
     }}>New messages ↓</button>}
     {queuedNotice > 0 && <small role="status" className="chat-notice">Queued</small>}
+    <div className="chat-state">
+      {stopped ? <>
+        <span role="status">Agent is stopped</span>
+        {startAgent && <Action className="secondary" run={startAgent} feedback={setActionError}>Start</Action>}
+      </> : !unavailable && status?.status === 'working' && capabilities.status && capabilities.statusEvents ? <>
+        <span className="chat-activity" role="status">Working…</span>
+        {capabilities.interrupt && <button className="secondary" type="button" disabled={stopping} onClick={interrupt}>Cancel</button>}
+      </> : null}
+    </div>
     {[historyError, statusError, actionError].filter(Boolean).map((message, index) => <p role="alert" key={index}>{message}</p>)}
-    <form id="send-message" onSubmit={event => { event.preventDefault(); void send(); }}>
-      <label htmlFor="message">Message</label>
-      <textarea id="message" rows={3} value={input} onChange={event => setInput(event.target.value)}
-        onKeyDown={event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }}/>
-      <button type="submit" disabled={!input.trim() || sending || !history.initialized}>{sending ? 'Sending…' : 'Send message'}</button>
-    </form>
+    {historyError && <button type="button" className="secondary chat-retry" aria-label="Refresh chat" onClick={refresh}>Retry</button>}
+    <div className="chat-composer">
+      {contextOpen ? <div id="chat-context-details" className="chat-context-details">
+        <dl><dt>Context used</dt><dd>{used}</dd><dt>Context window</dt><dd>{windowSize}</dd></dl>
+        {capabilities.compact && <Action className="secondary chat-compact" disabled={unavailable}
+          run={async () => { await call(id, 'agent.context.compact', {}, catalog['agent.context.compact'].version); }}
+          feedback={setActionError}>Compact</Action>}
+        <button type="button" className="secondary chat-back" onClick={() => setShowContext(false)}>Send message</button>
+      </div> : <form id="send-message" onSubmit={event => { event.preventDefault(); void send(); }}>
+        <textarea id="message" rows={3} value={input} placeholder="Message to agent" aria-label="Message to agent"
+          onChange={event => setInput(event.target.value)}
+          onKeyDown={event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }}/>
+        <button type="submit" className="chat-send" aria-label={sending ? 'Sending message' : 'Send message'}
+          title="Send message" disabled={!input.trim() || sending || !history.initialized || unavailable}>➤</button>
+      </form>}
+      {capabilities.context && <button type="button" className="chat-context-bar" aria-expanded={contextOpen}
+        aria-label="Context details" title={'Context: ' + used + ' used / ' + free + ' free'}
+        onClick={() => setShowContext(open => !open)}>
+        <span className="chat-context-track"><span style={{width: (context?.ratio ?? 0) * 100 + '%'}} /></span>
+      </button>}
+    </div>
   </section>;
 }

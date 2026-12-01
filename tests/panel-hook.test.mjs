@@ -37,6 +37,10 @@ for (const [fixture, title, reducedMotion] of [
     cacheDir: join(temp, 'vite'), logLevel: 'error',
     plugins: [{name: 'fixture-completion', configureServer(server) {
       if (fixture === 'chat') {
+        server.middlewares.use('/tests/chat.html', (_req,res,next) => {
+          res.setHeader('Content-Security-Policy',"default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'");
+          next();
+        });
         server.middlewares.use('/files/workspace/blue%20die.png', (_req,res) => {
           res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment','X-Content-Type-Options':'nosniff'});
           res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aWQAAAAASUVORK5CYII=','base64'));

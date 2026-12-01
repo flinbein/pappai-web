@@ -22,6 +22,11 @@ export function chatCapabilities(catalog?: Catalog) {
   const history = catalog?.['agent.getHistory'];
   const status = catalog?.['agent.status.get'];
   const interrupt = catalog?.['agent.interrupt'];
+  const context = catalog?.['agent.context.get'];
+  const contextUpdate = catalog?.['agent.context.updated'];
+  const compact = catalog?.['agent.context.compact'];
+  const statusUpdate = catalog?.['agent.status.updated'];
+  const sample = {usedTokens:25,windowTokens:100,ratio:0.25};
   const id = 'f0123456-1234-4567-89ab-123456789abc';
   const page = {messages:[{id, role:'assistant', text:'Hello'}], hasMoreBefore:false, hasMoreAfter:false};
   const chat = rpcMethod(send) && rpcMethod(history) &&
@@ -35,6 +40,12 @@ export function chatCapabilities(catalog?: Catalog) {
     status:rpcMethod(status) && accepts(status?.schema?.input, [{}]) &&
       accepts(status?.schema?.output, [{status:'idle'}, {status:'working'}]),
     historyEvents:catalog?.['agent.historyChanged']?.type === 'event',
-    statusEvents:catalog?.['agent.status.updated']?.type === 'event',
+    statusEvents:statusUpdate?.type === 'event' &&
+      accepts(statusUpdate.schema?.data,[{status:'idle'},{status:'working'}]),
+    context:rpcMethod(context) && accepts(context?.schema?.input,[{}]) &&
+      accepts(context?.schema?.output,[sample]) && contextUpdate?.type === 'event' &&
+      accepts(contextUpdate.schema?.data,[{previous:sample,current:{...sample,usedTokens:30,ratio:0.3}}]),
+    compact:rpcMethod(compact) && accepts(compact?.schema?.input,[{}]) &&
+      accepts(compact?.schema?.output,[{accepted:true}]),
   };
 }

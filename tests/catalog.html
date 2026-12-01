@@ -28,7 +28,10 @@
   const catalogs = {
     '~': {}, team: children, future: {...lifecycle,'$.lifecycle':feature('document','Future lifecycle','100')},
     user: {...lifecycle, guide:feature('document','Guide'), 'guide.run':feature('method','Run query'),
-      'guide.run.example':feature('document','Example request'), 'guide.changed':feature('event','Publication'),
+      'guide.run.example':feature('document','Example request'), 'guide.changed':{...feature('event','Publication'),doc:[
+        '## Publication manual','', '**Threshold** and [Guide](/nodes/user/methods/guide).','',
+        '```json','{"minimum": 0.5}','```','', '<span class="raw-manual">Raw markup</span>',
+      ].join('\n')},
       'guide.shell':{...feature('cli','Launch shell'),schema:{input:{type:'object',additionalProperties:false}}}},
   };
   const calls = [];
@@ -112,6 +115,11 @@
     assert(!el('#method-call'), 'document has call form');
     await click('[data-action="methods/guide.changed"]');
     await text('#feature-doc','Publication manual');
+    assert(el('#feature-doc h2')?.textContent==='Publication manual','Markdown heading');
+    assert(el('#feature-doc strong')?.textContent==='Threshold','Markdown emphasis');
+    assert(el('#feature-doc a')?.getAttribute('href')==='/nodes/user/methods/guide','Markdown link');
+    assert(el('#feature-doc pre code')?.textContent.includes('"minimum": 0.5'),'fenced JSON example');
+    assert(!el('#feature-doc .raw-manual'),'raw HTML is skipped');
     assert(!el('#method-call'), 'event has call form');
     await click('[data-action="methods/guide.shell"]');
     await text('#terminal-launch #feature-doc','Launch shell manual');

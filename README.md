@@ -18,11 +18,11 @@ For a new TEAM, **Node permissions** previews the default rules for managing des
 
 ## Agent chat
 
-Selecting a node with compatible send and history methods opens its chat. Send a message using **Send message** or Ctrl+Enter (Cmd+Enter on macOS). An accepted message with a message ID shows **Queued** in the sending pane until that ID appears in shared history. Agents that omit the ID show a brief **Queued** notice. Assistant replies support Markdown, including a **Copy code** button on code blocks. Links to paths under `/workspace` open through the authenticated file browser. Expand an event to read its payload.
+Selecting a node with compatible send and history methods opens its chat. Send a message using **Send message** or Ctrl+Enter (Cmd+Enter on macOS). An accepted message with a message ID shows **Queued** in the sending pane until that ID appears in shared history. Agents that omit the ID show a brief **Queued** notice. Assistant replies support Markdown, including a **Copy code** button on code blocks. Links to paths under `/workspace` open through the authenticated file browser. Expand an event to read its payload. Use a fenced `mermaid` block in an agent reply to show a flowchart, state, sequence, class, ER, or XY diagram. If rendering fails, the chat shows the source and its copy button.
 
 Use `![Blue die](/workspace/dice.png)` in an assistant reply to show a workspace image inline. The panel loads the image as it approaches the viewport using the viewer's file permissions. If the file is unavailable or the image source points outside the workspace, the chat displays its description.
 
-The chat opens on the newest page. **Load older messages** preserves your place. While reading earlier messages, select **New messages** to jump to newly arrived replies. Advertised history events update the conversation and **Refresh** checks it manually. Compatible activity and interrupt features add a working indicator and an **Interrupt** button.
+The chat opens on the newest page. **Load older messages** preserves your place. While reading earlier messages, select **New messages** to jump to newly arrived replies. Advertised history events update the conversation. The status row shows **Start** when the agent is stopped and **Cancel** when a working agent supports interruption. Select the context meter below the message field to see token counts and request compaction when available.
 
 ## CLI methods
 

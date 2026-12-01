@@ -1,8 +1,9 @@
 import {useCallback,useEffect,useMemo,useState} from 'react';
 import {AppConfiguration,type Options} from './app-configuration';
-import {call,errorMessage,getCatalog,statusLabel,type Catalog,type DirectoryNode,type Status} from './api';
+import {call,errorMessage,statusLabel,type DirectoryNode,type Status} from './api';
 import {Action,useMounted,type Feedback} from './controls';
 import {NodeActionLink,type NodeNavigation} from './node-action-link';
+import {useNodeCatalog} from './node-catalog';
 import {snapshotReader} from './refresh-snapshot';
 import {usePappaiEvent} from './use-pappai-event';
 import type {Template} from './app-manifest';
@@ -11,10 +12,11 @@ interface AppState {profile?:string;lastIssue:string|null;manifestChanged:boolea
 interface Pool {limit:number|null;active:number;queued:number;restarting:boolean}
 interface Props {
   nodes:DirectoryNode[];id:string;status?:Status;changeLifecycle?:(command:'start'|'stop')=>Promise<void>;
-  onCatalog:(catalog:Catalog)=>void;feedback:Feedback;refresh:()=>Promise<void>;navigation:NodeNavigation;
+  feedback:Feedback;refresh:()=>Promise<void>;navigation:NodeNavigation;
   revision:number;templates:Template[];options?:Options;
 }
-export function AppManagement({id,nodes,status,changeLifecycle,onCatalog,feedback,refresh,navigation,revision,templates,options}:Props) {
+export function AppManagement({id,nodes,status,changeLifecycle,feedback,refresh,navigation,revision,templates,options}:Props) {
+  const {reload}=useNodeCatalog();
   const [state,setState]=useState<AppState>();
   const [pool,setPool]=useState<Pool>();
   const mounted=useMounted();
@@ -46,5 +48,5 @@ export function AppManagement({id,nodes,status,changeLifecycle,onCatalog,feedbac
       path={['template',encodeURIComponent(t.runner),encodeURIComponent(t.template)].join('/')}>{t.name} · {t.runner}</NodeActionLink></li>)}</ul></details>
     <NodeActionLink {...navigation} path="options">Options{count!==undefined?' ('+count+')':''}</NodeActionLink>
     <AppConfiguration id={id} revision={revision} nodes={nodes} profile={state?.profile} onChange={async()=>{
-      await readState();onCatalog(await getCatalog(id));}}/></section>;
+      await readState();reload();}}/></section>;
 }

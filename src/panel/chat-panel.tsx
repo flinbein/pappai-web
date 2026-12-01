@@ -12,8 +12,8 @@ import { usePappaiEvent } from './use-pappai-event';
 import './chat.css';
 
 interface Props {
-  id: string;
   catalog: Catalog;
+  id: string;
   nodes: DirectoryNode[];
   user: string;
   lifecycle?: Status;

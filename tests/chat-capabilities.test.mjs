@@ -27,7 +27,7 @@ test('stream-only calls, missing schemas and incompatible message entries cannot
   assert.equal(chatCapabilities({...catalog,'agent.getHistory':history}).chat,false);
 });
 
-test('context controls require a compatible snapshot and event, with compaction optional', () => {
+test('context reads, updates and compaction are independent capabilities', () => {
   const snapshot = {type:'object',properties:{usedTokens:{type:'integer'},windowTokens:{type:'integer'},ratio:{type:'number'}},
     required:['usedTokens','windowTokens','ratio']};
   const get = method({type:'object'},snapshot);
@@ -35,8 +35,10 @@ test('context controls require a compatible snapshot and event, with compaction 
     properties:{previous:snapshot,current:snapshot}}}};
   const features = {...catalog,'agent.context.get':get,'agent.context.updated':updated};
   assert.equal(chatCapabilities(features).context,true);
+  assert.equal(chatCapabilities(features).contextEvents,true);
   assert.equal(chatCapabilities(features).compact,false);
-  assert.equal(chatCapabilities({...features,'agent.context.updated':{...updated,schema:{data:false}}}).context,false);
+  assert.equal(chatCapabilities({...features,'agent.context.updated':{...updated,schema:{data:false}}}).contextEvents,false);
+  assert.equal(chatCapabilities({...catalog,'agent.context.get':get}).context,true);
   assert.equal(chatCapabilities({...features,'agent.context.compact':method(true,true)}).compact,true);
   assert.equal(chatCapabilities({...features,'agent.context.compact':method(true,false)}).compact,false);
 });

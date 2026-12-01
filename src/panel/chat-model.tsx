@@ -1,24 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { call, errorMessage, observePanelConnection, rpc, subscribePanelEvent, type Catalog } from './api';
+import { call, errorMessage, observePanelConnection, subscribePanelEvent, type Catalog } from './api';
+import { exact, withoutData, type Decision } from './chat-permissions';
 import {
   editableModelFields, effortsFor, modelCatalog, modelChange, modelContracts, modelFields, modelMethods, modelSnapshot,
   type ModelCatalog, type ModelChange, type ModelField, type ModelSnapshot,
 } from './chat-model-contract';
 import { useMounted } from './controls';
 import { snapshotReader } from './refresh-snapshot';
-
-type Decision = 'allowed' | 'denied' | 'dependsOnData';
-type Action = {type:'call'; method:string} | {type:'event'; event:string};
-
-async function exact(node: string, method: string, data: ModelChange = {}) {
-  const result = await rpc<{allowed:boolean}>('checkPermissions', {action:{type:'call', node, method, data}});
-  return result?.allowed === true;
-}
-
-async function withoutData(node: string, action: Action) {
-  const result = await rpc<{decision:Decision}>('checkPermissions', {mode:'withoutData', action:{node, ...action}});
-  return result?.decision;
-}
 
 export function useChatModel(id: string, catalog: Catalog, unavailable: boolean, permissionRevision: number, closeContext: () => void) {
   const methods = useMemo(() => modelContracts(catalog), [catalog]);
@@ -217,17 +205,13 @@ export function useChatModel(id: string, catalog: Catalog, unavailable: boolean,
   const modelName = modelOptions.find(option => option.id === snapshot?.model)?.name ?? snapshot?.model;
   const summary = shown.every(field => snapshot?.[field] === null) ? 'Unknown' :
     shown.map(field => (field === 'model' ? modelName : snapshot?.effort) ?? 'Unknown').join(' • ');
-  const modelStatus = visible && <>
-    {editable.size > 0 ?
+  const modelStatus = visible && (editable.size > 0 ?
       <button type="button" className="chat-model-summary" aria-expanded={open} aria-controls={open ? 'chat-model-settings' : undefined}
         title="Model settings" disabled={busy || connection === null} onClick={() => {
           if (open) close();
           else { closeContext(); setDraft({}); }
         }}>{summary}</button> :
-      <span className="chat-model-summary">{summary}</span>}
-    {(liveConnection === undefined || liveConnection !== connection) &&
-      <button type="button" className="chat-model-refresh" disabled={connection === null}
-        aria-label="Refresh model settings" title="Refresh model settings" onClick={() => refresh.current()}>↻</button>}
-  </>;
-  return {open, editor, modelStatus, close};
+      <span className="chat-model-summary">{summary}</span>);
+  return {open, editor, modelStatus, close, refresh:()=>refresh.current(),
+    needsRefresh:!!visible && (liveConnection === undefined || liveConnection !== connection)};
 }

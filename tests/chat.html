@@ -22,7 +22,8 @@ catalog['agent.model.set']={...catalog['agent.model.get'],schema:{input:{
 catalog['agent.model.updated']={type:'event',schema:{data:true}};
 let socket, acknowledge, heldRead, pauseRead = false, working = false, badPage = false;
 let contextMeasurement = null;
-let compactions = 0, starts = 0;
+let compactions = 0, starts = 0, clears = 0, sessionReads = 0, contextReads = 0;
+let allowClear = false, denySessionGet = false, denySessionEvents = false, denyContextEvents = false;
 let session = {sessionId:'old-session',startedAt:'2026-11-30T16:00:00Z',sizeBytes:750};
 let settings={model:'alpha',effort:'low'}, maySubscribe=true, allowExact=false, eventChecks=0, settingsReads=0;
 const exactChanges=[], appliedChanges=[];
@@ -37,16 +38,23 @@ class Socket {
     let result={};
     if (method==='subscriptions.add') {
       const sub=params.subscriptions[0]; subscriptions.set(sub.events,sub.id);
-      if(sub.events==='agent.model.updated' && !maySubscribe) throw Error('Unauthorized model subscription');
+      if(sub.events==='agent.model.updated' && !maySubscribe ||
+          sub.events==='agent.context.updated' && denyContextEvents ||
+          sub.events==='agent.session.updated' && denySessionEvents) throw Error('Unauthorized details subscription');
+    } else if (method==='subscriptions.delete') {
+      for (const [event, id] of subscriptions) if (params.ids.includes(id)) subscriptions.delete(event);
     } else if (method==='checkPermissions') {
       const {mode,action}=params;
       if(mode==='withoutData'){
         assert(!Object.hasOwn(action,'data'),'potential permission omitted data');
         if(action.type==='event') eventChecks++;
-        result={decision:action.type==='event' ? (maySubscribe ? 'allowed' : 'dependsOnData') : 'dependsOnData'};
+        const conditional = action.event==='agent.model.updated' && !maySubscribe ||
+          action.event==='agent.context.updated' && denyContextEvents ||
+          action.event==='agent.session.updated' && denySessionEvents;
+        result={decision:action.type==='event' && !conditional ? 'allowed' : 'dependsOnData'};
       } else {
         if(action.method==='agent.model.set') exactChanges.push(action.data);
-        result={allowed:action.method!=='agent.model.set' || allowExact};
+        result={allowed:!(action.method==='agent.model.set' && !allowExact || action.method==='agent.session.get' && denySessionGet)};
       }
     } else if(params.method==='agent.model.get') {
       settingsReads++; result=settings;
@@ -66,13 +74,13 @@ class Socket {
       if(pauseRead){pauseRead=false;heldRead=()=>this.receive({id,result});return;}
     } else if(params.method==='agent.status.get') result={status:working?'working':'idle',sender:'user'};
     else if(params.method==='agent.context.get') {
-      if (!subscriptions.has('agent.context.updated')) throw Error('Context read preceded subscription');
+      contextReads++;
       result=contextMeasurement;
     }
     else if(params.method==='agent.context.compact') {compactions++;result={accepted:true};}
     else if(params.method==='$.app.get') result={lastIssue:'Profile authorization expired.'};
-    else if(params.method==='agent.session.get') result=session;
-    else if(params.method==='agent.session.clear') result={accepted:true};
+    else if(params.method==='agent.session.get') {sessionReads++;result=session;}
+    else if(params.method==='agent.session.clear') {clears++;result={accepted:true};}
     else if(params.method==='agent.interrupt') working=false;
     queueMicrotask(()=>this.receive({id,result}));
   }
@@ -104,13 +112,14 @@ function choose(label,value) {
 try{
   startPanelConnection('user',()=>{});
   const root=createRoot(el('#root'));
-  const render=lifecycle=>root.render(createElement(ChatPanel,{id:'app',catalog,nodes:[
+  let permissionRevision=0;
+  const render=lifecycle=>root.render(createElement(ChatPanel,{id:'app',catalog,permissionRevision,nodes:[
     {id:'app',name:'Test agent'},{id:'user',name:'Alice'}
   ],user:'user',lifecycle,startAgent:async()=>{starts++;render('working');}}));
   render('working');
   await until(()=>row(39),'initial history');
   assert(!el('#chat h2') && row(39).querySelector('.chat-sender').textContent==='Test agent','agent node name and no header');
-  const bar=el('.chat-context-bar');
+  const bar=await until(()=>subscriptions.has('agent.context.updated') && el('.chat-context-bar'),'context status');
   assert(bar.title.includes('— used'),'unknown context');
   contextMeasurement={usedTokens:52,windowTokens:100,ratio:0.52};
   changed('agent.context.updated',{previous:null,current:contextMeasurement});
@@ -124,8 +133,36 @@ try{
   assert(el('#chat-context-details').textContent.includes('52') && el('#chat-context-details').textContent.includes('100'),'context values');
   button('Compact').click();
   await until(()=>compactions===1,'compact method');
-  button('Send message').click();
+  el('#chat-context-details .chat-model-row:last-child button').click();
   await until(()=>el('#message')?.value==='Draft','return to unchanged draft');
+  const size=await until(()=>subscriptions.has('agent.session.updated') && el('.chat-session-summary'),'session status');
+  await until(()=>!el('.chat-details-refresh'),'all visible details update automatically');
+  assert(size.textContent==='750 B','bytes used for a small session');
+  session={...session,sizeBytes:32 * 1024 ** 2 + 23};
+  changed('agent.session.updated',{current:session});
+  await until(()=>size.textContent==='32 MiB','session size updates and rounds');
+  size.click();
+  const sessionPanel=await until(()=>!el('#message') && el('#chat-session-details'),'session replaces composer');
+  assert(sessionPanel.textContent.includes('32 MiB ('+session.sizeBytes.toLocaleString()+' B)') &&
+    sessionPanel.textContent.includes(new Date(session.startedAt).toLocaleString()),'precise size and start date');
+  const clear=await until(()=>button('Clear'),'clear session available');
+  let confirmations=0;
+  window.confirm=()=>{confirmations++;return allowClear;};
+  clear.click();
+  await new Promise(resolve=>requestAnimationFrame(resolve));
+  await until(()=>confirmations===1 && !clear.disabled,'cancel clear confirmation');
+  assert(clears===0,'cancel leaves session intact');
+  allowClear=true;
+  button('Clear').click();
+  await until(()=>clears===1 && !button('Clear').disabled,'confirmed clear request');
+  sessionPanel.querySelector('.chat-model-row:last-child button').click();
+  await until(()=>el('#message')?.value==='Draft','session cancel keeps draft');
+  denySessionGet=true; denySessionEvents=true;
+  permissionRevision++; render('working');
+  await until(()=>!el('.chat-session-summary') && !el('.chat-details-refresh'),'hidden session does not request a refresh button');
+  denySessionGet=false; denySessionEvents=false;
+  permissionRevision++; render('working');
+  await until(()=>el('.chat-session-summary') && !el('.chat-details-refresh'),'visible session restores live updates');
   const modelButton=await until(()=>el('button.chat-model-summary'),'model summary');
   await until(()=>!modelButton.disabled,'model settings available');
   assert(modelButton.textContent==='Alpha • low','model summary uses the catalog display name');
@@ -145,17 +182,24 @@ try{
   settings={model:'alpha',effort:'low'}; changed('agent.model.updated',{current:settings});
   await until(()=>modelButton.textContent.includes('low'),'live model update');
   maySubscribe=false;
+  denyContextEvents=true;
   const previousChecks=eventChecks;
   subscriptions.clear();
   settings={model:null,effort:null};
   socket.close();
-  const refreshSettings=await until(()=>eventChecks>previousChecks && el('button[aria-label="Refresh model settings"]'),'fallback after reconnect');
+  const refreshSettings=await until(()=>eventChecks>previousChecks && el('button[aria-label="Refresh agent details"]'),'fallback after reconnect');
   await until(()=>el('.chat-model-summary')?.textContent==='Unknown','both null display Unknown');
   assert(!subscriptions.has('agent.model.updated'),'reconnect did not restore conditional subscription');
-  const reads=settingsReads;
+  assert(document.querySelectorAll('.chat-details-refresh').length===1 && !subscriptions.has('agent.context.updated'),
+    'one refresh button for both non-live features');
+  const reads=[settingsReads,sessionReads,contextReads];
   settings={effort:'low'};
+  session={...session,sizeBytes:2 * 1024 ** 3};
+  contextMeasurement={usedTokens:66,windowTokens:100,ratio:0.66};
   refreshSettings.click();
-  await until(()=>settingsReads>reads && el('.chat-model-summary')?.textContent==='low','manual refresh and field presence');
+  await until(()=>settingsReads>reads[0] && sessionReads>reads[1] && contextReads>reads[2] &&
+    el('.chat-model-summary')?.textContent==='low' && el('.chat-session-summary')?.textContent==='2 GiB' &&
+    el('.chat-context-bar')?.title.includes('66 used'),'one refresh reads all visible features');
   assert(!row(19),'latest page only');
   const viewport=el('.chat-timeline');
   await until(()=>viewport.scrollTop>0,'initial scroll to bottom');
@@ -234,7 +278,6 @@ try{
   assert(diagramBody.querySelector('svg')?.textContent.includes('Workspace'),'inline diagram');
   assert(diagram.hasAttribute('sandbox') && diagram.sandbox.length===0 && diagramBody.querySelector('meta[http-equiv]')?.content.startsWith("default-src 'none'"),'diagram isolation');
   await until(()=>row('bad-mermaid')?.querySelector('.chat-code pre')?.textContent.includes('not a diagram'),'invalid diagram fallback');
-  assert(!el('#root').textContent.includes('History 750 bytes') && !button('Clear session'),'session metadata hidden');
   render('stopped');
   await until(()=>el('.chat-composer .chat-unavailable')?.textContent.includes('Agent is stopped'),'stopped state');
   await until(()=>el('.chat-unavailable').textContent.includes('Profile authorization expired.'),'stop reason');
@@ -246,7 +289,8 @@ try{
   messages.length=0;
   changed('agent.session.cleared',{sessionId:oldSession.sessionId});
   changed('agent.session.updated',{previous:oldSession,current:null});
-  await until(()=>!row(39) && el('.chat-empty')?.textContent==='No messages yet.','cleared chat history');
+  await until(()=>!row(39) && el('.chat-empty')?.textContent==='No messages yet.' &&
+    el('.chat-session-summary')?.textContent==='No session','cleared chat history and session metadata');
   el('output').textContent='pass';
 }catch(error){el('output').textContent=error.stack;}
 finally {await fetch('/test-finished');}

@@ -1,0 +1,80 @@
+import { useEffect, useRef, useState } from 'react';
+import { call, observePanelConnection, subscribePanelEvent } from './api';
+import { exact, withoutData } from './chat-permissions';
+import { snapshotReader } from './refresh-snapshot';
+
+const methods = {
+  session:{get:'agent.session.get', updated:'agent.session.updated', action:'agent.session.clear'},
+  context:{get:'agent.context.get', updated:'agent.context.updated', action:'agent.context.compact'},
+} as const;
+
+export function useChatMeasurement<T>(node: string, feature: keyof typeof methods, version: string | undefined,
+  events: boolean, action: boolean, permissionRevision: number, parse: (value: unknown) => T | null) {
+  const [connection, setConnection] = useState<number | null>();
+  const [live, setLive] = useState<number>();
+  const [snapshot, setSnapshot] = useState<T | null>();
+  const [canAct, setCanAct] = useState(false);
+  const refresh = useRef<()=>void>(()=>{});
+  const {get, updated, action:actionName} = methods[feature];
+
+  useEffect(() => {
+    if (version) return observePanelConnection(setConnection);
+  }, [version]);
+
+  useEffect(() => {
+    setLive(undefined);
+    setCanAct(false);
+    if (!version) { setSnapshot(undefined); return; }
+    if (connection === null) return;
+    let active = true;
+    let unsubscribe: (()=>void) | undefined;
+    const read = snapshotReader(async () => {
+      if (!await exact(node, get) || !active) return undefined;
+      return parse(await call(node, get, {}, version));
+    }, value => { if (active) setSnapshot(value); });
+    const readSnapshot = () => { void read().catch(()=>{}); };
+    refresh.current = readSnapshot;
+    readSnapshot();
+    if (action) void exact(node, actionName).then(allowed => {
+      if (active) setCanAct(allowed);
+    }).catch(()=>{});
+    if (events && connection !== undefined) void withoutData(node, {type:'event',event:updated}).then(decision => {
+      if (!active || decision !== 'allowed') return;
+      unsubscribe = subscribePanelEvent({node,events:updated}, readSnapshot, () => {
+        if (!active) return;
+        setLive(connection);
+        readSnapshot();
+      }, () => { if (active) setLive(undefined); }, connection);
+    }).catch(()=>{});
+    return () => {
+      active = false;
+      unsubscribe?.();
+      refresh.current = ()=>{};
+    };
+  }, [node, version, events, action, permissionRevision, connection, get, updated, actionName, parse]);
+
+  const visible = !!version && snapshot !== undefined;
+  return {visible, snapshot, canAct, refresh:()=>refresh.current(),
+    needsRefresh:visible && (live === undefined || live !== connection)};
+}
+
+type SessionMeasurement = {sessionId:string; sizeBytes:number | null; startedAt:string | null};
+
+export function sessionMeasurement(value: unknown): SessionMeasurement | null {
+  const session = value as SessionMeasurement | null;
+  if (!session || typeof session.sessionId !== 'string' ||
+      (session.sizeBytes !== null && (!Number.isSafeInteger(session.sizeBytes) || session.sizeBytes < 0)) ||
+      (session.startedAt !== null && (typeof session.startedAt !== 'string' || !Number.isFinite(Date.parse(session.startedAt))))) return null;
+  return session;
+}
+
+export function sessionSize(bytes: number) {
+  const units = ['B','KiB','MiB','GiB','TiB','PiB'];
+  let unit = 0;
+  let amount = bytes;
+  while (Math.round(amount) >= 1024 && unit < units.length - 1) {
+    amount /= 1024;
+    unit++;
+  }
+  return Math.round(amount).toLocaleString() + ' ' + units[unit];
+}

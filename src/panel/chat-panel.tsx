@@ -4,6 +4,7 @@ import type { Catalog, DirectoryNode, Status } from './api';
 import { chatCapabilities } from './chat-capabilities';
 import { ChatHistory, historyPage, type HistoryPage } from './chat-history';
 import { useChatModel } from './chat-model';
+import { sessionMeasurement, sessionSize, useChatMeasurement } from './chat-measurement';
 import { MarkdownContent } from './markdown-content';
 import { Action, useMounted } from './controls';
 import { snapshotReader } from './refresh-snapshot';
@@ -40,8 +41,7 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, permissionRevisi
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [input, setInput] = useState('');
-  const [showContext, setShowContext] = useState(false);
-  const [context, setContext] = useState<ContextMeasurement | null>(null);
+  const [details, setDetails] = useState<'session' | 'context'>();
   const [status, setStatus] = useState<Activity>();
   const [historyError, setHistoryError] = useState('');
   const [statusError, setStatusError] = useState('');
@@ -60,8 +60,18 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, permissionRevisi
   const agentName = nodes.find(node => node.id === id)?.name || id;
   const stopped = lifecycle === 'stopped' || lifecycle === 'error';
   const unavailable = stopped || lifecycle === 'stopping';
-  const contextOpen = !unavailable && capabilities.context && showContext;
-  const modelSettings = useChatModel(id, catalog, unavailable, permissionRevision, () => setShowContext(false));
+  const modelSettings = useChatModel(id, catalog, unavailable, permissionRevision, () => setDetails(undefined));
+  const sessionState = useChatMeasurement(id, 'session', !unavailable && capabilities.session ? catalog['agent.session.get'].version : undefined,
+    capabilities.sessionEvents, capabilities.clearSession, permissionRevision, sessionMeasurement);
+  const contextState = useChatMeasurement(id, 'context', !unavailable && capabilities.context ? catalog['agent.context.get'].version : undefined,
+    capabilities.contextEvents, capabilities.compact, permissionRevision, contextMeasurement);
+  const context = contextState.snapshot;
+  const session = sessionState.snapshot;
+  const size = session?.sizeBytes;
+  const sizeLabel = size == null ? 'Unknown' : sessionSize(size);
+  const sessionOpen = details === 'session' && sessionState.visible;
+  const contextOpen = details === 'context' && contextState.visible;
+  const needsRefresh = modelSettings.needsRefresh || sessionState.needsRefresh || contextState.needsRefresh;
   const thinking = !unavailable && status?.status === 'working' && capabilities.status && capabilities.statusEvents;
   const appVersion = catalog['$.app.get']?.type === 'method' ? catalog['$.app.get'].version : undefined;
   const used = context?.usedTokens.toLocaleString() ?? '—';
@@ -133,32 +143,15 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, permissionRevisi
     refreshStatus();
   }, {disabled:!capabilities.statusEvents || unavailable, onSubscribed:refreshStatus,
     onError:error => { setStatusError(errorMessage(error)); refreshStatus(); }});
-  const contextVersion = capabilities.context ? catalog['agent.context.get'].version : undefined;
-  const readContext = useMemo(() => snapshotReader(
-    () => call<ContextMeasurement | null>(id, 'agent.context.get', {}, contextVersion),
-    result => { if (mounted.current) setContext(contextMeasurement(result)); },
-  ), [id, contextVersion, mounted]);
-  const refreshContext = useCallback(() => {
-    if (contextVersion && !unavailable) void readContext().catch(() => {
-      // Receiving context events and calling context.get have separate permissions.
-    });
-  }, [contextVersion, readContext, unavailable]);
-  usePappaiEvent({node:id, events:'agent.context.updated'}, event => {
-    setContext(contextMeasurement((event.data as {current?:unknown} | null)?.current));
-    refreshContext();
-  }, {disabled:!capabilities.context || unavailable, onSubscribed:refreshContext, onError:refreshContext});
-  useEffect(() => {
-    if (!capabilities.context) { setShowContext(false); setContext(null); }
-  }, [capabilities.context]);
   usePappaiEvent({node:id,events:'agent.session.cleared'}, () => {
     history.apply({messages:[],hasMoreBefore:false,hasMoreAfter:false},'initial');
     anchor.current = null;
     following.current = true;
     setUnseen(false);
-    setContext(null);
     redraw();
     refresh();
-    refreshContext();
+    contextState.refresh();
+    sessionState.refresh();
   }, {disabled:catalog['agent.session.cleared']?.type !== 'event'});
   useEffect(() => {
     if (unavailable) {
@@ -196,7 +189,7 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, permissionRevisi
       area.scrollTop += anchor.current.element.getBoundingClientRect().top - anchor.current.top;
       anchor.current = null;
     } else if (following.current) area.scrollTop = area.scrollHeight;
-  }, [revision, contextOpen, modelSettings.open, thinking, unavailable]);
+  }, [revision, contextOpen, sessionOpen, modelSettings.open, thinking, unavailable]);
 
   async function loadOlder() {
     if (olderBusy || !history.messages.length) return;
@@ -291,12 +284,34 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, permissionRevisi
           {stopped && stopIssue && <p>{lifecycle === 'stopped' ? 'Last issue: ' : ''}{stopIssue}</p>}
         </div>
         {stopped && startAgent && <Action className="secondary" run={startAgent} feedback={setActionError}>Start</Action>}
-      </div> : contextOpen ? <div id="chat-context-details" className="chat-context-details">
-        <dl><dt>Context used</dt><dd>{used}</dd><dt>Context window</dt><dd>{windowSize}</dd></dl>
-        {capabilities.compact && <Action className="secondary chat-compact" disabled={unavailable}
-          run={async () => { await call(id, 'agent.context.compact', {}, catalog['agent.context.compact'].version); }}
-          feedback={setActionError}>Compact</Action>}
-        <button type="button" className="secondary chat-back" onClick={() => setShowContext(false)}>Send message</button>
+      </div> : sessionOpen ? <div id="chat-session-details" className="chat-detail-panel">
+        <dl>
+          <div className="chat-model-row"><dt>Session size</dt>
+            <dd>{sizeLabel}{size != null && size >= 1024 && ` (${size.toLocaleString()} B)`}</dd>
+            <dd className="chat-model-actions">{session && sessionState.canAct && <Action className="secondary"
+              run={async () => {
+                if (!window.confirm('Clear this session and its conversation history?')) return;
+                await call(id, 'agent.session.clear', {}, catalog['agent.session.clear'].version);
+                sessionState.refresh();
+                contextState.refresh();
+                refresh();
+              }} feedback={setActionError}>Clear</Action>}</dd>
+          </div>
+          <div className="chat-model-row"><dt>Started at</dt><dd>{session?.startedAt ? new Date(session.startedAt).toLocaleString() : '—'}</dd>
+            <dd className="chat-model-actions"><button type="button" className="secondary" onClick={() => setDetails(undefined)}>Cancel</button></dd>
+          </div>
+        </dl>
+      </div> : contextOpen ? <div id="chat-context-details" className="chat-detail-panel">
+        <dl>
+          <div className="chat-model-row"><dt>Context used</dt><dd>{used}</dd>
+            <dd className="chat-model-actions">{contextState.canAct && <Action className="secondary chat-compact"
+              run={async () => { await call(id, 'agent.context.compact', {}, catalog['agent.context.compact'].version); contextState.refresh(); }}
+              feedback={setActionError}>Compact</Action>}</dd>
+          </div>
+          <div className="chat-model-row"><dt>Context window</dt><dd>{windowSize}</dd>
+            <dd className="chat-model-actions"><button type="button" className="secondary" onClick={() => setDetails(undefined)}>Cancel</button></dd>
+          </div>
+        </dl>
       </div> : modelSettings.open ? modelSettings.editor : <form id="send-message" onSubmit={event => { event.preventDefault(); void send(); }}>
         <textarea id="message" rows={3} value={input} placeholder="Message to agent" aria-label="Message to agent"
           onChange={event => setInput(event.target.value)}
@@ -304,13 +319,26 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, permissionRevisi
         <button type="submit" className="chat-send" aria-label={sending ? 'Sending message' : 'Send message'}
           title="Send message" disabled={!input.trim() || sending || !history.initialized || unavailable}>➤</button>
       </form>}
-      {!unavailable && (modelSettings.modelStatus || capabilities.context) && <div className="chat-composer-status">
+      {!unavailable && (modelSettings.modelStatus || sessionState.visible || contextState.visible) && <div className="chat-composer-status">
         {modelSettings.modelStatus}
-        {capabilities.context && <button type="button" className="chat-context-bar" aria-expanded={contextOpen}
+        {modelSettings.modelStatus && sessionState.visible && <span className="chat-status-divider" aria-hidden="true"/>}
+        {sessionState.visible && <button type="button" className="chat-session-summary" aria-expanded={sessionOpen}
+          aria-controls={sessionOpen ? 'chat-session-details' : undefined} aria-label="Session details" title="Session details"
+          onClick={() => { modelSettings.close(); setDetails(sessionOpen ? undefined : 'session'); }}>
+          {session ? sizeLabel : 'No session'}
+        </button>}
+        {(modelSettings.modelStatus || sessionState.visible) && contextState.visible && <span className="chat-status-divider" aria-hidden="true"/>}
+        {contextState.visible && <button type="button" className="chat-context-bar" aria-expanded={contextOpen}
           aria-label="Context details" title={'Context: ' + used + ' used / ' + free + ' free'}
-          onClick={() => { modelSettings.close(); setShowContext(open => !open); }}>
+          onClick={() => { modelSettings.close(); setDetails(contextOpen ? undefined : 'context'); }}>
           <span className="chat-context-track"><span style={{width: (context?.ratio ?? 0) * 100 + '%'}} /></span>
         </button>}
+        {needsRefresh && <button type="button" className="chat-details-refresh"
+          aria-label="Refresh agent details" title="Refresh agent details" onClick={() => {
+            if (modelSettings.modelStatus) modelSettings.refresh();
+            if (sessionState.visible) sessionState.refresh();
+            if (contextState.visible) contextState.refresh();
+          }}>↻</button>}
       </div>}
     </div>
   </section>;

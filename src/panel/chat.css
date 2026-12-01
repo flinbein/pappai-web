@@ -1,6 +1,10 @@
 .action-column:has(> #chat) { display:flex; flex-direction:column; overflow:hidden; padding:0; }
 #chat { display:flex; flex:1; flex-direction:column; position:relative; min-width:0; min-height:0; }
-.chat-state { display:flex; flex:none; align-items:center; justify-content:space-between; gap:.5rem; min-height:2.4rem; padding:.2rem 1rem; color:var(--muted); font-size:.85rem; }
+.chat-state,.chat-unavailable { display:flex; align-items:center; justify-content:space-between; gap:.6rem; color:var(--muted); font-size:.85rem; }
+.chat-state { padding:.2rem .85rem; }
+.chat-unavailable { min-height:3.2rem; padding:.6rem .75rem; border:1px solid var(--line); border-radius:.6rem; overflow-wrap:anywhere; }
+.chat-unavailable p { margin:.25rem 0 0; }
+.chat-unavailable button { flex:none; }
 .chat-state button { padding:.28rem .65rem; }
 .chat-activity { color:var(--blue); }
 .chat-activity::before { content:''; display:inline-block; width:.45rem; height:.45rem; margin-right:.4rem; border-radius:50%; background:currentColor; vertical-align:.1em; }

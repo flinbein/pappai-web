@@ -10,7 +10,7 @@ import {ChatPanel} from '../src/panel/chat-panel.tsx';
 
 const entry = i => ({id:String(i), role:'assistant', text:'Entry ' + i});
 const messages = Array.from({length:40}, (_, i) => entry(i));
-const catalog = Object.fromEntries(['agent.getHistory','agent.sendMessage','agent.status.get','agent.interrupt','agent.context.get','agent.session.get','agent.session.clear','agent.context.compact']
+const catalog = Object.fromEntries(['$.app.get','agent.getHistory','agent.sendMessage','agent.status.get','agent.interrupt','agent.context.get','agent.session.get','agent.session.clear','agent.context.compact']
   .map(key => [key,{type:'method',version:'1',schema:{input:true,output:true}}]));
 catalog['agent.session.updated'] = catalog['agent.session.cleared'] = catalog['agent.context.updated'] = catalog['agent.historyChanged'] = catalog['agent.status.updated'] = {type:'event',version:'1',schema:{data:true}};
 let socket, acknowledge, heldRead, pauseRead = false, working = false, badPage = false;
@@ -44,6 +44,7 @@ class Socket {
       result=contextMeasurement;
     }
     else if(params.method==='agent.context.compact') {compactions++;result={accepted:true};}
+    else if(params.method==='$.app.get') result={lastIssue:'Profile authorization expired.'};
     else if(params.method==='agent.session.get') result=session;
     else if(params.method==='agent.session.clear') result={accepted:true};
     else if(params.method==='agent.interrupt') working=false;
@@ -152,10 +153,15 @@ try{
   await until(()=>row('images').textContent.includes('Missing'),'failed image description');
   assert(row('images').querySelectorAll('img').length===1 && unsupported.every((_,i)=>
     row('images').textContent.includes('Fallback '+i)),'unsupported sources render as text');
+  viewport.scrollTop=0; viewport.dispatchEvent(new Event('scroll'));
   working=true; changed('agent.status.updated',{status:'working',sender:'user'});
-  await until(()=>el('.chat-state').textContent.includes('Working'),'working state');
+  const thinking=await until(()=>el('.chat-timeline > .chat-state'),'thinking in history');
+  assert(thinking.textContent.includes('Thinking') && el('.chat-timeline').lastElementChild===thinking,
+    'thinking follows the last message inside the scrollable history');
+  assert(viewport.scrollTop===0 && thinking.getBoundingClientRect().top>viewport.getBoundingClientRect().bottom,
+    'thinking scrolls with the history and preserves the reading position');
   button('Cancel').click();
-  await until(()=>!button('Cancel') && !el('.chat-state').textContent.trim(),'idle state');
+  await until(()=>!button('Cancel') && !el('.chat-state'),'idle state');
   badPage=true; changed();
   await until(()=>el('[role=alert]')?.textContent.includes('invalid chat history'),'malformed history response');
   badPage=false; el('[aria-label="Refresh chat"]').click(); await until(()=>!el('[role=alert]'),'manual recovery');
@@ -169,8 +175,9 @@ try{
   await until(()=>row('bad-mermaid')?.querySelector('.chat-code pre')?.textContent.includes('not a diagram'),'invalid diagram fallback');
   assert(!el('#root').textContent.includes('History 750 bytes') && !button('Clear session'),'session metadata hidden');
   render('stopped');
-  await until(()=>el('.chat-state').textContent.includes('Agent is stopped'),'stopped state');
-  assert(el('.chat-send').disabled,'send disabled for stopped agent');
+  await until(()=>el('.chat-composer .chat-unavailable')?.textContent.includes('Agent is stopped'),'stopped state');
+  await until(()=>el('.chat-unavailable').textContent.includes('Profile authorization expired.'),'stop reason');
+  assert(!el('#message') && !el('.chat-context-bar'),'stop reason replaces compose controls');
   button('Start').click();
   await until(()=>starts===1 && !button('Start'),'restart through the lifecycle action');
   const oldSession=session;

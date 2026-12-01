@@ -22,7 +22,7 @@ Selecting a node with compatible send and history methods opens its chat. Send a
 
 Use `![Blue die](/workspace/dice.png)` in an assistant reply to show a workspace image inline. The panel loads the image as it approaches the viewport using the viewer's file permissions. If the file is unavailable or the image source points outside the workspace, the chat displays its description.
 
-The chat opens on the newest page. **Load older messages** preserves your place. While reading earlier messages, select **New messages** to jump to newly arrived replies. Advertised history events update the conversation. The status row shows **Start** when the agent is stopped and **Cancel** when a working agent supports interruption. Select the context meter below the message field to see token counts and request compaction when available.
+The chat opens on the newest page. **Load older messages** preserves your place. While reading earlier messages, select **New messages** to jump to newly arrived replies. Advertised history events update the conversation. The conversation shows **Thinking** after the newest message and offers **Cancel** when the agent supports interruption. When the agent is stopped, the message field gives way to its status and **Start** action. Select the context meter below the message field to see token counts and request compaction when available.
 
 ## CLI methods
 

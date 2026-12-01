@@ -44,6 +44,7 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, startAgent}: Pro
   const [historyError, setHistoryError] = useState('');
   const [statusError, setStatusError] = useState('');
   const [actionError, setActionError] = useState('');
+  const [stopIssue, setStopIssue] = useState<string>();
   const [unseen, setUnseen] = useState(false);
   const [queuedNotice, setQueuedNotice] = useState(0);
   useEffect(() => {
@@ -57,7 +58,9 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, startAgent}: Pro
   const agentName = nodes.find(node => node.id === id)?.name || id;
   const stopped = lifecycle === 'stopped' || lifecycle === 'error';
   const unavailable = stopped || lifecycle === 'stopping';
-  const contextOpen = capabilities.context && showContext;
+  const contextOpen = !unavailable && capabilities.context && showContext;
+  const thinking = !unavailable && status?.status === 'working' && capabilities.status && capabilities.statusEvents;
+  const appVersion = catalog['$.app.get']?.type === 'method' ? catalog['$.app.get'].version : undefined;
   const used = context?.usedTokens.toLocaleString() ?? '—';
   const windowSize = context?.windowTokens?.toLocaleString() ?? '—';
   const free = context && context.windowTokens !== null
@@ -165,6 +168,24 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, startAgent}: Pro
     refreshStatus();
   }, [refresh, refreshStatus, lifecycle, unavailable]);
 
+  const readStopIssue = useMemo(() => snapshotReader(
+    () => call<{lastIssue?:string | null}>(id, '$.app.get', {}, appVersion),
+    result => { if (mounted.current) setStopIssue(result?.lastIssue ?? undefined); },
+  ), [id, appVersion, mounted]);
+  const refreshStopIssue = useCallback(() => {
+    if (stopped && appVersion) void readStopIssue().catch(() => {
+      // The node status still gives a fallback when issue details are unavailable.
+    });
+  }, [stopped, appVersion, readStopIssue]);
+  const issueEvents = catalog['$.app.lastIssueChanged']?.type === 'event';
+  usePappaiEvent({node:id,events:'$.app.lastIssueChanged'}, refreshStopIssue, {
+    disabled:!stopped || !appVersion || !issueEvents, onSubscribed:refreshStopIssue, onError:refreshStopIssue,
+  });
+  useEffect(() => {
+    if (!stopped) setStopIssue(undefined);
+    else if (!issueEvents) refreshStopIssue();
+  }, [stopped, issueEvents, refreshStopIssue]);
+
   useLayoutEffect(() => {
     const area = viewport.current;
     if (!area) return;
@@ -172,7 +193,7 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, startAgent}: Pro
       area.scrollTop += anchor.current.element.getBoundingClientRect().top - anchor.current.top;
       anchor.current = null;
     } else if (following.current) area.scrollTop = area.scrollHeight;
-  }, [revision, contextOpen]);
+  }, [revision, contextOpen, thinking, unavailable]);
 
   async function loadOlder() {
     if (olderBusy || !history.messages.length) return;
@@ -247,6 +268,10 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, startAgent}: Pro
       {Array.from(history.pending, ([messageId, text]) => <article key={messageId} className="chat-message" data-role="user" data-queued>
         <strong className="chat-sender">{senderLabel(user)} · Queued</strong><div className="chat-text">{text}</div>
       </article>)}
+      {thinking && <div className="chat-state">
+        <span className="chat-activity" role="status">Thinking…</span>
+        {capabilities.interrupt && <button className="secondary" type="button" disabled={stopping} onClick={interrupt}>Cancel</button>}
+      </div>}
     </div>
     {unseen && <button className="chat-new" onClick={() => {
       following.current = true;
@@ -254,19 +279,16 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, startAgent}: Pro
       setUnseen(false);
     }}>New messages ↓</button>}
     {queuedNotice > 0 && <small role="status" className="chat-notice">Queued</small>}
-    <div className="chat-state">
-      {stopped ? <>
-        <span role="status">Agent is stopped</span>
-        {startAgent && <Action className="secondary" run={startAgent} feedback={setActionError}>Start</Action>}
-      </> : !unavailable && status?.status === 'working' && capabilities.status && capabilities.statusEvents ? <>
-        <span className="chat-activity" role="status">Working…</span>
-        {capabilities.interrupt && <button className="secondary" type="button" disabled={stopping} onClick={interrupt}>Cancel</button>}
-      </> : null}
-    </div>
     {[historyError, statusError, actionError].filter(Boolean).map((message, index) => <p role="alert" key={index}>{message}</p>)}
     {historyError && <button type="button" className="secondary chat-retry" aria-label="Refresh chat" onClick={refresh}>Retry</button>}
     <div className="chat-composer">
-      {contextOpen ? <div id="chat-context-details" className="chat-context-details">
+      {unavailable ? <div className="chat-unavailable">
+        <div role="status">
+          <strong>{lifecycle === 'stopping' ? 'Agent is stopping…' : lifecycle === 'error' ? 'Agent failed' : 'Agent is stopped'}</strong>
+          {stopped && stopIssue && <p>{lifecycle === 'stopped' ? 'Last issue: ' : ''}{stopIssue}</p>}
+        </div>
+        {stopped && startAgent && <Action className="secondary" run={startAgent} feedback={setActionError}>Start</Action>}
+      </div> : contextOpen ? <div id="chat-context-details" className="chat-context-details">
         <dl><dt>Context used</dt><dd>{used}</dd><dt>Context window</dt><dd>{windowSize}</dd></dl>
         {capabilities.compact && <Action className="secondary chat-compact" disabled={unavailable}
           run={async () => { await call(id, 'agent.context.compact', {}, catalog['agent.context.compact'].version); }}
@@ -279,7 +301,7 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, startAgent}: Pro
         <button type="submit" className="chat-send" aria-label={sending ? 'Sending message' : 'Send message'}
           title="Send message" disabled={!input.trim() || sending || !history.initialized || unavailable}>➤</button>
       </form>}
-      {capabilities.context && <button type="button" className="chat-context-bar" aria-expanded={contextOpen}
+      {!unavailable && capabilities.context && <button type="button" className="chat-context-bar" aria-expanded={contextOpen}
         aria-label="Context details" title={'Context: ' + used + ' used / ' + free + ' free'}
         onClick={() => setShowContext(open => !open)}>
         <span className="chat-context-track"><span style={{width: (context?.ratio ?? 0) * 100 + '%'}} /></span>

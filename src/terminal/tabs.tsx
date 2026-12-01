@@ -67,6 +67,7 @@ function TerminalStatusIcon({state, label}: {state: TerminalState; label: string
 
 interface Props {
   nodes: DirectoryNode[];
+  user: string | null;
   action?: CliAction;
   entryKey?: string;
   visible: boolean;
@@ -74,7 +75,7 @@ interface Props {
   onOnlineChange(online: boolean): void;
 }
 
-export default function TerminalTabs({nodes, action, entryKey, visible, canChooseSandbox, onOnlineChange}: Props) {
+export default function TerminalTabs({nodes, user, action, entryKey, visible, canChooseSandbox, onOnlineChange}: Props) {
   const profileTerminal = action?.method.endsWith('.terminal') && nodes.some(node => node.id === action.node && node.type === 'profile');
   const port = activeTerminalPort();
   // Direct WebSocket terminals live only within this document.
@@ -357,7 +358,7 @@ export default function TerminalTabs({nodes, action, entryKey, visible, canChoos
       <div id="terminal-launch" role="tabpanel" aria-labelledby="new-terminal" style={{...themeStyle(launchTheme),order:slides.length}}
         hidden={!ready || !visible || selected !== null} inert={!ready || !visible || selected !== null}>
         <LaunchForm key={scope + ':' + formVersion + ':' + JSON.stringify(action?.input)} action={action} startLabel={profileTerminal ? 'Start' : 'Run'} visible={ready && visible && selected === null} theme={launchTheme} chooseTheme={chooseTheme}
-          canRunAsAdministrator={canChooseSandbox} start={launch}/>
+          user={user} canRunAsAdministrator={canChooseSandbox} start={launch}/>
       </div>
     </div></div>
   </div>;

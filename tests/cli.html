@@ -14,6 +14,10 @@
   let confirms = 0, accept = false;
   window.confirm = () => { confirms++; return accept; };
   const sockets = [];
+  let shell;
+  let denyEnv = true;
+  let deferEnv = false;
+  let replyToEnv;
   class Socket {
     static OPEN = 1;
     readyState = 0;
@@ -30,6 +34,14 @@
       const msg = JSON.parse(raw);
       if (this.terminal) {
         if (msg.argv || msg.cli) this.request = msg;
+        return;
+      }
+      if (msg.method === 'call' && msg.params.method === '$.user.env.list') {
+        assert(msg.params.node === 'test','read the signed-in USER environment');
+        const reply = () => this.emit({jsonrpc:'2.0',id:msg.id,...(denyEnv ?
+          {error:{code:-32000,message:'Permission denied'}} : {result:{env:shell === undefined ? {} : {SHELL:shell}}})});
+        if (deferEnv) replyToEnv = reply;
+        else queueMicrotask(reply);
         return;
       }
       const result = msg.method === 'discover' ? [workspace,profile,twin] : msg.method === 'help' && [profile.id,twin.id].includes(msg.params.node) ? catalog : {};
@@ -136,7 +148,7 @@
     await wait(() => all('[data-terminal]:not([inert] *)').length===0 && el('#new-terminal[aria-selected=true]'),'collapse selects launcher');
     if (motion) await checkWidthTransition(members.parentElement, members.getBoundingClientRect().width);
     assert(all('.terminal-frame:not([data-outside])').length===0 && !active(),'carousel excludes both collapsed groups');
-    await wait(() => el('#terminal-command')?.value==='/bin/sh -i','global shell form');
+    await wait(() => el('#terminal-command')?.value==='/bin/sh','default when reading USER environment is denied');
     assert(el('#start-terminal').textContent === 'Run' && el('#start-admin-terminal').title.includes('environment'),
       'shell run modes');
     assert(!el('#terminal-arguments-mode') && !el('.launch-environment') && !el('#terminal-sandbox'), 'simplified shell launcher');
@@ -153,7 +165,7 @@
     await click('.launch-themes summary');
     assert(!themePicker.open, 'theme summary closes the picker');
     await launch(4);
-    assert(JSON.stringify(sockets[3].request.argv)==='["/bin/sh","-i"]' && !sockets[3].request.cli && sockets[3].sandbox,
+    assert(JSON.stringify(sockets[3].request.argv)==='["/bin/sh"]' && !sockets[3].request.cli && sockets[3].sandbox,
       'Run opens a sandboxed shell');
     assert(getComputedStyle(el('.terminal-frame:not([hidden]) .terminal-view')).backgroundColor === getComputedStyle(preview).backgroundColor,
       'new terminal inherits the previewed theme');
@@ -220,10 +232,30 @@
     await wait(() => sockets[5]?.request, 'administrator shell');
     assert(!sockets[5].sandbox && JSON.stringify(sockets[5].request.argv)==='["env","MODE=two words","/bin/sh"]',
       'administrator launch and quoted environment assignment');
+    denyEnv = false;
     await click('#new-terminal');
+    await wait(() => el('#terminal-command')?.value === '/bin/sh', 'default when SHELL is missing');
     el('#terminal-command').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
     await wait(() => sockets[6]?.request, 'keyboard launch');
     assert(sockets[6].sandbox, 'Enter launches the sandbox');
+    shell = '/workspace/custom shell';
+    await click('#new-terminal');
+    await wait(() => el('#terminal-command')?.value === "'/workspace/custom shell'", 'configured shell');
+    await launch(8);
+    assert(sockets[7].sandbox && sockets[7].request.argv.length === 1 && sockets[7].request.argv[0] === shell,
+      'SHELL is one executable path');
+    await click('#new-terminal');
+    await wait(() => el('#terminal-command')?.value.includes(shell), 'configured shell before administrator launch');
+    await click('#start-admin-terminal');
+    await wait(() => sockets[8]?.request, 'untouched administrator command');
+    assert(!sockets[8].sandbox && sockets[8].request.argv.join(' ') === '/bin/sh', 'administrator uses the trusted default');
+    deferEnv = true;
+    await click('#new-terminal');
+    await wait(() => replyToEnv, 'pending environment read');
+    fill('#terminal-command', '/bin/sh -l');
+    replyToEnv();
+    await launch(10);
+    assert(sockets[9].request.argv.join(' ') === '/bin/sh -l', 'a late environment response preserves typed input');
     document.querySelector('output').textContent='pass';
   } catch(error) {document.querySelector('output').textContent=error.stack;}
   finally {await nativeFetch('/test-finished');}

@@ -1,21 +1,38 @@
-import {useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {forbidsField, inputValidator, joinWords, pointerKey, splitWords} from './launch-input';
 import type {CliAction, CliInput, Issue, TerminalStart} from './launch-input';
 import {ThemeChoices, type ThemeName} from './themes';
 import {FeatureReference} from '../panel/features';
+import {call} from '../panel/api';
+
+const defaultShell = '/bin/sh';
 
 interface Props {
   action?: CliAction;
   startLabel: 'Start' | 'Run';
   visible: boolean;
+  user: string | null;
   theme: ThemeName;
   chooseTheme(theme: ThemeName): void;
   canRunAsAdministrator: boolean;
   start(request: TerminalStart, sandbox: boolean): void;
 }
 
-export function LaunchForm({action, startLabel, visible, theme, chooseTheme, canRunAsAdministrator, start}: Props) {
-  const [command, setCommand] = useState(action ? '' : '/bin/sh -i');
+export function LaunchForm({action, startLabel, visible, user, theme, chooseTheme, canRunAsAdministrator, start}: Props) {
+  const [commandDraft, setCommand] = useState<string>();
+  const [userShell, setUserShell] = useState<string>();
+  const shellUser = action ? null : user;
+  const command = commandDraft ?? (action ? '' : userShell ?? defaultShell);
+  useEffect(() => {
+    if (!shellUser || !visible) return;
+    let active = true;
+    void call<{env?: Record<string, string>}>(shellUser, '$.user.env.list').then(result => {
+      if (!active) return;
+      const shell = result?.env?.SHELL;
+      setUserShell(typeof shell === 'string' && shell.trim() && !shell.includes('\0') ? joinWords([shell]) : undefined);
+    }, () => { if (active) setUserShell(undefined); });
+    return () => { active = false; };
+  }, [shellUser, visible]);
   const [structured, setStructured] = useState(false);
   const [args, setArgs] = useState<string[]>([]);
   const [env, setEnv] = useState<{key:string; value:string}[]>([]);
@@ -80,7 +97,8 @@ export function LaunchForm({action, startLabel, visible, theme, chooseTheme, can
       start(action ? {cli:{node:action.node, method:action.method, input:methodInput,
         ...(stream && {mode:pipe ? 'pipe' : 'terminal'}),
         ...(pipe && {stdin:upload ? 'file' : 'keyboard', stdout:download ? 'download' : 'screen'})},
-        ...(pipe && upload && {upload}), ...(destination && {destination})} : {argv:words, env:variables}, !action && !administrator);
+        ...(pipe && upload && {upload}), ...(destination && {destination})} :
+        {argv:administrator && commandDraft === undefined ? [defaultShell] : words, env:variables}, !action && !administrator);
     } catch (error) { if (!(error instanceof DOMException && error.name === 'AbortError')) setLaunchError(String(error)); }
   }}>
     {action && <header className="cli-launch-context"><strong>{action.method}</strong><code>{action.node}</code></header>}
@@ -137,7 +155,7 @@ export function LaunchForm({action, startLabel, visible, theme, chooseTheme, can
     <div className="terminal-launch-actions">
       <button id="start-terminal" type="submit" disabled={issues.length > 0}>{startLabel}</button>
       {!action && canRunAsAdministrator && <button id="start-admin-terminal" type="submit" disabled={issues.length > 0}
-        title="Saved user environment variables are not applied.">Run as administrator</button>}
+        title="Saved user environment variables are not applied. Uses /bin/sh unless you edit the command.">Run as administrator</button>}
     </div>
   </form>;
 }

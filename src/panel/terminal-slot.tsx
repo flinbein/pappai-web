@@ -10,9 +10,10 @@ const TerminalTabs = lazy(() => import('../terminal/tabs'));
 type Attach = (element: HTMLElement, entryKey: string, action?: CliAction) => () => void;
 const AttachTerminal = createContext<Attach | null>(null);
 
-export function TerminalProvider({children, nodes, shellVisible, actionVisible, canChooseSandbox, onOnlineChange}: {
+export function TerminalProvider({children, nodes, user, shellVisible, actionVisible, canChooseSandbox, onOnlineChange}: {
   children: ReactNode;
   nodes: DirectoryNode[];
+  user: string | null;
   shellVisible: boolean;
   actionVisible: boolean;
   canChooseSandbox: boolean;
@@ -40,7 +41,7 @@ export function TerminalProvider({children, nodes, shellVisible, actionVisible, 
     };
   }, [host]);
   return <AttachTerminal.Provider value={attach}>{children}{slot && createPortal(
-    <Suspense fallback={<p>Loading terminal…</p>}><TerminalTabs nodes={nodes} action={slot.action} entryKey={slot.entryKey === entryKey ? entryKey : undefined}
+    <Suspense fallback={<p>Loading terminal…</p>}><TerminalTabs nodes={nodes} user={user} action={slot.action} entryKey={slot.entryKey === entryKey ? entryKey : undefined}
       visible={slot.entryKey === entryKey && (slot.action ? actionVisible : shellVisible)}
       canChooseSandbox={canChooseSandbox} onOnlineChange={onOnlineChange}/></Suspense>, host
   )}</AttachTerminal.Provider>;

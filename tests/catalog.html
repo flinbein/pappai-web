@@ -32,7 +32,9 @@
         '## Publication manual','', '**Threshold** and [Guide](/nodes/user/methods/guide).','',
         '```json','{"minimum": 0.5}','```','', '<span class="raw-manual">Raw markup</span>',
       ].join('\n')},
-      'guide.shell':{...feature('cli','Launch shell'),schema:{input:{type:'object',additionalProperties:false}}}},
+      'guide.shell':{...feature('cli','Launch shell'),schema:{input:{type:'object',additionalProperties:false}}},
+      'guide.pipe':{...feature('method','Use pipes'),pipe:true},
+      'guide.both':{...feature('method','Use a TTY or pipes'),terminal:true,pipe:true}},
   };
   const calls = [];
   const method = (input,output) => ({...feature('method','Chat method','37'),schema:{input,output}});
@@ -49,6 +51,10 @@
     send(raw) {
       const {id,method,params} = JSON.parse(raw);
       let result = {};
+      if (method === 'subscriptions.add' && params.subscriptions.some(s => s.events === '$.node.contractChanged')) {
+        queueMicrotask(() => this.onmessage?.({data:JSON.stringify({id,jsonrpc:'2.0',error:{code:-32000,message:'Permission denied'}})}));
+        return;
+      }
       if (method === 'discover') result = nodes;
       if (method === 'help') result = catalogs[params.node] ?? {};
       if (method === 'help' && params.node === 'slow') {
@@ -93,11 +99,19 @@
     await click('#lifecycle-start');
     await text('#node-status','Running');
     const initial = location.pathname;
+    assert(el('#feature-tree').hidden, 'features start expanded');
+    catalogs.user['guide.run'].version = '2';
+    await click('[aria-label="Refresh features"]');
+    assert(el('#feature-tree').hidden, 'refresh expanded the features');
+    await click('#feature-title');
     await click('[aria-label="Expand guide"]');
     assert(location.pathname === initial && !el('.action-column'), 'expanding a document navigated');
-    for (const type of ['method','event','cli','document']) {
+    for (const type of ['method','event','TTY method','Stream method','TTY and stream method','document']) {
       assert(el('#feature-panel [role=img][aria-label="' + type + '"]'), type + ' icon missing');
     }
+    await text('[data-action="methods/guide.run"] .feature-version','v2');
+    assert(el('[aria-label="TTY and stream method"]').textContent === el('[aria-label="TTY method"]').textContent,
+      'dual-mode methods must use the TTY icon');
     await text('#feature-panel [data-action="methods/guide.run"]','Run query');
     await click('[data-action="methods/guide.run"]');
     await wait(() => el('#method-call'), 'generic method form');
@@ -127,6 +141,7 @@
     assert(el('#terminal-launch #feature-schema').textContent.includes('additionalProperties'), 'CLI schema missing');
     await click('[data-node=future]');
     await text('#node-id','future');
+    await click('#feature-title');
     await click('[aria-label="Expand $.lifecycle"]');
     assert(!el('#lifecycle-start') && !calls.some(call => call.node === 'future'), 'unknown version ran custom logic');
     await click('[data-action="methods/%24.lifecycle.start"]');
@@ -149,6 +164,7 @@
     assert(history.length === previousLength + 1, 'automatic chat added a history entry');
     await click('.breadcrumbs button:nth-of-type(2)');
     await wait(() => el('#workspace[data-pane=node]'), 'return to node from chat');
+    await click('#feature-title');
     await click('[data-action="methods/agent.sendMessage"]');
     await wait(() => el('#method-call'), 'chat method documentation stays generic');
     await click('[data-node=slow]');

@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
-import { call, errorMessage, getCatalog, statusLabel, streamed, supports } from './api';
-import type { Catalog, DirectoryNode, Status } from './api';
+import { call, errorMessage, statusLabel, streamed, supports } from './api';
+import type { DirectoryNode, Status } from './api';
 import { Action, useMounted } from './controls';
 import { snapshotReader } from './refresh-snapshot';
 import { usePappaiEvent } from './use-pappai-event';
@@ -11,6 +11,7 @@ import { AppManagement } from './app-management';
 import { canCreate, choices, CreateNode } from './create-node';
 import { FeatureLinks, Method } from './features';
 import { NodeActionLink } from './node-action-link';
+import { NodeCatalogProvider, useNodeCatalog } from './node-catalog';
 import { TerminalSlot } from './terminal-slot';
 import { Profile } from './profile';
 import { Permissions } from './permissions';
@@ -38,22 +39,23 @@ function decodeAction(action: string) {
   }
 }
 
-export function NodePanel({ user, node, nodes, permissionRevision, action, chooseAction, refresh, openDefaultChat }: Props) {
+export function NodePanel(props: Props) {
+  const runnerRevision = useContext(RunnerCatalogRevision);
+  const revision = props.permissionRevision + (props.node.type === 'workspace' ? runnerRevision : 0);
+  return <NodeCatalogProvider key={props.node.id} id={props.node.id} revision={revision}>
+    <NodePanelContent {...props} />
+  </NodeCatalogProvider>;
+}
+
+function NodePanelContent({ user, node, nodes, permissionRevision, action, chooseAction, refresh, openDefaultChat }: Props) {
+  const { catalog, error:catalogError, reload } = useNodeCatalog();
   const [status, setStatus] = useState(node.status);
-  const [catalog, setCatalog] = useState<Catalog>();
   const [error, setError] = useState('');
   const { id, type } = node;
   const runnerRevision = useContext(RunnerCatalogRevision);
-  const workspaceRevision = type === 'workspace' ? runnerRevision : 0;
   const mounted = useMounted();
 
   useEffect(() => { setStatus(node.status); }, [node.status]);
-  useEffect(() => {
-    let current = true;
-    void getCatalog(id).then(result => { if (current) setCatalog(result); })
-      .catch(reason => { if (current) setError(errorMessage(reason)); });
-    return () => { current = false; };
-  }, [id, workspaceRevision]);
 
   const hasChildren = supports(catalog, '$.children');
   const createChoices = catalog ? choices.filter(([kind]) => canCreate(kind, catalog)) : [];
@@ -104,9 +106,9 @@ export function NodePanel({ user, node, nodes, permissionRevision, action, choos
 
   const selectedTemplate=section==='template' && segments.length===3 ? templates.find(t=>t.runner===name && t.template===segments[2]):undefined;
   const cliInput=useMemo(()=>selectedTemplate?{runner:selectedTemplate.runner,template:selectedTemplate.template}:undefined,[selectedTemplate]);
-  function saved(){setRevision(n=>n+1);void getCatalog(id).then(setCatalog).catch(e=>setError(errorMessage(e)));}
+  function saved(){setRevision(n=>n+1);reload();}
   function renderAction() {
-    if (!catalog) return error ? null : <p role="status">Loading actions…</p>;
+    if (!catalog) return catalogError ? null : <p role="status">Loading actions…</p>;
     if(manageApp && (selectedTemplate || section==='manifest' && segments.length===2 && ['file','json'].includes(name) || section==='manage' && segments.length===1)) {
       if(selectedTemplate?.type==='cli') return <TerminalSlot node={id} method="$.app.manifest.template.setup"
         feature={catalog['$.app.manifest.template.setup']} input={cliInput}/>;
@@ -158,7 +160,7 @@ export function NodePanel({ user, node, nodes, permissionRevision, action, choos
         <p id="child-count">Visible child nodes: {nodes.filter(n => n.parentId === id).length}</p>
       </section>}
       {manageApp && <AppManagement nodes={nodes} id={id} refresh={async()=>{await refresh();setRevision(n=>n+1);}} feedback={setError}
-        {...lifecycleProps} onCatalog={setCatalog} navigation={navigation} revision={revision} templates={templates} options={options}/>}
+        {...lifecycleProps} navigation={navigation} revision={revision} templates={templates} options={options}/>}
       {type==='user' && catalog?.['$.user.env.list'] && <NodeActionLink {...navigation} path="environment">Terminal environment</NodeActionLink>}
       {lifecycle && !manageApp && <section aria-label="Lifecycle"><h2>Lifecycle</h2><div className="app-actions">
         <Action id="lifecycle-start" disabled={status === 'working' || status === 'stopping'}
@@ -180,12 +182,12 @@ export function NodePanel({ user, node, nodes, permissionRevision, action, choos
           </li>)}
         </ul>
       </section>}
-      {catalog ? <FeatureLinks {...navigation} catalog={catalog} /> : !error && <p role="status">Loading help…</p>}
-      {!action && <p id="node-error" role="alert">{error}</p>}
+      <FeatureLinks {...navigation} />
+      {!action && <p id="node-error" role="alert">{error || catalogError}</p>}
     </section>
     {action && <section className={'action-column' + ((section === 'methods' && streamed(contract || undefined) || selectedTemplate?.type==='cli') ? ' cli-action-column' : '')} aria-label="Node action">
       {renderAction()}
-      <p id="node-error" role="alert">{error}</p>
+      <p id="node-error" role="alert">{error || catalogError}</p>
     </section>}
   </>;
 }

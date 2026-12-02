@@ -86,10 +86,15 @@ export function NodeOptions({ nodes, type, placeholder }: { nodes: DirectoryNode
     <option key={node.id} value={node.id}>{node.name} · {node.id}</option>)}</>;
 }
 
-export function Dialog({ id, close, children }: { id: string; close: () => void; children: ReactNode }) {
+export function Dialog({ id, close, children, labelledBy, busy }: {
+  id: string; close: () => void; children: ReactNode; labelledBy?: string; busy?: boolean;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
   }, []);
-  return <dialog id={id} ref={ref} onCancel={close}>{children}</dialog>;
+  return <dialog id={id} ref={ref} aria-labelledby={labelledBy} onCancel={event => {
+    if (busy) event.preventDefault();
+    else close();
+  }}>{children}</dialog>;
 }

@@ -26,6 +26,7 @@ for (const [fixture, title, reducedMotion] of [
   ['app-desktop','Desktop Custom JSON opens a usable Monaco editor with the manifest'],
   ['app-template','Manifest preview, hidden values, secret references, file listing and staged option changes'],
   ['catalog', 'Feature tree, mobile navigation, interface versions and TEAM permission modes'],
+  ['tree', 'Tree menu, permission-filtered destinations, modifier drops and force deletion'],
 ]) test(title, {
   skip: chrome ? false : 'Set PAPPAI_CHROME_BIN to run this Chromium test',
 }, async t => {
@@ -87,7 +88,7 @@ for (const [fixture, title, reducedMotion] of [
     '--no-default-browser-check', '--user-data-dir=' + join(temp, 'chrome'),
     ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
     ...(reducedMotion ? ['--force-prefers-reduced-motion=reduce'] : []),
-    ...(['catalog','app-template'].includes(fixture) ? ['--window-size=390,760'] : []),
+    ...(['catalog','app-template','tree'].includes(fixture) ? ['--window-size=390,760'] : []),
     '--dump-dom', 'http://127.0.0.1:' + port + '/tests/' + (fixture==='app-desktop'?'app-template':fixture) + '.html' + (reducedMotion ? '?reduced' : fixture==='app-desktop'?'?desktop':''),
   ], { windowsHide: true, timeout: 45000 });
   assert.equal(stdout.match(/<output>([\s\S]*?)<\/output>/)?.[1], 'pass');

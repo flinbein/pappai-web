@@ -12,6 +12,7 @@ import { snapshotReader } from './refresh-snapshot';
 import { TerminalProvider, TerminalSlot } from './terminal-slot';
 import { usePappaiEvent } from './use-pappai-event';
 import { useEntryState } from './entry-state';
+import { WorkspaceTree } from './workspace-tree';
 
 type Pane = 'tree' | 'node' | 'action';
 const narrowScreen = matchMedia('(max-width: 45rem)');
@@ -30,38 +31,6 @@ function actionName(action: string) {
   return group === 'create' ? 'Create ' + name.toUpperCase() : name || names[group] || group;
 }
 export type Refresh = (preferred?: string) => Promise<void>;
-interface TreeProps {
-  nodes: DirectoryNode[];
-  selected?: string;
-  folded: Set<string>;
-  toggle: (id: string) => void;
-  choose: (id: string) => void;
-}
-function Tree({ nodes, selected, folded, toggle, choose }: TreeProps) {
-  const children = new Map<string | null, DirectoryNode[]>();
-  for (const node of nodes) {
-    const branch = children.get(node.parentId);
-    if (branch) branch.push(node);
-    else children.set(node.parentId, [node]);
-  }
-  function row(node: DirectoryNode): React.ReactNode {
-    const branch = children.get(node.id);
-    const expanded = !folded.has(node.id);
-    return <li key={node.id}>
-      <div className={branch ? undefined : 'leaf'}>
-        {branch && <button className="disclosure" aria-expanded={expanded}
-          aria-label={(expanded ? 'Collapse ' : 'Expand ') + node.name} onClick={() => toggle(node.id)}>
-          {expanded ? '▾' : '▸'}
-        </button>}
-        <button className="tree-node" data-node={node.id} title={node.type.toUpperCase() + ' · ' + node.id}
-          aria-current={selected === node.id || undefined} onClick={() => choose(node.id)}><span aria-hidden="true" className={'node-symbol type-' + node.type} />{node.name}</button>
-      </div>
-      {branch && expanded && <ul>{branch.map(row)}</ul>}
-    </li>;
-  }
-  return <><ul id="nodes" aria-label="Nodes">{children.get(null)?.map(row)}</ul>
-    <p id="tree-empty" hidden={nodes.length > 0}>No nodes available.</p></>;
-}
 
 function Console({ refresh, feedback }: { refresh: Refresh; feedback: Feedback }) {
   const [output, setOutput] = useState('');
@@ -170,7 +139,8 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
   const synchronize = useCallback(() => {
     void readDirectory().catch(error => { if (mounted.current) feedback(errorMessage(error)); });
   }, [readDirectory, feedback, mounted]);
-  usePappaiEvent({ events: ['$.node.created', '$.permissions.changed', '$.effectivePermissions.invalidated', '$.lifecycle.statusChanged'] },
+  usePappaiEvent({ events: ['$.node.created', '$.node.deleted', '$.node.nameChanged', '$.permissions.changed',
+    '$.effectivePermissions.invalidated', '$.lifecycle.statusChanged', '$.team.members.changed', '$.memberships.changed'] },
     event => {
       if (event.event === '$.effectivePermissions.invalidated' && event.from === session.user) {
         setPermissionRevision(revision => revision + 1);
@@ -211,9 +181,15 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
           <Action id="logout" feedback={feedback} run={signOut}>Sign out</Action>
         </div>
       </details>
-      <div className="tree-scroll"><Tree nodes={nodes} selected={selected} folded={folded} toggle={id => setFolded(previous => {
+      <div className="tree-scroll"><WorkspaceTree nodes={nodes} selected={selected} folded={folded} locationKey={location.key}
+        permissionRevision={permissionRevision} refresh={refresh} feedback={feedback} toggle={id => setFolded(previous => {
         const next = new Set(previous);
         if (!next.delete(id)) next.add(id);
+        return next;
+      })} expand={id => setFolded(previous => {
+        if (!previous.has(id)) return previous;
+        const next = new Set(previous);
+        next.delete(id);
         return next;
       })} choose={chooseNode} /></div>
       {creationNotice && <p role="status">{creationNotice}</p>}

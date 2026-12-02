@@ -3,6 +3,17 @@ export interface EventFilter {
   events?: true | string | string[];
 }
 
+export class RpcError extends Error {
+  readonly code: number;
+  readonly data: unknown;
+
+  constructor(message: string, code: number, data?: unknown) {
+    super(message);
+    this.code = code;
+    this.data = data;
+  }
+}
+
 export interface PappaiEvent {
   from: string;
   event: string;
@@ -149,7 +160,7 @@ export class PanelConnection {
     const request = this.requests.get(message.id);
     if (!request) return;
     this.requests.delete(message.id);
-    if (message.error) request.reject(new Error(message.error.message));
+    if (message.error) request.reject(new RpcError(message.error.message, message.error.code, message.error.data));
     else request.resolve(message.result);
   }
 

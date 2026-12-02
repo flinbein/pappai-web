@@ -1,4 +1,4 @@
-import { PanelConnection, type EventFilter } from './transport';
+import { PanelConnection, RpcError, type EventFilter } from './transport';
 import { TerminalHub } from '../terminal/hub';
 import type { TerminalRequest } from '../terminal/protocol';
 import { InstallerSockets } from './installer-hub';
@@ -81,7 +81,11 @@ function dispatch(client: Client, message: Request) {
       const {id, method, params} = message;
       void panel!.rpc(method, params, client.lifetime.signal).then(
         value => { if (clients.has(client)) port.postMessage({type: 'panel.result', id, value}); },
-        error => { if (clients.has(client)) port.postMessage({type: 'panel.result', id, error: String(error.message)}); },
+        error => {
+          if (!clients.has(client)) return;
+          port.postMessage({type: 'panel.result', id, error: String(error.message),
+            ...(error instanceof RpcError && {errorCode: error.code, errorData: error.data})});
+        },
       );
       break;
     }

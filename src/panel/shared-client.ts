@@ -1,4 +1,4 @@
-import type { EventFilter, PanelConnection, PappaiEvent } from './transport';
+import { RpcError, type EventFilter, type PanelConnection, type PappaiEvent } from './transport';
 
 type Listener = {
   receive: (event: PappaiEvent) => void;
@@ -50,7 +50,8 @@ export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'sub
           const request = this.requests.get(data.id);
           if (!request) return;
           this.requests.delete(data.id);
-          if (data.error !== undefined) request.reject(new Error(data.error));
+          if (data.error !== undefined) request.reject(typeof data.errorCode === 'number'
+            ? new RpcError(data.error, data.errorCode, data.errorData) : new Error(data.error));
           else request.resolve(data.value);
           break;
         }

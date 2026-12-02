@@ -1,0 +1,147 @@
+<!doctype html>
+<div id="root"></div><output></output><img hidden src="/test-pending" alt="">
+<script type="module">
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = (url, options) => url === '/api/session'
+    ? Promise.resolve(Response.json({user:'user'})) : nativeFetch(url, options);
+  const nodes = [
+    {id:'~',parentId:null,type:'workspace',name:'Workspace'},
+    {id:'branch',parentId:'~',type:'team',name:'Branch'},
+    {id:'app',parentId:'branch',type:'app',name:'Assistant',status:'stopped'},
+    {id:'user',parentId:'branch',type:'user',name:'Manager',status:'working'},
+    {id:'target',parentId:'~',type:'team',name:'Allowed team'},
+    {id:'blocked',parentId:'~',type:'team',name:'Restricted team'},
+  ];
+  const method = {type:'method',version:'1'};
+  const calls = [];
+  let socket;
+  class Socket {
+    readyState = 0;
+    subscriptions = [];
+    constructor() { socket = this; queueMicrotask(() => { this.readyState = 1; this.onopen(); }); }
+    send(raw) {
+      const {id, method:operation, params} = JSON.parse(raw);
+      let result = {};
+      let error;
+      if (operation === 'discover') result = nodes;
+      else if (operation === 'help') result = {
+        '$.node.get': method, '$.node.rename': method, '$.node.delete': method,
+        '$.lifecycle.start': method, '$.lifecycle.stop': method,
+        '$.children.createUser': method, '$.children.move': method, '$.children.clone': method,
+        '$.team.members.add': {...method,version:'2'},
+      };
+      else if (operation === 'subscriptions.add') this.subscriptions.push(...params.subscriptions);
+      else if (operation === 'checkPermissions') {
+        const {action} = params;
+        result = {allowed: action.node !== 'blocked' && action.data?.target !== 'blocked'};
+      } else if (operation === 'call') {
+        calls.push(params);
+        const node = nodes.find(node => node.id === params.node);
+        if (params.method === '$.lifecycle.start') node.status = 'working';
+        if (params.method === '$.node.rename') node.name = params.data.name;
+        if (params.method === '$.children.move') nodes.find(node => node.id === params.data.source).parentId = params.data.target;
+        if (params.method === '$.children.createUser') {
+          result = {id:'new-user'};
+          nodes.push({...result,type:'user',name:params.data.name,parentId:params.node,status:'stopped'});
+        }
+        if (params.method === '$.node.delete' && !params.data.force) {
+          error = {code:-32000,message:'Could not confirm executor stop',data:{code:'STOP_UNCONFIRMED',appIds:['app']}};
+        } else if (params.method === '$.node.delete') {
+          nodes.splice(nodes.indexOf(node),1);
+          result = {warnings:[{code:'STOP_UNCONFIRMED',appIds:['app']},{code:'CLEANUP_PENDING',runner:'runner-test'}]};
+        }
+      }
+      queueMicrotask(() => this.receive({id,...(error ? {error} : {result})}));
+    }
+    receive(message) { this.onmessage({data:JSON.stringify({jsonrpc:'2.0',...message})}); }
+    publish(from,event,data) {
+      const subscriptionIds = this.subscriptions.filter(subscription => subscription.events.includes(event)).map(subscription => subscription.id);
+      this.receive({method:'event',params:{from,event,data,subscriptionIds}});
+    }
+    close() { this.readyState = 3; }
+  }
+  window.WebSocket = Socket;
+  const el = selector => document.querySelector(selector);
+  function assert(value, message) { if (!value) throw Error(message); }
+  async function wait(fn, message) {
+    for (let i = 0; i < 250; i++) {
+      const value = fn(); if (value) return value;
+      await new Promise(resolve => setTimeout(resolve,15));
+    }
+    throw Error('Timed out: ' + message);
+  }
+  function row(id) { return el(`[data-node="${id}"]`)?.closest('.tree-row'); }
+  function fill(input, value) { input.value = value; input.dispatchEvent(new Event('change',{bubbles:true})); }
+  const text = (selector, value) => wait(() => el(selector)?.textContent.includes(value), value);
+  const click = async selector => (await wait(() => el(selector),selector)).click();
+  const menuItem = async label => (await wait(() => [...document.querySelectorAll('[role=menuitem]')]
+    .find(item => item.textContent === label),label)).click();
+  const send = (target, type, dataTransfer, keys = {}) =>
+    target.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer,...keys}));
+
+  try {
+    history.replaceState(null,'','/');
+    await import('../src/panel/main.tsx');
+    await wait(() => row('app'),'app row');
+    const app = row('app');
+    const more = app.querySelector('.tree-more');
+    app.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+    await menuItem('Start');
+    await wait(() => app.querySelector('[data-state=working]'),'running icon');
+    more.click();
+    await menuItem('Rename…');
+    (await wait(() => el('#node-tree-dialog input'),'rename name')).value = 'Renamed APP';
+    await click('#node-tree-dialog [type=submit]');
+    await text('[data-node=app]','Renamed APP');
+
+    nodes.find(node => node.id === 'app').name = 'Remote name';
+    socket.publish('app','$.node.nameChanged',{name:'Remote name'});
+    await text('[data-node=app]','Remote name');
+    more.click();
+    await menuItem('Move to…');
+    const destinations = await wait(() => el('#node-tree-dialog select'),'destinations');
+    assert(![...destinations.options].some(option => option.value === 'blocked'),'a denied destination appeared');
+    fill(destinations,'target');
+    await click('#node-tree-dialog [type=submit]');
+    await text('.tree-notice','Moved Remote name');
+    assert(calls.some(call => call.node === '~' && call.method === '$.children.move' && call.data.target === 'target'),
+      'move did not use the common ancestor');
+
+    let dataTransfer = new DataTransfer();
+    send(row('app'),'dragstart',dataTransfer);
+    send(row('branch'),'dragover',dataTransfer);
+    await wait(() => row('branch').dataset.dropState === 'allowed','move preview');
+    send(row('branch'),'drop',dataTransfer,{ctrlKey:true,shiftKey:true});
+    await text('.tree-notice','Added Remote name');
+    assert(calls.some(call => call.node === 'branch' && call.method === '$.team.members.add' && call.data.memberId === 'app'),
+      'drop did not use final modifiers');
+
+    row('app').querySelector('.tree-more').click();
+    await menuItem('Delete…');
+    assert(!calls.some(call => call.method === '$.node.delete'),'opening confirmation deleted a node');
+    await click('#node-tree-dialog [type=submit]');
+    await text('#node-tree-dialog [role=alert]','for app');
+    assert(!!row('app'),'initial failed deletion removed the row');
+    await text('#node-tree-dialog [type=submit]','Force delete');
+    await click('#node-tree-dialog [type=submit]');
+    await text('.tree-notice','Cleanup is pending for runner runner-test.');
+    await text('.tree-notice','Could not confirm executor stop for app.');
+    await wait(() => !row('app'),'deleted row');
+
+    const teamMore = row('target').querySelector('.tree-more');
+    teamMore.click();
+    await wait(() => document.activeElement?.matches('[role=menuitem]'),'menu focus');
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+    await wait(() => document.activeElement === teamMore,'focus after closing the menu');
+    teamMore.click();
+    await menuItem('Create user');
+    assert(location.pathname === '/nodes/target/create/user','create route did not identify its parent');
+    (await wait(() => el('#create-email'),'user email')).value = 'new-user@example.test';
+    await click('#create-node [type=submit]');
+    await wait(() => row('new-user'),'created user row');
+    const created = calls.find(call => call.method === '$.children.createUser');
+    assert(created.data.name === created.data.email && created.data.name === 'new-user@example.test','user name did not match email');
+    el('output').textContent = 'pass';
+  } catch (error) { el('output').textContent = error.stack; }
+  await fetch('/test-finished');
+</script>

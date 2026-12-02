@@ -27,6 +27,20 @@ function setup(t, checkSession = async () => true) {
   return { client, sockets, get expired() { return expired; } };
 }
 
+test('a failed delete retains the controller’s executor stop details', async t => {
+  const { client, sockets: [socket] } = setup(t);
+  socket.open();
+  const result = client.rpc('call', { node: 'team', method: '$.node.delete' });
+  socket.message({ id: socket.sent[0].id, error: {
+    code: -32000, message: 'Could not confirm executor stop',
+    data: { code: 'STOP_UNCONFIRMED', appIds: ['app'] },
+  } });
+  await assert.rejects(result, {
+    message: 'Could not confirm executor stop', code: -32000,
+    data: { code: 'STOP_UNCONFIRMED', appIds: ['app'] },
+  });
+});
+
 for (const open of [true, false]) {
   test('add and call preserve invocation order when socket is ' + (open ? 'open' : 'connecting'), async t => {
     const { client, sockets: [socket] } = setup(t);

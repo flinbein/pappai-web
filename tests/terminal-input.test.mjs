@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {forbidsField, inputValidator, joinWords, splitWords} from '../src/terminal/launch-input.ts';
+import {forbidsField, inputValidator, joinWords, onlyEmptyObject, splitWords} from '../src/terminal/launch-input.ts';
 
 test('terminal compact input round-trips exact arguments and reports incomplete quoting', () => {
   const values = ['', 'a b', 'a"b', "a'b", '\\', 'tabs\t', 'multi\nline', '--option=$HOME', '日本'];
@@ -15,6 +15,27 @@ test('field visibility only uses unconditional exclusions', () => {
   assert.equal(forbidsField({additionalProperties:false, patternProperties:{'^a':{}}},'args'), false);
   assert.equal(forbidsField({oneOf:[{properties:{args:false}}, {required:['args']}]},'args'), false);
   assert.equal(forbidsField({if:{required:['env']},then:{properties:{args:false}}},'args'), false);
+});
+
+test('only an unambiguous and valid empty object can omit the editor', () => {
+  for (const schema of [
+    {type:'object',properties:{},additionalProperties:false},
+    {type:'object',maxProperties:0},
+    {const:{}},
+    {enum:[{}]},
+    {allOf:[{type:'object'},{maxProperties:0}]},
+    {anyOf:[false,{const:{}}]},
+  ]) assert.equal(onlyEmptyObject(schema),true,JSON.stringify(schema));
+  for (const schema of [
+    undefined, true, false, {},
+    {type:'object',properties:{}},
+    {type:'object',properties:{name:{type:'string'}},additionalProperties:false},
+    {additionalProperties:false},
+    {type:'object',additionalProperties:false,patternProperties:{'.*':true}},
+    {type:['object','null'],maxProperties:0},
+    {type:'object',maxProperties:0,minProperties:1},
+    {oneOf:[{const:{}},{type:'object',maxProperties:0}]},
+  ]) assert.equal(onlyEmptyObject(schema),false,JSON.stringify(schema));
 });
 
 test('launch schema checks local references, formats and specific argument and environment paths', () => {

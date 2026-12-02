@@ -9,7 +9,14 @@ export function browserDownload(url:string) {
   anchor.click();
 }
 export function launchPayload(command: TerminalStart) {
-  return 'cli' in command ? {cli:command.cli} : command;
+  const {upload:_upload,destination:_destination,...request}=command;
+  return request;
+}
+export function redirects(command:TerminalStart) {
+  return !!command.stdio && (command.stdio.stdin!=='keyboard' || command.stdio.stdout!=='screen');
+}
+export function terminalKeyboard(command:TerminalStart) {
+  return (command.stdio?.stdin ?? ('cli' in command ? command.cli.stdin : undefined) ?? 'keyboard')==='keyboard';
 }
 
 export function fileTransfers(command: TerminalStart, report: (message:string) => void, saveInBrowser: (url:string) => void) {
@@ -22,7 +29,6 @@ export function fileTransfers(command: TerminalStart, report: (message:string) =
     return path;
   }
   async function transfer(info: Record<string,unknown>) {
-    if (!('cli' in command)) return;
     if (info.stdinClosed === true) upload.abort();
     if (info.stdinUrl && command.upload && !inputStarted) {
       inputStarted = true;
@@ -30,7 +36,7 @@ export function fileTransfers(command: TerminalStart, report: (message:string) =
         headers:{'Content-Type':'application/octet-stream'}, body:command.upload});
       if (!response.ok) throw Error('Upload failed (HTTP ' + response.status + ')');
     }
-    if (info.stdoutUrl && command.cli.stdout === 'download' && !outputStarted) {
+    if (info.stdoutUrl && (command.stdio?.stdout ?? ('cli' in command ? command.cli.stdout : undefined)) === 'download' && !outputStarted) {
       outputStarted = true;
       const path = url(info.stdoutUrl,'stdout');
       if (!command.destination) { saveInBrowser(path); return; }

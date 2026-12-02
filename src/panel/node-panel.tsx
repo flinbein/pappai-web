@@ -6,6 +6,8 @@ import { snapshotReader } from './refresh-snapshot';
 import { usePappaiEvent } from './use-pappai-event';
 import {OptionsEditor,type Options} from './app-configuration';
 import {ManifestEditor,type Template} from './app-manifest';
+import {manifestInputSchema} from './schema-contracts';
+import {propsOf} from './schema-draft';
 import {UserEnv} from './user-env';
 import { AppManagement } from './app-management';
 import { canCreate, choices, CreateNode } from './create-node';
@@ -115,6 +117,7 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
       const kind=selectedTemplate?'template':section==='manage'?'json':name;
       return <ManifestEditor key={action} id={id} user={user} kind={kind} runner={selectedTemplate?.runner} template={selectedTemplate?.template}
         title={selectedTemplate?.name??(kind==='file'?'From file':'Custom JSON')} status={status} saved={saved}
+        schema={manifestInputSchema(catalog['$.app.manifest.set']?.schema?.input)}
         subscriptions={catalog['$.subscriptions.set']?()=>chooseAction('methods/'+encodeURIComponent('$.subscriptions.set')):undefined}/>;
     }
     if (segments.length === 1) {
@@ -125,10 +128,10 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
       if (section === 'permissions' && editPermissions) {
         const get = catalog['$.permissions.get'];
         return <Permissions id={id} getVersion={get?.type === 'method' ? get.version : undefined}
-          setVersion={setPermissions.version} refresh={refresh} />;
+          setVersion={setPermissions.version} schema={propsOf(setPermissions.schema?.input).permissions} refresh={refresh} />;
       }
       if (section === 'profile' && manageProfile) {
-        return <Profile id={id} nodes={nodes} {...lifecycleProps} feedback={setError}
+        return <Profile id={id} nodes={nodes} {...lifecycleProps} feedback={setError} schema={propsOf(catalog['$.profile.scope.set']?.schema?.input).scope}
           canImport={catalog['codex.setup']?.type === 'method' && catalog['codex.setup'].version === '1'} />;
       }
       if (section === 'chat' && chat) {

@@ -1,15 +1,16 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {call,errorMessage,formatJSON,parseJSON,type Status} from './api';
+import {call,errorMessage,formatJSON,type Status} from './api';
 import {preferTemplateRunner} from './app-configuration';
-import {JsonInput} from './json-input';
+import {readSchemaInput,SchemaInput} from './schema-input';
+import {inlineManifestSchema,manifestLayout} from './schema-contracts';
 import {Fields} from './template-fields';
 import {collect,validate,type Data,type TemplateForm} from './template-data';
 import {manifestFilters,ServerPath} from './server-path';
 
 export interface Template {runner:string;template:string;name:string;type:'form'|'cli';description:string}
 type Source={manifest?:unknown;file?:string;override?:unknown};
-interface Props {id:string;user:string;kind:string;runner?:string;template?:string;title:string;status?:Status;saved:()=>void;subscriptions?:()=>void}
-export function ManifestEditor({id,user,kind,runner,template,title,status,saved,subscriptions}:Props) {
+interface Props {id:string;user:string;kind:string;runner?:string;template?:string;title:string;status?:Status;saved:()=>void;subscriptions?:()=>void;schema?:unknown}
+export function ManifestEditor({id,user,kind,runner,template,title,status,saved,subscriptions,schema=inlineManifestSchema}:Props) {
   const [form,setForm]=useState<TemplateForm>();
   const [data,setData]=useState<Data>({});
   const [text,setText]=useState('');
@@ -57,7 +58,7 @@ export function ManifestEditor({id,user,kind,runner,template,title,status,saved,
         if(!file.startsWith('/') || file.split('/').some(p=>p==='.' || p==='..') || !file.endsWith('.json') || /^\/tmp(?:\/|$)/.test(file)) throw Error('Choose an absolute .json file outside /tmp.');
         source=file===original?.file?original:{file};
       } else {
-        if(kind==='json') manifest=parseJSON(text);
+        if(kind==='json') manifest=readSchemaInput(text,schema);
         else if(manifest===undefined && form) {
           const formData=collect(form.elements,data);
           validate(form.schema,formData,'');
@@ -99,7 +100,8 @@ export function ManifestEditor({id,user,kind,runner,template,title,status,saved,
   return <section className="manifest-editor" ref={panel}><h2>{title}</h2>{notice && <p className="template-warning">{notice}</p>}
     {loading?<p>Loading settings…</p>:<fieldset disabled={busy} inert={busy}>
     {kind==='template' && form && <Fields elements={form.elements} data={data} user={user} change={v=>{edited();setData(v);}}/>}
-    {kind==='json' && <JsonInput label="Manifest JSON" value={text} change={v=>{edited();setText(v);}}/>}
+    {kind==='json' && <SchemaInput label="Manifest" schema={schema} layout={manifestLayout(schema,text)} value={text} seedOptional={false}
+      change={v=>{edited();setText(v);}}/>}
     {kind==='file' && <ServerPath expanded user={user} filters={manifestFilters} label="Manifest file" value={file} change={v=>{edited();setFile(v);}}/>}
     {(kind!=='template'||form) && <div className="app-actions">{form && <button className="secondary" onClick={()=>void submit(false)}>Preview JSON</button>}
     <button id="app-save" onClick={()=>void submit(true)}>Apply</button></div>}</fieldset>}

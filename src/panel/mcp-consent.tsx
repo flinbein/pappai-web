@@ -1,9 +1,12 @@
 import {useEffect, useState} from 'react';
+import {permissionLayout,permissionSchema} from './schema-contracts';
+import {readSchemaInput,SchemaInput} from './schema-input';
 
 export function McpConsent() {
   const [request,setRequest]=useState<{program:string;user:string}>();
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
+  const [rules,setRules]=useState('null');
   const endpoint='/api/mcp/consent'+location.search;
   useEffect(()=>{
     const life=new AbortController();
@@ -20,8 +23,7 @@ export function McpConsent() {
     setBusy(true);
     try {
       const fields=new FormData(form);
-      const permissions=decision==='allow' ? JSON.parse(String(fields.get('permissions'))) : null;
-      if(permissions!==null && !Array.isArray(permissions)) throw Error('Enter an array of permission rules or null.');
+      const permissions=decision==='allow' ? readSchemaInput(rules,permissionSchema) : null;
       const res=await fetch(endpoint,{method:'POST',body:new URLSearchParams({
         decision,name:String(fields.get('name')),permissions:JSON.stringify(permissions),
       })});
@@ -40,7 +42,11 @@ export function McpConsent() {
       <p><strong>{request.program}</strong> requests access as <strong>{request.user}</strong>.</p>
       <label>Connection name<input name="name" maxLength={255} defaultValue={request.program} required /></label>
       <details><summary>Restrict permissions</summary>
-        <label>Permission rules (JSON)<textarea name="permissions" defaultValue="null" rows={6} /></label>
+        {rules.trim()==='null' ? <button type="button" className="secondary" onClick={()=>setRules('[]')}>Edit rules</button> : <>
+          <SchemaInput label="Permission rules" schema={permissionSchema} layout={permissionLayout(permissionSchema)}
+            value={rules} change={setRules} compactJson seedOptional={false}/>
+          <button type="button" className="secondary" onClick={()=>setRules('null')}>No restrictions</button>
+        </>}
       </details>
       <p>With no restrictions, this client gets all current and future permissions of your user.</p>
       <div className="app-actions"><button disabled={busy} value="allow">Connect</button>

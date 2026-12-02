@@ -1,4 +1,5 @@
 import {compileSchema,draft2020,draft07,type JsonSchema} from 'json-schema-library';
+import {onlyEmptyObject} from '../terminal/launch-input';
 export type Data = Record<string,unknown>;
 interface Condition {select:string; in:unknown[]}
 export interface Element {
@@ -39,6 +40,7 @@ export function validate(schema:unknown,value:unknown,path:string) {
 }
 function collectField(field:Element, value:unknown,path:string):unknown {
   if (field.type==='json') {
+    if (onlyEmptyObject(field.schema)) return value===undefined && !field.required ? undefined : {};
     if (value instanceof JsonDraft) {
       if (!value.text.trim()) return undefined;
       try {value=JSON.parse(value.text);} catch {throw Error(path+' must contain valid JSON.');}

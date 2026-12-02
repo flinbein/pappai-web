@@ -159,7 +159,9 @@
     assert(calls.at(-1).method === '$.runners.delete' && calls.at(-1).data.name === 'demo'
       && !el('#runner-target option[value=demo]') && !!el('#runner-target option[value=custom]'), 'remove selected installation');
     await click('[data-action=permissions]');
-    await wait(() => el('#edit-permissions textarea')?.value.includes('./**'), 'load stored permissions');
+    await wait(() => el('#edit-permissions .schema-group summary'), 'load stored permissions');
+    await click('#edit-permissions .schema-group summary');
+    assert(el('#edit-permissions textarea')?.value.includes('./**'), 'rule selector is preserved');
     await button('No restrictions');
     assert(permissions !== null, 'preset modified stored permissions before save');
     await button('Save permissions');
@@ -167,6 +169,7 @@
     await click(link('add'));
     await awaitEl('#method-call');
     const raw = {name:'manual',entrypoint:path.replace('/demo/', '/manual/')};
+    await button('JSON');
     fill('#arguments', JSON.stringify(raw));
     await button('Call method');
     await wait(() => el('#method-result')?.textContent === '{}', 'raw registration result');

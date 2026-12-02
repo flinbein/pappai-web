@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { call, errorMessage, formatJSON, parseJSON } from './api';
+import { call, errorMessage, formatJSON } from './api';
+import {readSchemaInput,SchemaInput} from './schema-input';
+import {scopeSchema} from './schema-contracts';
 import type { DirectoryNode, Status } from './api';
 import { Action, field, Form, NodeOptions, Submit, useMounted } from './controls';
 import type { Feedback } from './controls';
@@ -11,8 +13,9 @@ interface Props {
   status?: Status;
   changeLifecycle?: (command: 'start' | 'stop') => Promise<void>;
   feedback: Feedback;
+  schema?: unknown;
 }
-export function Profile({ id, nodes, canImport, status, changeLifecycle, feedback }: Props) {
+export function Profile({ id, nodes, canImport, status, changeLifecycle, feedback, schema=scopeSchema }: Props) {
   const [scope, setScope] = useState<string>();
   const [subject, setSubject] = useState('');
   const [result, setResult] = useState('');
@@ -36,16 +39,16 @@ export function Profile({ id, nodes, canImport, status, changeLifecycle, feedbac
       <Submit>Import Codex credentials</Submit>
     </Form>
     <Form id="profile-scope" feedback={setResult} submit={async () => {
-      const value = parseJSON(scope ?? '');
-      if (!Array.isArray(value)) throw new Error('The access scope must be a JSON array.');
+      const value = readSchemaInput(scope ?? '',schema);
+      if (!Array.isArray(value)) throw new Error('The access scope must be an array.');
       if (subject && !value.includes(subject)) value.push(subject);
       await call(id, '$.profile.scope.set', { scope: value });
       setScope(formatJSON(value));
       setSubject('');
       setResult('Access scope saved.');
     }}>
-      <label>Access scope (JSON)<textarea id="scope" rows={3} required spellCheck={false}
-        disabled={scope === undefined} value={scope ?? ''} onChange={event => setScope(event.target.value)} /></label>
+      {scope===undefined ? <p>Loading access scope…</p> :
+        <SchemaInput id="scope" label="Access scope" schema={schema} value={scope} change={setScope} compactJson/>}
       <label>Append an APP or USER to the access scope<select id="scope-app" value={subject} onChange={event => setSubject(event.target.value)}>
         <NodeOptions nodes={nodes} type={['app','user']} placeholder="None" />
       </select></label>

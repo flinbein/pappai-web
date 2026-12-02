@@ -1,9 +1,11 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {forbidsField, inputValidator, joinWords, pointerKey, splitWords} from './launch-input';
-import type {CliAction, CliInput, Issue, TerminalStart} from './launch-input';
+import {forbidsField, inputValidator, joinWords, onlyEmptyObject, pointerKey, splitWords} from './launch-input';
+import type {CliAction, CliInput, Issue, Stdio, TerminalStart} from './launch-input';
+import {StdioFields} from './stdio-fields';
 import {ThemeChoices, type ThemeName} from './themes';
 import {FeatureReference} from '../panel/features';
 import {call} from '../panel/api';
+import {initialSchemaText, SchemaInput} from '../panel/schema-input';
 
 const defaultShell = '/bin/sh';
 
@@ -41,16 +43,23 @@ export function LaunchForm({action, startLabel, visible, user, theme, chooseThem
   const form = useRef<HTMLFormElement>(null);
   const schema = action?.feature?.schema?.input;
   const validate = useMemo(() => inputValidator(schema), [schema]);
+  const fixedInput = useMemo(() => onlyEmptyObject(schema,validate), [schema,validate]);
   const stream = action?.feature?.type === 'method';
-  const [draft, setDraft] = useState(()=>JSON.stringify(action?.input??{},null,2));
+  const [draft, setDraft] = useState<string|undefined>(()=>action?.input===undefined?undefined:JSON.stringify(action.input,null,2));
   const [usePipe, setUsePipe] = useState(false);
   const [upload, setUpload] = useState<File>();
-  const [download, setDownload] = useState(false);
-  const [launchError, setLaunchError] = useState('');
-  const pipe = stream && action.feature?.pipe && (usePipe || !action.feature.terminal);
-  const showArgs = !stream && !forbidsField(schema, 'args');
-  const showEnv = !!action && !stream && !forbidsField(schema, 'env');
+  const [stdio,setStdio]=useState<Stdio>({stdin:'keyboard',stdout:'screen'});
+  const redirected=stdio.stdin!=='keyboard' || stdio.stdout!=='screen';
+  const supportsPipes=!action || !!(stream && action.feature?.pipe);
+  const pipe=stream && supportsPipes && (redirected || usePipe || !action.feature?.terminal);
+  const showArgs = !stream && !fixedInput && !forbidsField(schema, 'args');
+  const showEnv = !!action && !stream && !fixedInput && !forbidsField(schema, 'env');
   const issues: Issue[] = [];
+  if (supportsPipes) {
+    for (const [mode,path,label] of [[stdio.stdin,stdio.inputPath,'input'],[stdio.stdout,stdio.outputPath,'output']] as const)
+      if (mode==='server' && (!path?.startsWith('/') || path.endsWith('/') || /\0|\/\/|(?:^|\/)\.{1,2}(?:\/|$)/.test(path)))
+        issues.push({path:'#/stdio/'+label,message:'Enter an absolute server '+label+' file path.'});
+  }
   let words = args;
   if (!structured) {
     try { words = splitWords(command); }
@@ -72,8 +81,8 @@ export function LaunchForm({action, startLabel, visible, user, theme, chooseThem
   if (showArgs && (words.length || argsTouched)) input.args = words;
   if (showEnv && (env.length || envTouched)) input.env = variables;
   let methodInput: unknown = input;
-  if (stream) {
-    try { methodInput = JSON.parse(draft); }
+  if (stream && !fixedInput) {
+    try { methodInput = JSON.parse(draft ?? initialSchemaText(schema)); }
     catch { issues.push({path:'#', message:'Enter valid JSON.'}); }
   }
   if (action) issues.push(...validate(methodInput));
@@ -86,36 +95,28 @@ export function LaunchForm({action, startLabel, visible, user, theme, chooseThem
     }
   }, [visible]);
   const label = action ? 'Arguments' : 'Command';
-  return <form ref={form} onSubmit={async event => {
+  return <form ref={form} onSubmit={event => {
     event.preventDefault();
     if (issues.length) return;
     const administrator = !action && canRunAsAdministrator && (event.nativeEvent as SubmitEvent).submitter?.id === 'start-admin-terminal';
-    setLaunchError('');
-    try {
-      const picker = (window as Window & {showSaveFilePicker?: () => Promise<FileSystemFileHandle>}).showSaveFilePicker;
-      const destination = pipe && download && picker ? await picker.call(window) : undefined;
-      start(action ? {cli:{node:action.node, method:action.method, input:methodInput,
-        ...(stream && {mode:pipe ? 'pipe' : 'terminal'}),
-        ...(pipe && {stdin:upload ? 'file' : 'keyboard', stdout:download ? 'download' : 'screen'})},
-        ...(pipe && upload && {upload}), ...(destination && {destination})} :
-        {argv:administrator && commandDraft === undefined ? [defaultShell] : words, env:variables}, !action && !administrator);
-    } catch (error) { if (!(error instanceof DOMException && error.name === 'AbortError')) setLaunchError(String(error)); }
+    const routing=supportsPipes && redirected ? {stdio:{stdin:stdio.stdin,stdout:stdio.stdout,
+      ...(stdio.stdin==='server' && {inputPath:stdio.inputPath}),...(stdio.stdout==='server' && {outputPath:stdio.outputPath})},
+      ...(stdio.stdin==='file' && {upload})} : {};
+    const command:TerminalStart=action ? {cli:{node:action.node,method:action.method,input:methodInput,
+      ...(stream && {mode:pipe?'pipe':'terminal'})},...routing} :
+      {argv:administrator && commandDraft===undefined?[defaultShell]:words,env:variables,...routing};
+    start(command,!action && !administrator);
   }}>
     {action && <header className="cli-launch-context"><strong>{action.method}</strong><code>{action.node}</code></header>}
     {action?.feature && <details className="cli-reference">
       <summary>Documentation</summary>
       <FeatureReference feature={action.feature}/>
     </details>}
-    {stream && <label>Method input (JSON)<textarea value={draft} rows={4} spellCheck={false} onChange={e => setDraft(e.target.value)}/></label>}
+    {stream && <SchemaInput label="Method input" schema={schema} value={draft} change={setDraft} compactJson/>}
     {stream && action.feature?.pipe && action.feature.terminal &&
-      <label>Mode<select value={pipe ? 'pipe' : 'terminal'} onChange={e => setUsePipe(e.target.value === 'pipe')}>
+      <label>Mode<select value={pipe ? 'pipe' : 'terminal'} disabled={redirected} onChange={e => setUsePipe(e.target.value === 'pipe')}>
         <option value="terminal">Terminal</option><option value="pipe">Pipes</option>
       </select></label>}
-    {pipe && <>
-      <label>Standard input (keyboard when empty)<input type="file" onChange={e => setUpload(e.target.files?.[0])}/></label>
-      <label><input type="checkbox" checked={download} onChange={e => setDownload(e.target.checked)}/>Save standard output to file</label>
-    </>}
-    {launchError && <p role="alert">{launchError}</p>}
     {showArgs && <fieldset className="launch-fields" aria-invalid={invalid('#/args')}>
       <legend>{label}</legend>
       {!structured && <textarea id="terminal-command" name="command" aria-label={label} rows={1} value={command}
@@ -147,6 +148,7 @@ export function LaunchForm({action, startLabel, visible, user, theme, chooseThem
         </div>;
       })}<button type="button" onClick={() => {setEnvTouched(true); setEnv([...env,{key:'',value:''}]);}}>Add variable</button></div>
     </details>}
+    {supportsPipes && <StdioFields stdio={stdio} change={setStdio} upload={upload} changeUpload={setUpload}/>}
     <details className="launch-themes">
       <summary>Theme: {theme}</summary>
       <ThemeChoices value={theme} choose={chooseTheme}/>

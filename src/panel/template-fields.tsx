@@ -1,5 +1,6 @@
 import {formatJSON} from './api';
-import {JsonInput} from './json-input';
+import {onlyEmptyObject} from '../terminal/launch-input';
+import {SchemaInput} from './schema-input';
 import {ServerPath} from './server-path';
 import {EnvDraft,JsonDraft,validate,visible,type Data,type Element} from './template-data';
 
@@ -19,6 +20,7 @@ export function Fields({elements,data,change,user,path=''}:{elements:Element[];d
       user={user} change={value=>field.key && update(field.key,value)}/>)}</>;
 }
 function Field(props:FieldProps) {
+  if (props.field.type==='json' && onlyEmptyObject(props.field.schema)) return null;
   return <div data-field-path={props.path}><FieldControl {...props}/></div>;
 }
 function FieldControl({field,value,scope,change,user,path}:FieldProps) {
@@ -64,12 +66,12 @@ function FieldControl({field,value,scope,change,user,path}:FieldProps) {
     }
     case 'json': {
       let issue='';
-      if(value instanceof JsonDraft && value.text.trim()) {
+      if(typeof field.schema==='string' && value instanceof JsonDraft && value.text.trim()) {
         try {validate(field.schema,JSON.parse(value.text),label);}
         catch(e){issue=e instanceof SyntaxError?'Enter valid JSON.':String(e);}
       }
-      return <><JsonInput label={label} value={value instanceof JsonDraft?value.text:formatJSON(value)}
-        change={s=>change(new JsonDraft(s))}/>{description}{issue && <small role="alert">{issue}</small>}</>;
+      return <><SchemaInput label={label} schema={field.schema} value={value instanceof JsonDraft?value.text:formatJSON(value)}
+        emptyAllowed={!field.required} change={s=>change(new JsonDraft(s))}/>{description}{issue && <small role="alert">{issue}</small>}</>;
     }
     case 'path':case 'directory':case 'file':return <><ServerPath label={label} value={text} change={change} user={user} directory={field.type==='directory'} filters={field.filters}/>{description}</>;
     case 'textarea':return <label>{label}<textarea rows={6} value={text} required={field.required} onChange={e=>change(e.target.value)}/>{description}</label>;

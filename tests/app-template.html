@@ -56,6 +56,8 @@ try {
   await wait(()=>el('[data-action="options"]')?.textContent==='Options (1)','option count');
   if(window.desktopFixture) {
     el('#manifest-details summary').click();el('[data-action="manifest/json"]').click();
+    await wait(()=>el('.manifest-editor .schema-group summary')?.textContent.includes('run'),'manifest form');
+    (await wait(()=>find('JSON'),'JSON mode')).click();
     await wait(()=>el('.json-editor .monaco-editor'),'desktop Monaco');
     await wait(()=>el('.json-editor .view-lines')?.textContent.includes('run'),'initial manifest JSON');
     if(el('.json-editor').getBoundingClientRect().height<100) throw Error('Editor has no usable height');

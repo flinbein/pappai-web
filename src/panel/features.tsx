@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { call, formatJSON, parseJSON } from './api';
+import { call, formatJSON } from './api';
 import type { Feature } from './api';
-import { field, Form, Submit, useMounted } from './controls';
+import { Form, Submit, useMounted } from './controls';
+import { initialSchemaText, readSchemaInput, SchemaInput } from './schema-input';
 import { MarkdownContent } from './markdown-content';
 import { NodeActionLink } from './node-action-link';
 import { useNodeCatalog } from './node-catalog';
@@ -106,21 +107,21 @@ export function FeatureReference({ feature }: { feature: Feature }) {
 
 export function Method({ id, name, feature, refresh }: MethodProps) {
   const [result, setResult] = useState('');
-  const [draft, setDraft] = useState(name === 'agent.execute' ? '{ "input": "" }' : '{}');
+  const [draft, setDraft] = useState<string>();
+  const schema=feature.schema?.input;
   const mounted = useMounted();
   if (feature.type !== 'method') return <><h2>{name}</h2><FeatureReference feature={feature} /></>;
   return <>
     <h2>{name}</h2>
     <FeatureSchema feature={feature} />
-    <Form id="method-call" feedback={setResult} submit={async form => {
-      const data = parseJSON(field(form, 'arguments'));
+    <Form id="method-call" feedback={setResult} submit={async () => {
+      const data = readSchemaInput(draft ?? initialSchemaText(schema),schema);
       setResult('Running…');
       const value = await call(id, name, data, feature.version);
       setResult(formatJSON(value));
       if (mounted.current && name.startsWith('$.')) await refresh();
     }}>
-      <label>Method arguments (JSON)<textarea id="arguments" name="arguments" rows={5} spellCheck={false} required
-        value={draft} onChange={event => setDraft(event.target.value)} /></label>
+      <SchemaInput id="arguments" label="Method arguments" schema={schema} value={draft} change={setDraft} compactJson/>
       <Submit>Call method</Submit>
     </Form>
     <pre id="method-result" role="status">{result}</pre>

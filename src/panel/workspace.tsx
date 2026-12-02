@@ -1,8 +1,10 @@
 import { Link, useLocation, useMatch, useNavigate } from 'react-router';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { errorMessage, formatJSON, parseJSON, rpc } from './api';
+import { errorMessage, formatJSON, rpc } from './api';
+import { initialSchemaText, readSchemaInput, SchemaInput } from './schema-input';
+import { rpcInputSchemas } from './schema-contracts';
 import type { DirectoryNode, Session } from './api';
-import { Action, field, Form, Submit, useMounted } from './controls';
+import { Action, Form, Submit, useMounted } from './controls';
 import type { Feedback } from './controls';
 import { NodePanel } from './node-panel';
 import { RunnerInstallerProvider } from './runner-installer-slot';
@@ -63,16 +65,21 @@ function Tree({ nodes, selected, folded, toggle, choose }: TreeProps) {
 
 function Console({ refresh, feedback }: { refresh: Refresh; feedback: Feedback }) {
   const [output, setOutput] = useState('');
+  const [operation,setOperation]=useState<keyof typeof rpcInputSchemas>('call');
+  const [drafts,setDrafts]=useState<Partial<Record<keyof typeof rpcInputSchemas,string>>>({});
+  const schema=rpcInputSchemas[operation];
   return <>
     <h1>RPC console</h1>
-    <Form id="invoke" feedback={feedback} submit={async form => {
+    <Form id="invoke" feedback={feedback} submit={async () => {
       setOutput('');
-      const result = await rpc(field(form, 'operation'), parseJSON(field(form, 'params')));
+      const result = await rpc(operation,readSchemaInput(drafts[operation] ?? initialSchemaText(schema,false),schema));
       setOutput(formatJSON(result));
       await refresh();
     }}>
-      <label>Operation<select id="operation" name="operation"><option>call</option><option>help</option><option>discover</option></select></label>
-      <label>Parameters (JSON)<textarea id="params" name="params" rows={8} spellCheck={false} defaultValue="{}" /></label>
+      <label>Operation<select id="operation" value={operation} onChange={event=>setOperation(event.target.value as keyof typeof rpcInputSchemas)}>
+        <option>call</option><option>help</option><option>discover</option></select></label>
+      <SchemaInput key={operation} id="params" label="Parameters" schema={schema} value={drafts[operation]}
+        change={value=>setDrafts(previous=>({...previous,[operation]:value}))} compactJson seedOptional={false}/>
       <Submit>Run</Submit>
     </Form>
     <h2>Result</h2><pre id="output" aria-live="polite">{output}</pre>

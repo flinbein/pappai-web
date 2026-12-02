@@ -1,5 +1,6 @@
 import {bindTerminalActivation} from './activation';
 import type {TerminalStart} from './launch-input';
+import type {OutputChoice,TerminalRequest} from './protocol';
 import {useCallback, useLayoutEffect, useRef, useState} from 'react';
 import {flushSync} from 'react-dom';
 import '@xterm/xterm/css/xterm.css';
@@ -30,6 +31,9 @@ interface TerminalProps {
   visible: boolean;
   sandbox: boolean;
   connection: TerminalState;
+  redirected?:boolean;
+  outputPrompt?:string;
+  cancelLaunch():void;
   update(id: number, change: TerminalUpdate): void;
 }
 
@@ -41,7 +45,8 @@ function savedFontSize() {
   return defaultFontSize;
 }
 
-export function TerminalView({id, command, port, owner, epoch, position, visible, sandbox, connection, update, carousel, theme, onThemeChange}: TerminalProps) {
+export function TerminalView({id, command, port, owner, epoch, position, visible, sandbox, connection, update, carousel, theme, onThemeChange,
+  redirected,outputPrompt,cancelLaunch}: TerminalProps) {
   const shared = !!port;
   const live = connection === 'connecting' || connection === 'online';
   const readOnly = shared && !owner && live;
@@ -112,8 +117,10 @@ export function TerminalView({id, command, port, owner, epoch, position, visible
         update(id, {state: 'online', detail: 'working', ...(name && {program: name})});
         if (current.visible() && !matchMedia('(pointer: coarse)').matches) current.term.focus();
       },
+      confirmOutput(path) {update(id,{outputPrompt:path});},
       title(value) { if (!shared) update(id, {title: value.trim().slice(0, 256)}); },
       closed(result) {
+        update(id,{outputPrompt:undefined});
         if ('error' in result) update(id, {state: 'failed', detail: result.error});
         else if ('exitCode' in result) update(id, {state: result.exitCode === 0 ? 'closed' : 'nonzero', detail: 'exit code ' + result.exitCode});
         else update(id, {state: 'closed', detail: 'disconnected'});
@@ -128,6 +135,11 @@ export function TerminalView({id, command, port, owner, epoch, position, visible
       current.dispose();
     };
   }, [id, command, port, epoch, owner, shared, sandbox, update, copy, paste, setNativePaste]);
+
+  function chooseOutput(choice:OutputChoice) {
+    if (port) port.postMessage({type:'terminal.outputChoice',id,choice} satisfies TerminalRequest);
+    else {session.current?.confirmOutput(choice);update(id,{outputPrompt:undefined});}
+  }
 
   useLayoutEffect(() => {
     if (session.current) session.current.term.options.theme = themes[theme];
@@ -241,6 +253,16 @@ export function TerminalView({id, command, port, owner, epoch, position, visible
     <div ref={root} className="terminal-view" data-readonly={readOnly || undefined}
       style={themeStyle(theme)} tabIndex={-1} aria-label="Terminal">
       <span ref={screenNotice} className="terminal-screen-notice" role="status"/>
+      {visible && outputPrompt && <div className="terminal-output-confirmation" role="group" aria-label="Output file already exists">
+        <strong>The output file already exists</strong><code>{outputPrompt}</code>
+        <div><button type="button" onClick={()=>chooseOutput('replace')}>Replace</button>
+          <button type="button" onClick={()=>chooseOutput('append')}>Append</button>
+          <button type="button" onClick={cancelLaunch}>Cancel</button></div>
+      </div>}
+      {visible && redirected && connection==='online' && <button className="terminal-stop" type="button" onClick={()=>{
+        if (port) port.postMessage({type:'terminal.stop',id} satisfies TerminalRequest);
+        else session.current?.stop();
+      }}>Stop</button>}
       <div inert={!!copyView} ref={screen} {...control('screen')} className="terminal-screen" aria-label="Container terminal">
         <div ref={host} className="terminal-host" inert={readOnly}/>
       </div>

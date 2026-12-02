@@ -3,6 +3,7 @@ import type {TerminalStart} from './launch-input';
 import type {ThemeName} from './themes';
 
 export type TerminalState = 'connecting' | 'online' | 'closed' | 'nonzero' | 'failed';
+export type OutputChoice = 'replace'|'append';
 export interface TerminalEntry {
   id: number;
   cli?: {node: string; method: string};
@@ -15,6 +16,8 @@ export interface TerminalEntry {
   theme: ThemeName;
   owner: boolean;
   epoch: number;
+  outputPrompt?:string;
+  redirected?:boolean;
 }
 
 interface Size {cols: number; rows: number}
@@ -31,6 +34,8 @@ export type TerminalRequest =
   | ({type: 'terminal.size'} & Address & Size)
   | {type: 'terminal.ack'; id: number; seq: number}
   | {type: 'terminal.theme'; id: number; theme: ThemeName}
+  | {type: 'terminal.outputChoice'; id:number; choice:OutputChoice}
+  | {type: 'terminal.stop'; id:number}
   | {type: 'terminal.remove'; ids: number[]};
 
 export type TerminalEvent =

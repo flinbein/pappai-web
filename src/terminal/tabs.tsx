@@ -1,4 +1,4 @@
-import {browserDownload} from './file-transfers';
+import {browserDownload,redirects} from './file-transfers';
 import {type CSSProperties, useCallback, useLayoutEffect, useRef, useState} from 'react';
 import {flushSync} from 'react-dom';
 import {TerminalView} from './view';
@@ -12,7 +12,7 @@ import {activeTerminalPort, legacyTerminalWorkerId} from '../panel/shared-client
 import {useEntryState} from '../panel/entry-state';
 import type {TerminalEntry, TerminalEvent, TerminalRequest, TerminalState} from './protocol';
 import type {DirectoryNode} from '../panel/api';
-import type {CliAction, TerminalStart} from './launch-input';
+import type {CliAction,TerminalStart} from './launch-input';
 
 export type {TerminalState} from './protocol';
 type TerminalTab = {
@@ -30,8 +30,10 @@ type TerminalTab = {
   title: string;
   state: TerminalState;
   detail: string;
+  outputPrompt?:string;
+  redirected?:boolean;
 };
-export type TerminalUpdate = Partial<Pick<TerminalTab, 'program' | 'title' | 'state' | 'detail'>>;
+export type TerminalUpdate = Partial<Pick<TerminalTab, 'program' | 'title' | 'state' | 'detail' | 'outputPrompt'>>;
 const shell = '';
 function groupId(action: CliAction) { return JSON.stringify([action.node, action.method]); }
 function groupStyle(id: string): CSSProperties {
@@ -203,7 +205,7 @@ export default function TerminalTabs({nodes, user, action, entryKey, visible, ca
       return;
     }
     const id = nextId.current++;
-    setTabs(previous => [...previous, {id, command, cli:'cli' in command ? command.cli : undefined, group, nodeName, sandbox, program, title:'', state:'connecting', detail:'starting', theme:launchTheme}]);
+    setTabs(previous => [...previous, {id, command, cli:'cli' in command ? command.cli : undefined, group, nodeName, sandbox, program, title:'', state:'connecting', detail:'starting', theme:launchTheme, redirected:redirects(command)}]);
     select(id, group);
     setFormVersion(value => value + 1);
   }
@@ -353,6 +355,7 @@ export default function TerminalTabs({nodes, user, action, entryKey, visible, ca
           style={{...themeStyle(tab.theme),order:position}} inert={!active} hidden={!active} id={'terminal-panel-' + tab.id}
           role="tabpanel" aria-label={tab.title || tab.program}><pre className="terminal-launch-error" role="alert">{tab.detail}</pre></div>;
         return <TerminalView key={tab.id} id={tab.id} command={tab.command} port={port} owner={tab.owner} epoch={tab.epoch} position={position} sandbox={tab.sandbox} theme={tab.theme}
+          redirected={tab.redirected} outputPrompt={tab.outputPrompt} cancelLaunch={()=>port ? post({type:'terminal.remove',ids:[tab.id]}) : reconcile(new Set([tab.id]))}
           onThemeChange={theme => chooseTheme(theme, tab.id)} connection={tab.state} visible={active} update={update} carousel={carousel}/>;
       })}
       <div id="terminal-launch" role="tabpanel" aria-labelledby="new-terminal" style={{...themeStyle(launchTheme),order:slides.length}}

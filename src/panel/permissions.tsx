@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
-import { call, errorMessage, formatJSON, parseJSON } from './api';
+import { call, errorMessage, formatJSON } from './api';
+import {permissionLayout,permissionSchema} from './schema-contracts';
+import {readSchemaInput,SchemaInput} from './schema-input';
 import { Form, NoRestrictions, Submit, useMounted } from './controls';
 import type { Refresh } from './workspace';
 
-export function Permissions({ id, getVersion, setVersion, refresh }: {
+export function Permissions({ id, getVersion, setVersion, refresh, schema=permissionSchema }: {
   id: string;
   getVersion?: string;
   setVersion: string;
   refresh: Refresh;
+  schema?:unknown;
 }) {
   const [draft, setDraft] = useState<string>();
   const [message, setMessage] = useState('');
@@ -23,16 +26,18 @@ export function Permissions({ id, getVersion, setVersion, refresh }: {
   return <>
     <h2>Edit permissions</h2>
     <Form id="edit-permissions" feedback={setMessage} submit={async () => {
-      const permissions = parseJSON(draft ?? '');
-      if (permissions !== null && !Array.isArray(permissions)) throw Error('Enter a JSON array of rules or null.');
+      const permissions = readSchemaInput(draft ?? '',schema);
       await call(id, '$.permissions.set', { permissions }, setVersion);
       if (mounted.current) {
         setMessage('Permissions saved.');
         await refresh();
       }
     }}>
-      <label>Permission rules (JSON)<textarea rows={8} spellCheck={false} required value={draft ?? ''}
-        onChange={event => setDraft(event.target.value)} /></label>
+      {draft===undefined || draft.trim()==='null' ? <p>
+        {draft?.trim()==='null' && <>No restrictions. </>}
+        <button type="button" className="secondary" onClick={()=>setDraft('[]')}>Edit rules</button>
+      </p> : <SchemaInput label="Permission rules" schema={schema} layout={permissionLayout(schema)} value={draft}
+        change={setDraft} compactJson seedOptional={false}/>}
       <NoRestrictions onSelect={() => setDraft('null')} />
       <p><Submit disabled={!draft?.trim()}>Save permissions</Submit></p>
     </Form>

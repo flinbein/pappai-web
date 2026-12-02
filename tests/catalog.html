@@ -34,7 +34,9 @@
       ].join('\n')},
       'guide.shell':{...feature('cli','Launch shell'),schema:{input:{type:'object',additionalProperties:false}}},
       'guide.pipe':{...feature('method','Use pipes'),pipe:true},
-      'guide.both':{...feature('method','Use a TTY or pipes'),terminal:true,pipe:true}},
+      'guide.empty':{...feature('method','Launch with no input'),terminal:true,schema:{input:{const:{}}}},
+      'guide.both':{...feature('method','Use a TTY or pipes'),terminal:true,pipe:true,schema:{input:{type:'object',
+        required:['query'],properties:{query:{type:'string',minLength:1}, flags:{type:'object',additionalProperties:{type:'boolean'}}},additionalProperties:false}}}},
   };
   const calls = [];
   const method = (input,output) => ({...feature('method','Chat method','37'),schema:{input,output}});
@@ -139,6 +141,23 @@
     await text('#terminal-launch #feature-doc','Launch shell manual');
     await wait(() => el('#start-terminal'), 'CLI launcher');
     assert(el('#terminal-launch #feature-schema').textContent.includes('additionalProperties'), 'CLI schema missing');
+    await click('[data-action="methods/guide.empty"]');
+    await text('#terminal-launch .cli-launch-context','guide.empty');
+    assert(!el('#terminal-launch .schema-input') && !el('#start-terminal').disabled,'empty stream input is implicit');
+    await click('[data-action="methods/guide.both"]');
+    await wait(() => el('#terminal-launch input[aria-label=query]'), 'stream form');
+    assert(el('#start-terminal').disabled,'stream requires valid input');
+    fill('#terminal-launch input[aria-label=query]','report');
+    await click('#terminal-launch .schema-group summary');
+    await click('#terminal-launch .schema-add-menu summary');
+    await click('#terminal-launch .schema-add-options button');
+    fill('#terminal-launch input[aria-label="Property name"]','verbose');
+    await click('#terminal-launch .schema-add-options button');
+    await click('#terminal-launch input[aria-label=verbose]');
+    assert(!el('#start-terminal').disabled, 'valid stream input');
+    await click('#terminal-launch .schema-heading button[aria-pressed=false]');
+    const stream=JSON.parse(el('#terminal-launch textarea[aria-label="Method input"]').value);
+    assert(stream.query==='report' && stream.flags.verbose===true,'stream form JSON');
     await click('[data-node=future]');
     await text('#node-id','future');
     await click('#feature-title');

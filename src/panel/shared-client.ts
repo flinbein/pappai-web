@@ -28,8 +28,8 @@ export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'sub
   private connection?: number | null;
 
   constructor(user: string, browserSession: string, onExpired: (reason?: string) => void) {
-    const options = { type: 'module' as const, name: JSON.stringify([user, browserSession]), extendedLifetime: true };
-    const url = import.meta.env.DEV ? new URL(/* @vite-ignore */ './shared-worker.ts', import.meta.url) : '/api/web-worker-v1.js';
+    const options = { type: 'module' as const, name: JSON.stringify([user, browserSession, 2]), extendedLifetime: true };
+    const url = import.meta.env.DEV ? new URL(/* @vite-ignore */ './shared-worker.ts', import.meta.url) : '/api/web-worker-v2.js';
     this.worker = new SharedWorker(url, options);
     this.port = this.worker.port;
     terminalPort = this.port;

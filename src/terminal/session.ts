@@ -1,8 +1,9 @@
-import {browserDownload, fileTransfers, launchPayload} from './file-transfers';
+import {browserDownload,fileTransfers,launchPayload,redirects,terminalKeyboard} from './file-transfers';
 import {bindSharedScreen, type SharedScreen} from './shared-screen';
 import {activeTerminalPort} from '../panel/shared-client';
 import {openInstallerSocket} from '../panel/installer-socket';
 import type {TerminalStart} from './launch-input';
+import type {OutputChoice} from './protocol';
 import {FitAddon} from '@xterm/addon-fit';
 import {Terminal} from '@xterm/xterm';
 import {encodeKey, escape, isSpecialKey, noModifiers, type Modifiers} from './keys';
@@ -12,6 +13,7 @@ type SessionEvents = {
   started(program?: string): void;
   title(value: string): void;
   closed(result: TerminalEnd): void;
+  confirmOutput?(path:string):void;
   output?(bytes: Uint8Array): void;
   modifiers(value: Modifiers): void;
   copy(): void;
@@ -40,7 +42,8 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: str
     socket.binaryType = 'arraybuffer';
     return socket;
   }
-  const files = typeof command === 'object' && 'cli' in command ? fileTransfers(command, message => term.writeln(message), browserDownload) : undefined;
+  const launch = typeof command==='object' && !('port' in command)?command:undefined;
+  const files=launch && fileTransfers(launch,message=>term.writeln(message),browserDownload);
   const socket = shared ? undefined : openSocket();
   const encoder = new TextEncoder();
   let modifiers = noModifiers;
@@ -64,8 +67,8 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: str
   }
   function send(data: Uint8Array<ArrayBuffer>) {
     if (shared) return shared.send(data);
-    if (!socket) return;
-    if (typeof command === 'object' && 'cli' in command && command.cli.mode === 'pipe' && command.cli.stdin !== 'file' &&
+    if (!socket || launch && !terminalKeyboard(launch)) return;
+    if (launch && (redirects(launch) || 'cli' in launch && launch.cli.mode==='pipe') &&
         data.length === 1 && data[0] === 4 && online()) { socket.send(JSON.stringify({eof:true})); return; }
     for (let i = 0; online() && i < data.length; i += 16384) socket.send(data.subarray(i, i + 16384));
   }
@@ -142,6 +145,8 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: str
     } else if (typeof data === 'string') {
       const info = JSON.parse(data);
       files?.receive(info);
+      if (typeof info.ioError==='string') term.writeln('\r\n'+info.ioError);
+      if (typeof info.confirmOutput==='string') events.confirmOutput?.(info.confirmOutput);
       if (info.startFailed === true && !started) {
         finish({error: info.error || 'Could not start terminal'});
       } else if (info.started === true && !started && !finished) {
@@ -161,6 +166,10 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: str
   if (socket) window.addEventListener('pagehide', close);
   return {
     term, resize, key, paste, online, visible,
+    confirmOutput(choice:OutputChoice) {
+      if (socket?.readyState===WebSocket.OPEN) socket.send(JSON.stringify({outputChoice:choice}));
+    },
+    stop() {if (socket?.readyState===WebSocket.OPEN) socket.send(JSON.stringify({stop:true}));},
     take: shared?.take, updateRunning: shared?.updateRunning,
     modifier(name: keyof Modifiers) { setModifiers({...modifiers, [name]: !modifiers[name]}); },
     dispose() {

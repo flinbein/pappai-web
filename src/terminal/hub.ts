@@ -1,4 +1,4 @@
-import {fileTransfers, launchPayload} from './file-transfers.ts';
+import {fileTransfers,launchPayload,redirects,terminalKeyboard} from './file-transfers.ts';
 import headless, {type ITerminalAddon, type Terminal} from '@xterm/headless';
 import {SerializeAddon} from '@xterm/addon-serialize';
 import type {TerminalEntry, TerminalEvent, TerminalRequest, TerminalState} from './protocol';
@@ -17,6 +17,7 @@ interface Watch {
 }
 interface Session {
   pipeKeyboard?:boolean;
+  keyboard:boolean;
   entry: Omit<TerminalEntry, 'owner'>;
   owner?: Port;
   socket: WebSocket;
@@ -237,10 +238,20 @@ export class TerminalHub {
         if (s.owner !== port) this.transfer(s, port);
         this.size(s, port, m.cols, m.rows);
         return;
+      case 'terminal.outputChoice':
+        if (s.entry.outputPrompt && open(s) && (m.choice==='replace' || m.choice==='append')) {
+          s.entry.outputPrompt=undefined;
+          s.socket.send(JSON.stringify({outputChoice:m.choice}));
+          this.changed();
+        }
+        return;
+      case 'terminal.stop':
+        if (s.entry.redirected && s.entry.state==='online' && open(s)) s.socket.send(JSON.stringify({stop:true}));
+        return;
     }
     if (s.owner !== port || s.entry.epoch !== m.epoch || s.watches.get(port)?.epoch !== m.epoch || !live(s)) return;
     if (m.type === 'terminal.size') this.size(s, port, m.cols, m.rows);
-    else if (m.type === 'terminal.input' && s.entry.state === 'online' && open(s)) {
+    else if (m.type === 'terminal.input' && s.keyboard && s.entry.state === 'online' && open(s)) {
       if (s.pipeKeyboard && m.data.length === 1 && m.data[0] === 4) {s.socket.send(JSON.stringify({eof:true})); return;}
       trackMouse(s, m.data);
       for (let i = 0; i < m.data.length; i += 16384) s.socket.send(new Uint8Array(m.data.subarray(i, i + 16384)));
@@ -269,16 +280,18 @@ export class TerminalHub {
     const id = this.nextId++;
     const cli = 'cli' in command ? {node:command.cli.node, method:command.cli.method} : undefined;
     const program = 'argv' in command ? command.argv[0]?.split('/').pop() || '' : command.cli.method;
-    const files = fileTransfers(command, message => {
-      const bytes = encoder.encode('\r\n' + message + '\r\n');
-      model.write(bytes, () => this.publish(s, {type:'terminal.output', data:bytes}));
-    }, url => (s.owner ?? this.ports.keys().next().value)?.postMessage({type:'terminal.download', url}));
-    const s: Session = {files, pipeKeyboard:cli !== undefined && 'cli' in command && command.cli.mode === 'pipe' && command.cli.stdin !== 'file', owner:port, socket, model, serializer, watches:new Map(),
-      entry:{id, cli, program, nodeName:m.nodeName, sandbox:m.sandbox, theme:m.theme, title:'', state:'connecting', detail:'starting', epoch:1}};
+    const report=(message:string)=>{
+      const bytes=encoder.encode('\r\n'+message+'\r\n');
+      model.write(bytes,()=>this.publish(s,{type:'terminal.output',data:bytes}));
+    };
+    const files = fileTransfers(command,report,url => (s.owner ?? this.ports.keys().next().value)?.postMessage({type:'terminal.download', url}));
+    const redirected=redirects(command),keyboard=terminalKeyboard(command);
+    const s: Session = {files,keyboard,pipeKeyboard:keyboard && (redirected || 'cli' in command && command.cli.mode==='pipe'),owner:port,socket,model,serializer,watches:new Map(),
+      entry:{id, cli, program, nodeName:m.nodeName, sandbox:m.sandbox, theme:m.theme, title:'', state:'connecting', detail:'starting', epoch:1,redirected}};
     this.sessions.set(id, s);
     this.changed();
     port.postMessage({type:'terminal.created', id, requestId:m.requestId});
-    model.onData(data => { if (open(s) && live(s)) socket.send(encoder.encode(data)); });
+    model.onData(data => { if (s.keyboard && open(s) && s.entry.state==='online') socket.send(encoder.encode(data)); });
     model.onTitleChange(title => {
       const value = title.trim().slice(0, 256);
       if (s.entry.title !== value) { s.entry.title = value; this.changed(); }
@@ -290,7 +303,7 @@ export class TerminalHub {
     };
     const finish = (state: TerminalState, detail: string) => {
       if (!live(s)) return;
-      Object.assign(s.entry, {state, detail});
+      Object.assign(s.entry, {state, detail, outputPrompt:undefined});
       s.release = undefined;
       const hide = encoder.encode('\x1b[?25l');
       model.write(hide, () => this.publish(s, {type:'terminal.output', data:hide}));
@@ -308,6 +321,11 @@ export class TerminalHub {
       if (typeof data !== 'string') return;
       const info = JSON.parse(data);
       files.receive(info);
+      if (typeof info.ioError==='string') report(info.ioError);
+      if (typeof info.confirmOutput==='string' && s.entry.state==='connecting') {
+        s.entry.outputPrompt=info.confirmOutput;
+        this.changed();
+      }
       if (info.startFailed === true && s.entry.state === 'connecting') finish('failed', info.error || 'Could not start terminal');
       else if (info.started === true && s.entry.state === 'connecting') {
         Object.assign(s.entry, {state:'online', detail:'working',

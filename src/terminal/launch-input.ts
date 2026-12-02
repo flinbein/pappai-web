@@ -14,7 +14,10 @@ export interface CliAction {
   feature?: Feature;
   input?: unknown;
 }
-export type TerminalStart = {argv: string[]; env: Record<string, string>} | {cli: {node: string; method: string; input: unknown; mode?: "pipe" | "terminal"; stdin?: "keyboard" | "file"; stdout?: "screen" | "download"}; upload?: File; destination?: FileSystemFileHandle};
+export type Stdio = {stdin:'keyboard'|'file'|'server';stdout:'screen'|'download'|'server';inputPath?:string;outputPath?:string};
+export type TerminalStart = ({argv: string[]; env: Record<string, string>} | {cli: {node: string; method: string; input: unknown; mode?: "pipe" | "terminal"; stdin?: "keyboard" | "file"; stdout?: "screen" | "download"}})
+  & {stdio?:Stdio;upload?:File;destination?:FileSystemFileHandle};
+
 
 // Words use POSIX-style quoting. Input is never passed to a shell for expansion.
 export function splitWords(text: string) {
@@ -61,6 +64,40 @@ export function forbidsField(schema: unknown, key: string): boolean {
 }
 
 export interface Issue {path: string; message: string}
+
+const emptyObject=1, nonemptyObject=2, otherValue=4;
+const anyValue=emptyObject|nonemptyObject|otherValue;
+
+function valueKind(value:unknown):number {
+  return record(value) ? Object.keys(value).length ? nonemptyObject : emptyObject : otherValue;
+}
+
+// Compute an upper bound on the accepted kinds. Unsupported constraints cannot narrow it.
+function possibleKinds(schema:unknown):number {
+  if (schema===false) return 0;
+  if (!record(schema)) return anyValue;
+  const types=Array.isArray(schema.type)?schema.type:[schema.type];
+  let kinds=types.includes('object') ? emptyObject|nonemptyObject : 0;
+  if (types.some(type=>type!=='object')) kinds|=otherValue;
+  if (schema.type===undefined) kinds=anyValue;
+  if (Object.hasOwn(schema,'const')) kinds&=valueKind(schema.const);
+  if (Array.isArray(schema.enum)) kinds&=schema.enum.reduce((mask,value)=>mask|valueKind(value),0);
+  const prohibitsProperties=schema.additionalProperties===false &&
+    [schema.properties,schema.patternProperties].every(fields=>!record(fields) || Object.values(fields).every(value=>value===false));
+  if (schema.maxProperties===0 || schema.propertyNames===false || prohibitsProperties) kinds&=~nonemptyObject;
+  if (Array.isArray(schema.allOf)) for (const part of schema.allOf) kinds&=possibleKinds(part);
+  for (const alternatives of [schema.anyOf,schema.oneOf]) {
+    if (Array.isArray(alternatives)) kinds&=alternatives.reduce((mask,part)=>mask|possibleKinds(part),0);
+  }
+  return kinds;
+}
+
+export function onlyEmptyObject(schema:unknown, validate?:(data:unknown)=>Issue[]):boolean {
+  if (possibleKinds(schema)!==emptyObject) return false;
+  try {return (validate ?? inputValidator(schema))({}).length===0;}
+  catch {return false;}
+}
+
 export function inputValidator(schema: unknown): (data: unknown) => Issue[] {
   if (schema === undefined) return () => [];
   try {

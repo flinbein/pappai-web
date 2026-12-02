@@ -208,9 +208,9 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
     </li>;
   }
   return <>
+    <p className="tree-notice" role="status">{notice || (busy && !dialog ? 'Working…' : '')}</p>
     <ul id="nodes" aria-label="Nodes">{children.get(null)?.map(row)}</ul>
     <p id="tree-empty" hidden={nodes.length > 0}>No nodes available.</p>
-    <p className="tree-notice" role="status">{notice || (busy && !dialog ? 'Working…' : '')}</p>
     {menu && menuNode && <NodeTreeMenu key={menu.id} node={menuNode} x={menu.x} y={menu.y} checks={checks}
       transfers={menuTransfers} close={closeMenu} openDialog={action => {
         setDialog({source: menuNode, action});

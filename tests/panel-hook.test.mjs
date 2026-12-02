@@ -55,7 +55,7 @@ for (const [fixture, title, reducedMotion] of [
         const dist=new URL('../dist/',import.meta.url);
         server.middlewares.use(async (req,res,next)=>{
           if(req.url==='/built-panel') {res.setHeader('Content-Type','text/html');res.end(await readFile(new URL('index.html',dist)));return;}
-          const file=req.url?.match(/^\/_web\/[\d.]+\/assets\/([\w.-]+)$/)?.[1];
+          const file=req.url?.match(/^\/_web\/[\w.+-]+\/assets\/([\w.-]+)$/)?.[1];
           if(!file) return next();
           const types={js:'text/javascript',css:'text/css',ttf:'font/ttf'};
           res.setHeader('Content-Type',types[file.split('.').at(-1)] || 'application/octet-stream');

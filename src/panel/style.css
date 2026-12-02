@@ -107,7 +107,8 @@ dialog::backdrop { background: #142b3b70; }
 .tree-drop-preview { position:absolute; z-index:2; pointer-events:none; inset:auto .4rem -.8rem auto; padding:.12rem .45rem;
   border:1px solid #b6d4ca; border-radius:.3rem; background:#fff; color:#235853; font-size:.75rem; white-space:nowrap; }
 .tree-row[data-drop-state=denied] .tree-drop-preview { border-color:#d1a19b; color:#953224; }
-.tree-notice { margin:.55rem .35rem; color:#24544d; font-size:.88rem; overflow-wrap:anywhere; }
+.tree-notice { position:sticky; top:0; z-index:3; margin:0; padding:.55rem .35rem; border-bottom:1px solid var(--line);
+  background:#f3f6f5; color:#24544d; font-size:.88rem; overflow-wrap:anywhere; }
 @media(pointer:coarse) { .tree-more { width:2.75rem; min-height:2.75rem; } }
 .tools { display:flex; border-top:1px solid var(--line); padding:.5rem; gap:.3rem; }
 .tools a { flex:1; display:flex; align-items:center; justify-content:center; gap:.4rem; text-decoration:none; color:var(--ink); padding:.45rem .15rem; border-radius:.35rem; font-size:.88rem; }

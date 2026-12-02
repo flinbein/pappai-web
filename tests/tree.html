@@ -116,6 +116,10 @@
     assert(calls.some(call => call.node === 'branch' && call.method === '$.team.members.add' && call.data.memberId === 'app'),
       'drop did not use final modifiers');
 
+    for (let i = 0; i < 30; i++) nodes.push({id:'extra-' + i,parentId:'~',type:'team',name:'Extra team ' + i});
+    socket.publish('extra-29','$.node.created',{});
+    await wait(() => row('extra-29'),'long tree');
+
     row('app').querySelector('.tree-more').click();
     await menuItem('Delete…');
     assert(!calls.some(call => call.method === '$.node.delete'),'opening confirmation deleted a node');
@@ -126,6 +130,10 @@
     await click('#node-tree-dialog [type=submit]');
     await text('.tree-notice','Cleanup is pending for runner runner-test.');
     await text('.tree-notice','Could not confirm executor stop for app.');
+    const noticeBounds = el('.tree-notice').getBoundingClientRect();
+    const scrollBounds = el('.tree-scroll').getBoundingClientRect();
+    assert(noticeBounds.top >= scrollBounds.top && noticeBounds.bottom <= scrollBounds.bottom,
+      'cleanup warning is outside the visible tree');
     await wait(() => !row('app'),'deleted row');
 
     const teamMore = row('target').querySelector('.tree-more');

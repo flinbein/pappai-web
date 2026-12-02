@@ -11,9 +11,11 @@
     {id:'user',parentId:'branch',type:'user',name:'Manager',status:'working'},
     {id:'target',parentId:'~',type:'team',name:'Allowed team'},
     {id:'blocked',parentId:'~',type:'team',name:'Restricted team'},
+    {id:'profile',parentId:'~',type:'profile',name:'Test profile',status:'stopped'},
   ];
   const method = {type:'method',version:'1'};
   const calls = [];
+  const memberships = {branch:['user','hidden-member'],target:[]};
   let socket;
   class Socket {
     readyState = 0;
@@ -29,6 +31,7 @@
         '$.lifecycle.start': method, '$.lifecycle.stop': method,
         '$.children.createUser': method, '$.children.move': method, '$.children.clone': method,
         '$.team.members.add': {...method,version:'2'},
+        '$.team.members.list': method, '$.team.members.remove': method,
       };
       else if (operation === 'subscriptions.add') this.subscriptions.push(...params.subscriptions);
       else if (operation === 'checkPermissions') {
@@ -37,6 +40,11 @@
       } else if (operation === 'call') {
         calls.push(params);
         const node = nodes.find(node => node.id === params.node);
+        if (params.method === '$.team.members.list') result = memberships[params.node] ?? [];
+        if (params.method === '$.team.members.add')
+          memberships[params.node] = [...new Set([...(memberships[params.node] ?? []),params.data.memberId])];
+        if (params.method === '$.team.members.remove')
+          memberships[params.node] = (memberships[params.node] ?? []).filter(id => id !== params.data.memberId);
         if (params.method === '$.lifecycle.start') node.status = 'working';
         if (params.method === '$.node.rename') node.name = params.data.name;
         if (params.method === '$.children.move') nodes.find(node => node.id === params.data.source).parentId = params.data.target;
@@ -115,6 +123,45 @@
     await text('.tree-notice','Added Remote name');
     assert(calls.some(call => call.node === 'branch' && call.method === '$.team.members.add' && call.data.memberId === 'app'),
       'drop did not use final modifiers');
+
+    const memberGroup = '.tree-members[data-team-id="branch"]';
+    const memberToggle = memberGroup + ' .tree-members-toggle';
+    await text(memberToggle + ' .tree-members-count', '2');
+    assert(!el('.tree-members[data-team-id="target"]'), 'empty member group was rendered');
+    assert(!el(memberGroup + ' .tree-member-link'), 'members were expanded by default');
+    await click(memberToggle);
+    await text(memberGroup + ' [data-member-id="user"]','Manager');
+    assert(!el(memberGroup + ' [data-member-id="hidden-member"]'), 'invisible member was rendered');
+    const link = el(memberGroup + ' [data-member-id="app"]');
+    assert(link.getAttribute('href') === '/nodes/app', 'member link did not target the real node');
+    link.click();
+    await wait(() => location.pathname === '/nodes/app','member link navigation');
+    history.back();
+    await wait(() => location.pathname === '/' && el('#workspace')?.dataset.pane === 'tree','back to the tree');
+
+    dataTransfer = new DataTransfer();
+    send(row('profile'),'dragstart',dataTransfer);
+    send(el(memberGroup + ' [data-member-id="user"]'),'dragover',dataTransfer);
+    await text(memberGroup + ' .tree-drop-preview','Add to Branch');
+    send(el(memberGroup + ' [data-member-id="user"]'),'drop',dataTransfer);
+    await text(memberGroup + ' [data-member-id="profile"]','Test profile');
+    assert(nodes.find(node => node.id === 'profile').parentId === '~','membership drop moved the structural node');
+    assert(calls.some(call => call.node === 'branch' && call.method === '$.team.members.add' && call.data.memberId === 'profile'),
+      'member drop did not add the new membership');
+
+    el(memberGroup + ' [data-member-id="app"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+    await text('[role=menuitem]','Remove member');
+    assert(document.querySelectorAll('[role=menuitem]').length === 1,'member menu showed other commands');
+    await menuItem('Remove member');
+    await text('#node-tree-dialog','Remove Remote name from Branch?');
+    assert(!calls.some(call => call.method === '$.team.members.remove'),'opened removal confirmation changed membership');
+    await click('#node-tree-dialog [type=submit]');
+    await wait(() => !el(memberGroup + ' [data-member-id="app"]'),'removed member link');
+    assert(!!row('app'),'removing a member deleted its structural row');
+
+    memberships.branch = ['hidden-member'];
+    socket.publish('branch','$.team.members.changed',{memberId:'profile',action:'removed'});
+    await wait(() => !el(memberGroup),'empty visible member group after a remote event');
 
     for (let i = 0; i < 30; i++) nodes.push({id:'extra-' + i,parentId:'~',type:'team',name:'Extra team ' + i});
     socket.publish('extra-29','$.node.created',{});

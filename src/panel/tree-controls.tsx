@@ -23,7 +23,7 @@ export const commandRequest = (node: string, command: Command, data?: Record<str
   ({node, method: commands[command], data});
 
 const features = ['$.node.get', ...Object.values(commands), ...Object.values(createMethods),
-  '$.children.move', '$.children.clone', '$.team.members.add'];
+  '$.children.move', '$.children.clone', '$.team.members.add', '$.team.members.remove'];
 
 export function treeActionChecks() {
   const catalogs = new Map<string, Promise<Catalog>>();
@@ -52,13 +52,17 @@ export function treeActionChecks() {
 
 export type CheckTreeAction = ReturnType<typeof treeActionChecks>;
 export type AllowedTreeAction = NonNullable<Awaited<ReturnType<CheckTreeAction>>>;
-export type NodeDialogAction = 'rename' | 'delete' | TransferMode;
+export type NodeDialogAction = 'rename' | 'delete' | 'removeMember' | TransferMode;
+
+const removeMemberRequest = (team: DirectoryNode, member: DirectoryNode): TreeRequest =>
+  ({node: team.id, method: '$.team.members.remove', data: {memberId: member.id}});
 
 type MenuItem = {label: string; href: string} | {label: string; request: AllowedTreeAction; command: 'start' | 'stop'; disabled: boolean} |
   {label: string; dialog: NodeDialogAction};
 
-export function NodeTreeMenu({ node, x, y, checks, transfers, close, openDialog, lifecycle }: {
+export function NodeTreeMenu({ node, memberTeam, x, y, checks, transfers, close, openDialog, lifecycle }: {
   node: DirectoryNode;
+  memberTeam?: DirectoryNode;
   x: number;
   y: number;
   checks: CheckTreeAction;
@@ -74,6 +78,12 @@ export function NodeTreeMenu({ node, x, y, checks, transfers, close, openDialog,
     let active = true;
     setItems(undefined);
     setError('');
+    if (memberTeam) {
+      void checks(removeMemberRequest(memberTeam, node), true).then(request => {
+        if (active) setItems(request ? [{label: 'Remove member', dialog: 'removeMember'}] : []);
+      }, reason => { if (active) setError(errorMessage(reason)); });
+      return () => { active = false; };
+    }
     const candidates: Command[] = [];
     if (node.status) candidates.push('start', 'stop');
     if (node.type !== 'user') candidates.push('rename');
@@ -101,7 +111,7 @@ export function NodeTreeMenu({ node, x, y, checks, transfers, close, openDialog,
         ...transfers.map(mode => ({label: transferLabels[mode].menu, dialog: mode})), ...(deletion ? [deletion] : [])]);
     }, reason => { if (active) setError(errorMessage(reason)); });
     return () => { active = false; };
-  }, [node.id, node.status, node.type, checks, transfers]);
+  }, [node.id, node.status, node.type, memberTeam, checks, transfers]);
 
   useEffect(() => {
     const dismiss = (event: PointerEvent) => {
@@ -150,7 +160,7 @@ export function NodeTreeMenu({ node, x, y, checks, transfers, close, openDialog,
   }
 
   return <div id="node-tree-menu" className="tree-menu" ref={menu} role="menu" tabIndex={-1}
-    aria-label={'Actions for ' + node.name} onKeyDown={keyboard}
+    aria-label={'Actions for ' + node.name + (memberTeam ? ' in ' + memberTeam.name : '')} onKeyDown={keyboard}
     onContextMenu={event => event.preventDefault()} style={{left: x, top: y}}>
     {!items && <p role={error ? 'alert' : 'status'}>{error || 'Loading actions…'}</p>}
     {items?.length === 0 && <p role="status">No actions available.</p>}
@@ -158,7 +168,7 @@ export function NodeTreeMenu({ node, x, y, checks, transfers, close, openDialog,
       ? <Link key={item.label} role="menuitem" tabIndex={-1} to={item.href} onClick={() => close(false)}>{item.label}</Link>
       : <button key={item.label} role="menuitem" tabIndex={-1} type="button"
         disabled={'disabled' in item && item.disabled}
-        className={'dialog' in item && item.dialog === 'delete' ? 'tree-danger' : undefined}
+        className={'dialog' in item && (item.dialog === 'delete' || item.dialog === 'removeMember') ? 'tree-danger' : undefined}
         onClick={() => 'dialog' in item ? openDialog(item.dialog) : lifecycle(item.request, item.command)}>{item.label}</button>)}
   </div>;
 }
@@ -190,8 +200,9 @@ export function deleteWarnings(warnings: DeleteWarning[], node: DirectoryNode) {
     ? 'Cleanup is pending for runner ' + warning.runner + '.' : stopWarning(warning.appIds)).join(' ');
 }
 
-export function TreeActionDialog({ source, action, index, checks, busy, close, run, transfer, refresh, deleted }: {
+export function TreeActionDialog({ source, memberTeam, action, index, checks, busy, close, run, transfer, refresh, deleted, memberRemoved }: {
   source: DirectoryNode;
+  memberTeam?: DirectoryNode;
   action: NodeDialogAction;
   index: ReadonlyMap<string, DirectoryNode>;
   checks: CheckTreeAction;
@@ -201,13 +212,14 @@ export function TreeActionDialog({ source, action, index, checks, busy, close, r
   transfer: (mode: TransferMode, source: DirectoryNode, target: DirectoryNode, request: AllowedTreeAction) => Promise<void>;
   refresh: () => Promise<void>;
   deleted: (source: DirectoryNode, result: DeleteResult) => Promise<void>;
+  memberRemoved: (member: DirectoryNode, team: DirectoryNode) => Promise<void>;
 }) {
   const [error, setError] = useState('');
   const [force, setForce] = useState(false);
   const [targets, setTargets] = useState<{node: DirectoryNode; request: AllowedTreeAction}[]>();
   const [targetId, setTargetId] = useState('');
   useEffect(() => {
-    if (action === 'rename' || action === 'delete') return;
+    if (action === 'rename' || action === 'delete' || action === 'removeMember') return;
     let active = true;
     setTargets(undefined);
     setError('');
@@ -225,7 +237,7 @@ export function TreeActionDialog({ source, action, index, checks, busy, close, r
     return () => { active = false; };
   }, [action, source.id, source.type, source.parentId, index, checks]);
 
-  const title = action === 'rename' ? 'Rename' : action === 'delete' ? (force ? 'Force delete' : 'Delete') : transferLabels[action].action;
+  const title = action === 'removeMember' ? 'Remove member' : action === 'rename' ? 'Rename' : action === 'delete' ? (force ? 'Force delete' : 'Delete') : transferLabels[action].action;
   const target = targets?.find(({node}) => node.id === targetId);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -255,6 +267,12 @@ export function TreeActionDialog({ source, action, index, checks, busy, close, r
           throw reason;
         }
         await deleted(source, result);
+      } else if (action === 'removeMember') {
+        if (!memberTeam) throw Error('Team is unavailable.');
+        const request = await checks(removeMemberRequest(memberTeam, source), true);
+        if (!request) throw Error('You do not have permission to remove this member.');
+        await call(request.node, request.method, request.data, request.version);
+        await memberRemoved(source, memberTeam);
       } else if (target) {
         await transfer(action, source, target.node, target.request);
       }
@@ -263,14 +281,15 @@ export function TreeActionDialog({ source, action, index, checks, busy, close, r
   }
 
   return <Dialog id="node-tree-dialog" labelledBy="node-tree-dialog-title" busy={busy} close={close}>
-    <h2 id="node-tree-dialog-title">{title} {source.name}</h2>
+    <h2 id="node-tree-dialog-title">{action === 'removeMember'
+      ? `Remove ${source.name} from ${memberTeam?.name}?` : `${title} ${source.name}`}</h2>
     <form onSubmit={submit}>
       {action === 'rename' && <label>Name<input name="name" defaultValue={source.name} maxLength={255} required autoFocus /></label>}
       {action === 'delete' && <p>{force
         ? 'Force delete removes the node even if an executor is still running.'
         : source.type === 'team' ? 'This permanently deletes the team and its structural descendants.'
           : 'This permanently deletes the node and its data.'}</p>}
-      {action !== 'rename' && action !== 'delete' && <>
+      {action !== 'rename' && action !== 'delete' && action !== 'removeMember' && <>
         {targets === undefined && !error && <p role="status">Checking destinations…</p>}
         {targets?.length === 0 && <p role="status">No destinations available.</p>}
         {!!targets?.length && <label>Destination<select value={targetId} onChange={event => setTargetId(event.target.value)} required>
@@ -280,9 +299,9 @@ export function TreeActionDialog({ source, action, index, checks, busy, close, r
       </>}
       <p role="alert">{error}</p>
       <div className="app-actions">
-        <button type="button" className="secondary" onClick={close} disabled={busy} autoFocus={action === 'delete'}>Cancel</button>
-        <button type="submit" className={action === 'delete' ? 'tree-danger-action' : undefined}
-          disabled={busy || (action !== 'rename' && action !== 'delete' && !target)}>{busy ? 'Working…' : title}</button>
+        <button type="button" className="secondary" onClick={close} disabled={busy} autoFocus={action === 'delete' || action === 'removeMember'}>Cancel</button>
+        <button type="submit" className={action === 'delete' || action === 'removeMember' ? 'tree-danger-action' : undefined}
+          disabled={busy || (action !== 'rename' && action !== 'delete' && action !== 'removeMember' && !target)}>{busy ? 'Working…' : title}</button>
       </div>
     </form>
   </Dialog>;

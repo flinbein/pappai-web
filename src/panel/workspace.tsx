@@ -58,6 +58,7 @@ function Console({ refresh, feedback }: { refresh: Refresh; feedback: Feedback }
 export function Workspace({ session, feedback, signOut }: { session: Session; feedback: Feedback; signOut: () => Promise<void> }) {
   const [nodes, setNodes] = useState<DirectoryNode[]>([]);
   const [permissionRevision, setPermissionRevision] = useState(0);
+  const [membershipRevision, setMembershipRevision] = useState(0);
   const [directoryLoaded, setDirectoryLoaded] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
@@ -123,6 +124,7 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
     },
   ), [mounted, selectCreated]);
   const refresh = useCallback(async (createdId?: string) => {
+    setMembershipRevision(revision => revision + 1);
     if (!createdId) return readDirectory();
     if (!mounted.current) return;
     preferred.current = createdId;
@@ -145,8 +147,13 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
       if (event.event === '$.effectivePermissions.invalidated' && event.from === session.user) {
         setPermissionRevision(revision => revision + 1);
       }
+      if (event.event === '$.team.members.changed' || event.event === '$.memberships.changed')
+        setMembershipRevision(revision => revision + 1);
       synchronize();
-    }, { onSubscribed: synchronize, onError: error => {
+    }, { onSubscribed: () => {
+      setMembershipRevision(revision => revision + 1);
+      synchronize();
+    }, onError: error => {
       feedback('Could not subscribe to node tree updates: ' + errorMessage(error));
       synchronize();
     } });
@@ -182,7 +189,8 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
         </div>
       </details>
       <div className="tree-scroll"><WorkspaceTree nodes={nodes} selected={selected} folded={folded} locationKey={location.key}
-        permissionRevision={permissionRevision} refresh={refresh} feedback={feedback} toggle={id => setFolded(previous => {
+        permissionRevision={permissionRevision} membershipRevision={membershipRevision} userId={session.user}
+        refresh={refresh} feedback={feedback} toggle={id => setFolded(previous => {
         const next = new Set(previous);
         if (!next.delete(id)) next.add(id);
         return next;

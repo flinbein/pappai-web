@@ -1,6 +1,6 @@
 {
   "name": "@flinbein/pappai-web",
-  "version": "0.1.38-membership.1",
+  "version": "0.1.38-membership.2",
   "description": "The pappai workspace and web terminal",
   "type": "module",
   "repository": {

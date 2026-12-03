@@ -1,7 +1,7 @@
 import {useId,useMemo,useState,type ReactNode} from 'react';
 import {inputValidator,onlyEmptyObject} from '../terminal/launch-input';
 import {JsonInput} from './json-input';
-import {childPath,childSchema,collectDraft,draftFor,editorKind,equal,propsOf,record,stringify,type Draft,type DraftIssue} from './schema-draft';
+import {branchLabels,childPath,childSchema,collectDraft,draftFor,editorKind,equal,propsOf,record,selectBranch,stringify,type Draft,type DraftIssue} from './schema-draft';
 
 // Invalid field drafts must also be rejected by callers that submit JSON text.
 const incomplete='[';
@@ -106,6 +106,24 @@ function Editor({node,label,path,issues,change,root,required,remove,removeDisabl
   const errors=[...exact,...unnamed].map((issue,i)=><small key={i} className="schema-error">{issue.path!==path && issue.path.replace(path,'')+' '}{issue.message}</small>);
   const removeButton=remove && <button className="secondary schema-remove" type="button" title={`Remove ${label}`} aria-label={`Remove ${label}`}
     disabled={removeDisabled} onClick={remove}>×</button>;
+  if (node.kind==='anyOf') {
+    const labels=branchLabels(node.choices);
+    return <>
+      <div className="schema-row" data-field-path={path.slice(1)}>
+        <label htmlFor={id} title={description}>{title}</label>
+        <select id={id} aria-label={`${label} variant`} value={node.selected}
+          onChange={event=>change(selectBranch(node,Number(event.target.value),all))}>
+          {(node.selected===-1 || node.previous.has(-1)) && <option value={-1}>JSON value</option>}
+          {labels.map((text,index)=><option key={index} value={index}>{text}</option>)}
+        </select>
+        {removeButton}
+      </div>
+      <div className="schema-group-body">
+        <Editor key={node.value.id} node={node.value} label={labels[node.selected] ?? 'JSON value'} path={path} root issues={issues} all={all}
+          change={value=>change({...node,value})}/>
+      </div>
+    </>;
+  }
   if (node.kind==='object' || node.kind==='array') {
     let body:ReactNode;
     let summary:string;

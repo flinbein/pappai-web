@@ -24,12 +24,14 @@ function ancestors(id: string | null, nodes: ReadonlyMap<string, DirectoryNode>)
 export function transferRequest(mode: TransferMode, source: DirectoryNode, target: DirectoryNode,
   nodes: ReadonlyMap<string, DirectoryNode>): TreeRequest | undefined {
   if (mode === 'member') {
-    if (target.type !== 'team' || !['app', 'user', 'profile'].includes(source.type)) return;
-    return {node: target.id, method: '$.team.members.add', data: {memberId: source.id}};
+    if (target.type !== 'team' || !['app', 'user', 'profile', 'team'].includes(source.type)
+      || ancestors(target.id, nodes).has(source.id)) return;
+    return {node: target.id, method: '$.children.createMembership', data: {target: source.id}};
   }
   if (source.type === 'workspace' || source.type === 'client') return;
-  if (mode === 'clone' && (source.type === 'user' || target.type !== 'team')) return;
+  if (mode === 'clone' && target.type !== 'team') return;
   if (mode === 'move' && !['workspace', 'team'].includes(target.type)) return;
+  if (source.type === 'membership' && target.type !== 'team') return;
   const targetAncestors = ancestors(target.id, nodes);
   if (mode === 'move' && (targetAncestors.has(source.id) || target.id === source.parentId)) return;
   const anchor = [...ancestors(source.parentId, nodes)].find(id => targetAncestors.has(id));

@@ -1,7 +1,7 @@
 import { PanelConnection } from './transport';
 import { SharedPanelConnection } from './shared-client';
 
-export type NodeType = 'workspace' | 'team' | 'user' | 'app' | 'profile' | 'client';
+export type NodeType = 'workspace' | 'team' | 'user' | 'app' | 'profile' | 'client' | 'membership';
 export type Status = 'working' | 'stopping' | 'stopped' | 'error';
 export interface DirectoryNode {
   id: string;
@@ -150,8 +150,8 @@ async function auth<T = unknown>(path: string, data: unknown = {}): Promise<T> {
   return result;
 }
 
-export async function register(email: string, code: string) {
-  const options = await auth<PublicKeyCredentialCreationOptionsJSON>('register/options', { email, code });
+export async function register(code: string) {
+  const options = await auth<PublicKeyCredentialCreationOptionsJSON>('register/options', { code });
   const credential = await navigator.credentials.create({
     publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options),
   });

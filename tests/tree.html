@@ -9,13 +9,14 @@
     {id:'branch',parentId:'~',type:'team',name:'Branch'},
     {id:'app',parentId:'branch',type:'app',name:'Assistant',status:'stopped'},
     {id:'user',parentId:'branch',type:'user',name:'Manager',status:'working'},
+    {id:'hidden-link',parentId:'branch',type:'membership',name:'Hidden link',status:'stopped'},
     {id:'target',parentId:'~',type:'team',name:'Allowed team'},
     {id:'blocked',parentId:'~',type:'team',name:'Restricted team'},
     {id:'profile',parentId:'~',type:'profile',name:'Test profile',status:'stopped'},
   ];
   const method = {type:'method',version:'1'};
   const calls = [];
-  const memberships = {branch:['user','hidden-member'],target:[]};
+  const targets = {'hidden-link':'unavailable'};
   let socket;
   class Socket {
     readyState = 0;
@@ -30,8 +31,9 @@
         '$.node.get': method, '$.node.rename': method, '$.node.delete': method,
         '$.lifecycle.start': method, '$.lifecycle.stop': method,
         '$.children.createUser': method, '$.children.move': method, '$.children.clone': method,
-        '$.team.members.add': {...method,version:'2'},
-        '$.team.members.list': method, '$.team.members.remove': method,
+        '$.children.createMembership': {...method,version:'2'},
+        '$.membership.get': method,
+        '$.user.recovery.email.get': method, '$.user.recovery.email.set': method,
       };
       else if (operation === 'subscriptions.add') this.subscriptions.push(...params.subscriptions);
       else if (operation === 'checkPermissions') {
@@ -40,11 +42,15 @@
       } else if (operation === 'call') {
         calls.push(params);
         const node = nodes.find(node => node.id === params.node);
-        if (params.method === '$.team.members.list') result = memberships[params.node] ?? [];
-        if (params.method === '$.team.members.add')
-          memberships[params.node] = [...new Set([...(memberships[params.node] ?? []),params.data.memberId])];
-        if (params.method === '$.team.members.remove')
-          memberships[params.node] = (memberships[params.node] ?? []).filter(id => id !== params.data.memberId);
+        if (params.method === '$.membership.get') result = {targetId:targets[params.node]};
+        if (params.method === '$.children.createMembership') {
+          const target = nodes.find(node => node.id === params.data.target);
+          result = {id:'link-' + target.id};
+          targets[result.id] = target.id;
+          nodes.push({...result,type:'membership',name:target.name,parentId:params.node,status:'stopped'});
+        }
+        if (params.method === '$.user.recovery.email.get') result = {email:node.email ?? null};
+        if (params.method === '$.user.recovery.email.set') node.email = params.data.email;
         if (params.method === '$.lifecycle.start') node.status = 'working';
         if (params.method === '$.node.rename') node.name = params.data.name;
         if (params.method === '$.children.move') nodes.find(node => node.id === params.data.source).parentId = params.data.target;
@@ -52,11 +58,11 @@
           result = {id:'new-user'};
           nodes.push({...result,type:'user',name:params.data.name,parentId:params.node,status:'stopped'});
         }
-        if (params.method === '$.node.delete' && !params.data.force) {
+        if (params.method === '$.node.delete' && node.type === 'app' && !params.data.force) {
           error = {code:-32000,message:'Could not confirm executor stop',data:{code:'STOP_UNCONFIRMED',appIds:['app']}};
         } else if (params.method === '$.node.delete') {
           nodes.splice(nodes.indexOf(node),1);
-          result = {warnings:[{code:'STOP_UNCONFIRMED',appIds:['app']},{code:'CLEANUP_PENDING',runner:'runner-test'}]};
+          result = {warnings:node.type === 'app' ? [{code:'STOP_UNCONFIRMED',appIds:['app']},{code:'CLEANUP_PENDING',runner:'runner-test'}] : []};
         }
       }
       queueMicrotask(() => this.receive({id,...(error ? {error} : {result})}));
@@ -120,48 +126,35 @@
     send(row('branch'),'dragover',dataTransfer);
     await wait(() => row('branch').dataset.dropState === 'allowed','move preview');
     send(row('branch'),'drop',dataTransfer,{ctrlKey:true,shiftKey:true});
-    await text('.tree-notice','Added Remote name');
-    assert(calls.some(call => call.node === 'branch' && call.method === '$.team.members.add' && call.data.memberId === 'app'),
+    await text('.tree-notice','Created a stopped membership for Remote name');
+    await wait(() => row('link-app'),'membership row');
+    assert(calls.some(call => call.node === 'branch' && call.method === '$.children.createMembership' && call.data.target === 'app'),
       'drop did not use final modifiers');
+    assert(row('link-app').querySelector('.type-membership[data-state=stopped]'),'membership icon or status missing');
+    assert(!row('hidden-link').querySelector('.disclosure'),'hidden target could be expanded');
 
-    const memberGroup = '.tree-members[data-team-id="branch"]';
-    const memberToggle = memberGroup + ' .tree-members-toggle';
-    await text(memberToggle + ' .tree-members-count', '2');
-    assert(!el('.tree-members[data-team-id="target"]'), 'empty member group was rendered');
-    assert(!el(memberGroup + ' .tree-member-link'), 'members were expanded by default');
-    await click(memberToggle);
-    await text(memberGroup + ' [data-member-id="user"]','Manager');
-    assert(!el(memberGroup + ' [data-member-id="hidden-member"]'), 'invisible member was rendered');
-    const link = el(memberGroup + ' [data-member-id="app"]');
-    assert(link.getAttribute('href') === '/nodes/app', 'member link did not target the real node');
+    await click('[data-node=link-app]');
+    await text('#node-type','MEMBERSHIP');
+    const linkRow = row('link-app');
+    const disclosure = await wait(() => linkRow.querySelector('.disclosure'),'target disclosure');
+    if (disclosure.getAttribute('aria-expanded') === 'true') disclosure.click();
+    await wait(() => !linkRow.parentElement.querySelector('.tree-target-link'),'collapsed target');
+    disclosure.click();
+    const link = await wait(() => linkRow.parentElement.querySelector('.tree-target-link'),'revealed target link');
+    assert(link.getAttribute('href') === '/nodes/app', 'membership link did not target the real node');
+    row('target').querySelector('.disclosure').click();
+    await wait(() => !row('app'),'collapsed target branch');
     link.click();
-    await wait(() => location.pathname === '/nodes/app','member link navigation');
-    history.back();
-    await wait(() => location.pathname === '/' && el('#workspace')?.dataset.pane === 'tree','back to the tree');
+    await wait(() => row('app')?.querySelector('[aria-current=true]'),'selected and revealed target');
+    assert(location.pathname === '/nodes/app','target link did not navigate');
+    await click('.breadcrumbs button');
+    await wait(() => el('#workspace')?.dataset.pane === 'tree','return to the tree pane');
 
-    dataTransfer = new DataTransfer();
-    send(row('profile'),'dragstart',dataTransfer);
-    send(el(memberGroup + ' [data-member-id="user"]'),'dragover',dataTransfer);
-    await text(memberGroup + ' .tree-drop-preview','Add to Branch');
-    send(el(memberGroup + ' [data-member-id="user"]'),'drop',dataTransfer);
-    await text(memberGroup + ' [data-member-id="profile"]','Test profile');
-    assert(nodes.find(node => node.id === 'profile').parentId === '~','membership drop moved the structural node');
-    assert(calls.some(call => call.node === 'branch' && call.method === '$.team.members.add' && call.data.memberId === 'profile'),
-      'member drop did not add the new membership');
-
-    el(memberGroup + ' [data-member-id="app"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
-    await text('[role=menuitem]','Remove member');
-    assert(document.querySelectorAll('[role=menuitem]').length === 1,'member menu showed other commands');
-    await menuItem('Remove member');
-    await text('#node-tree-dialog','Remove Remote name from Branch?');
-    assert(!calls.some(call => call.method === '$.team.members.remove'),'opened removal confirmation changed membership');
+    linkRow.querySelector('.tree-more').click();
+    await menuItem('Delete…');
     await click('#node-tree-dialog [type=submit]');
-    await wait(() => !el(memberGroup + ' [data-member-id="app"]'),'removed member link');
-    assert(!!row('app'),'removing a member deleted its structural row');
-
-    memberships.branch = ['hidden-member'];
-    socket.publish('branch','$.team.members.changed',{memberId:'profile',action:'removed'});
-    await wait(() => !el(memberGroup),'empty visible member group after a remote event');
+    await wait(() => !row('link-app'),'deleted membership row');
+    assert(row('app'),'deleting the membership removed the target');
 
     for (let i = 0; i < 30; i++) nodes.push({id:'extra-' + i,parentId:'~',type:'team',name:'Extra team ' + i});
     socket.publish('extra-29','$.node.created',{});
@@ -169,7 +162,7 @@
 
     row('app').querySelector('.tree-more').click();
     await menuItem('Delete…');
-    assert(!calls.some(call => call.method === '$.node.delete'),'opening confirmation deleted a node');
+    assert(!calls.some(call => call.method === '$.node.delete' && call.node === 'app'),'opening confirmation deleted the APP');
     await click('#node-tree-dialog [type=submit]');
     await text('#node-tree-dialog [role=alert]','for app');
     assert(!!row('app'),'initial failed deletion removed the row');
@@ -191,11 +184,24 @@
     teamMore.click();
     await menuItem('Create user');
     assert(location.pathname === '/nodes/target/create/user','create route did not identify its parent');
-    (await wait(() => el('#create-email'),'user email')).value = 'new-user@example.test';
+    (await wait(() => el('#create-name'),'user name')).value = 'New user';
     await click('#create-node [type=submit]');
     await wait(() => row('new-user'),'created user row');
     const created = calls.find(call => call.method === '$.children.createUser');
-    assert(created.data.name === created.data.email && created.data.name === 'new-user@example.test','user name did not match email');
+    assert(created.data.name === 'New user' && !('email' in created.data),'name-only creation changed the request');
+    await click('[href$="recovery-email"]');
+    const email = await wait(() => el('#recovery-email input:enabled'),'recovery email field');
+    const setInputValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+    setInputValue.call(email,'user@example.test');
+    email.dispatchEvent(new Event('input',{bubbles:true}));
+    await click('#recovery-email [type=submit]');
+    await text('.action-column [role=status]','Recovery email saved.');
+    assert(nodes.find(node => node.id === 'new-user').email === 'user@example.test','did not set recovery email');
+    setInputValue.call(email,'');
+    email.dispatchEvent(new Event('input',{bubbles:true}));
+    await click('#recovery-email [type=submit]');
+    await text('.action-column [role=status]','Recovery email removed.');
+    assert(nodes.find(node => node.id === 'new-user').email === null,'did not clear recovery email');
     el('output').textContent = 'pass';
   } catch (error) { el('output').textContent = error.stack; }
   await fetch('/test-finished');

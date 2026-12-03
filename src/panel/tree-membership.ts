@@ -2,39 +2,29 @@ import {useEffect, useState} from 'react';
 import {call} from './api';
 import type {DirectoryNode} from './api';
 
-const empty = new Map<string, string[]>();
+const empty = new Map<string, string>();
 
-export function useTeamMemberships(nodes: DirectoryNode[], owner: string | null, permissions: number, revision: number) {
-  const teams = JSON.stringify(nodes.filter(node => node.type === 'team').map(node => node.id).sort());
-  const [snapshot, setSnapshot] = useState<{owner: string; permissions: number; members: Map<string, string[]>}>();
+export function useMembershipTargets(nodes: DirectoryNode[], owner: string | null, permissions: number) {
+  const memberships = JSON.stringify(nodes.filter(node => node.type === 'membership').map(node => node.id).sort());
+  const [snapshot, setSnapshot] = useState<{owner: string; permissions: number; targets: Map<string, string>}>();
   useEffect(() => {
     if (!owner) return;
     let active = true;
-    const ids: string[] = JSON.parse(teams);
+    const ids: string[] = JSON.parse(memberships);
     void (async () => {
-      const members = new Map<string, string[]>();
-      for (let i = 0; active && i < ids.length; i += 8) {
-        const batch = await Promise.all(ids.slice(i, i + 8).map(async id => {
-          try {
-            const result = await call<string[]>(id, '$.team.members.list');
-            return [id, Array.isArray(result) ? result : []] as const;
-          } catch {
-            // A visible TEAM can still deny reading its explicit membership.
-            return [id, [] as string[]] as const;
-          }
+      const targets = new Map<string, string>();
+      for (let offset = 0; active && offset < ids.length; offset += 8) {
+        const batch = await Promise.allSettled(ids.slice(offset, offset + 8).map(async id => {
+          const {targetId} = await call<{targetId: string}>(id, '$.membership.get');
+          return [id, targetId] as const;
         }));
-        for (const [id, memberIds] of batch) members.set(id, memberIds);
+        for (const result of batch) {
+          if (result.status === 'fulfilled') targets.set(...result.value);
+        }
       }
-      if (active) setSnapshot({owner, permissions, members});
+      if (active) setSnapshot({owner, permissions, targets});
     })();
     return () => { active = false; };
-  }, [teams, owner, permissions, revision]);
-  return snapshot?.owner === owner && snapshot.permissions === permissions ? snapshot.members : empty;
-}
-
-export function visibleMembers(ids: string[] | undefined, nodes: ReadonlyMap<string, DirectoryNode>) {
-  return [...new Set(ids)].flatMap(id => {
-    const node = nodes.get(id);
-    return node ? [node] : [];
-  }).sort((left, right) => left.name.localeCompare(right.name));
+  }, [memberships, owner, permissions]);
+  return snapshot?.owner === owner && snapshot.permissions === permissions ? snapshot.targets : empty;
 }

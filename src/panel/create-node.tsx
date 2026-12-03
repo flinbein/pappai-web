@@ -35,8 +35,8 @@ export function CreateNode({ parent, catalog, type, chooseType, close, refresh }
   }, [type]);
   return <Form id="create-node" feedback={setError} submit={async form => {
     if (created) return;
-    const name = field(form, type === 'user' ? 'email' : 'name').trim();
-    const data = { name, ...(type === 'user' && {email: name}) };
+    const name = field(form, 'name').trim();
+    const data = { name };
     const method = createMethods[type];
     const result = await call<{ id: string }>(parent.id, method, data, catalog[method].version);
     setCreated(true);
@@ -46,9 +46,7 @@ export function CreateNode({ parent, catalog, type, chooseType, close, refresh }
     <label>Node type<select id="create-type" value={type} onChange={event => chooseType(event.target.value as Choice)}>
       {choices.map(([value, label]) => <option key={value} value={value} disabled={!canCreate(value, catalog)}>{label}</option>)}
     </select></label>
-    {type === 'user'
-      ? <label key="email">User email<input id="create-email" name="email" type="email" maxLength={255} required /></label>
-      : <label key="name">Name<input id="create-name" name="name" maxLength={255} required /></label>}
+    <label>Name<input id="create-name" name="name" maxLength={255} required /></label>
     <p id="create-error" role="alert">{error}</p>
     <div className="app-actions"><Submit disabled={created}>Create</Submit><button className="secondary" type="button" data-close onClick={close}>Cancel</button></div>
   </Form>;

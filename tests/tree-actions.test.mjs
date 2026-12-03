@@ -22,6 +22,9 @@ test('move and clone use the nearest common structural ancestor as the call targ
   assert.deepEqual(transfer('clone', 'app', 'child'), {
     node: 'nested', method: '$.children.clone', data: {source: 'app', target: 'child'},
   });
+  assert.deepEqual(transfer('clone', 'user', 'other'), {
+    node: '~', method: '$.children.clone', data: {source: 'user', target: 'other'},
+  });
   assert.deepEqual(transfer('move', 'user', '~'), {
     node: '~', method: '$.children.move', data: {source: 'user', target: '~'},
   });
@@ -30,10 +33,13 @@ test('move and clone use the nearest common structural ancestor as the call targ
 test('prohibited transfers have no request and membership calls the receiving team', () => {
   for (const [mode, source, target] of [
     ['move', 'main', 'child'], ['move', 'main', 'main'], ['move', 'client', 'other'],
-    ['clone', 'user', 'other'], ['clone', 'app', '~'], ['member', 'app', '~'], ['member', 'main', 'other'],
+    ['clone', 'app', '~'], ['member', 'app', '~'], ['member', 'main', 'child'], ['member', 'main', 'main'], ['member', 'client', 'other'],
   ]) assert.equal(transfer(mode, source, target), undefined);
+  assert.deepEqual(transfer('member', 'main', 'other'), {
+    node: 'other', method: '$.children.createMembership', data: {target: 'main'},
+  });
   assert.deepEqual(transfer('member', 'app', 'other'), {
-    node: 'other', method: '$.team.members.add', data: {memberId: 'app'},
+    node: 'other', method: '$.children.createMembership', data: {target: 'app'},
   });
 });
 

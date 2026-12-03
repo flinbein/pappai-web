@@ -1,0 +1,71 @@
+<!doctype html>
+<div id="root"></div><output></output><img hidden src="/test-pending" alt="">
+<script type="module">
+  const nativeFetch = window.fetch.bind(window);
+  const calls = [];
+  class TestCredential {
+    static parseCreationOptionsFromJSON(options) { return options; }
+    static parseRequestOptionsFromJSON(options) { return options; }
+    toJSON() { return {id:'fixture-credential'}; }
+  }
+  window.PublicKeyCredential = TestCredential;
+  navigator.credentials.create = async () => new TestCredential();
+  navigator.credentials.get = async () => new TestCredential();
+  window.fetch = (url, options) => {
+    if (url === '/api/session') return Promise.resolve(Response.json({user:null}));
+    if (url.startsWith('/api/auth/')) {
+      calls.push({path:url.split('/api/auth/')[1], body:JSON.parse(options.body)});
+      return Promise.resolve(Response.json({accepted:true}));
+    }
+    return nativeFetch(url, options);
+  };
+
+  const el = selector => document.querySelector(selector);
+  function assert(value, message) { if (!value) throw Error(message); }
+  async function wait(fn, message) {
+    for (let i=0; i<250; i++) {
+      if (fn()) return;
+      await new Promise(resolve => setTimeout(resolve,15));
+    }
+    throw Error('Timed out: ' + message);
+  }
+  function submit(id, name, value) {
+    const form = el(id);
+    form.closest('details').open = true;
+    form.elements[name].value = value;
+    form.requestSubmit();
+  }
+  function verifyRequest(path, body) {
+    assert(calls.some(call => call.path === path && JSON.stringify(call.body) === JSON.stringify(body)), path + ' sent an unexpected request');
+  }
+
+  try {
+    history.replaceState(null,'','/?keep=1&otp=one-time-link#section');
+    await import('../src/panel/main.tsx');
+    await wait(() => el('#register-link'),'link registration button');
+    assert(location.search === '?keep=1' && location.hash === '#section','did not remove just the OTP from the URL');
+    assert(!el('#root').innerHTML.includes('one-time-link'),'OTP was rendered in the panel');
+    assert(calls.length === 0,'link was redeemed without user interaction');
+    el('#register-link').click();
+    await wait(() => el('#activate'),'sign-in page after link registration');
+    verifyRequest('register/options',{code:'one-time-link'});
+    verifyRequest('register/verify',{id:'fixture-credential'});
+
+    assert(!el('#activate input[name=email]'),'registration asks for an email address');
+    submit('#activate','code','manual-code');
+    await wait(() => calls.filter(call => call.path === 'register/verify').length === 2,'manual registration');
+    verifyRequest('register/options',{code:'manual-code'});
+
+    submit('#recovery','email','recovery@example.test');
+    await wait(() => el('#notice').textContent.includes('If recovery is available'),'generic recovery notice');
+    verifyRequest('recover',{email:'recovery@example.test'});
+
+    el('#login').click();
+    await wait(() => calls.some(call => call.path === 'login/verify'),'passkey login');
+    verifyRequest('login/options',{});
+    el('output').textContent = 'pass';
+  } catch (error) {
+    el('output').textContent = error.stack;
+  }
+  await nativeFetch('/test-finished');
+</script>

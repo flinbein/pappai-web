@@ -9,26 +9,25 @@ import { deleteWarnings, NodeTreeMenu, transferLabels, treeActionChecks, TreeAct
 import type { AllowedTreeAction, NodeDialogAction } from './tree-controls';
 import { transferMode, transferRequest } from './tree-actions';
 import type { TransferMode } from './tree-actions';
-import {useTeamMemberships, visibleMembers} from './tree-membership';
+import {useMembershipTargets} from './tree-membership';
 import type { Refresh } from './workspace';
 
 const modes: TransferMode[] = ['move', 'clone', 'member'];
 const dropEffects = {move: 'move', clone: 'copy', member: 'link'} as const;
 type DropState = 'checking' | 'allowed' | 'denied';
-interface DragPreview { id: string; mode: TransferMode; state: DropState; memberGroup: boolean; }
+interface DragPreview { id: string; mode: TransferMode; state: DropState; }
 interface DragSession {
   source: string;
   hover?: DragPreview;
   requests: Map<string, Promise<AllowedTreeAction | undefined>>;
 }
-interface MenuPosition { id: string; memberTeamId?: string; x: number; y: number; }
+interface MenuPosition { id: string; x: number; y: number; }
 interface TreeProps {
   nodes: DirectoryNode[];
   selected?: string;
   folded: Set<string>;
   locationKey: string;
   permissionRevision: number;
-  membershipRevision: number;
   userId: string | null;
   toggle: (id: string) => void;
   expand: (id: string) => void;
@@ -37,16 +36,7 @@ interface TreeProps {
   feedback: Feedback;
 }
 
-function openMemberGroups(key: string) {
-  try {
-    const value: unknown = JSON.parse(sessionStorage.getItem(key) ?? '[]');
-    return new Set(Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []);
-  } catch {
-    return new Set<string>();
-  }
-}
-
-export function WorkspaceTree({ nodes, selected, folded, locationKey, permissionRevision, membershipRevision, userId,
+export function WorkspaceTree({ nodes, selected, folded, locationKey, permissionRevision, userId,
   toggle, expand, choose, refresh, feedback }: TreeProps) {
   const { index, children } = useMemo(() => {
     const index = new Map<string, DirectoryNode>();
@@ -59,22 +49,11 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
     }
     return {index, children};
   }, [nodes]);
-  const memberships = useTeamMemberships(nodes, userId, permissionRevision, membershipRevision);
-  const storageKey = 'pappai.workspace.members.' + userId;
-  const [open, setOpen] = useState(() => ({key: storageKey, ids: openMemberGroups(storageKey)}));
-  const openMembers = open.key === storageKey ? open.ids : openMemberGroups(storageKey);
-  function toggleMembers(id: string) {
-    const ids = new Set(openMembers);
-    if (ids.has(id)) ids.delete(id);
-    else ids.add(id);
-    setOpen({key: storageKey, ids});
-    try { sessionStorage.setItem(storageKey, JSON.stringify([...ids])); }
-    catch { /* Keep the in-memory disclosure state if storage is unavailable. */ }
-  }
+  const targets = useMembershipTargets(nodes, userId, permissionRevision);
 
   const checks = useMemo(treeActionChecks, [nodes, permissionRevision]);
   const [menu, setMenu] = useState<MenuPosition | null>(null);
-  const [dialog, setDialog] = useState<{source: DirectoryNode; action: NodeDialogAction; memberTeam?: DirectoryNode} | null>(null);
+  const [dialog, setDialog] = useState<{source: DirectoryNode; action: NodeDialogAction} | null>(null);
   const [preview, setPreview] = useState<DragPreview>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -98,14 +77,13 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
   useEffect(() => { closeMenu(false); }, [locationKey, closeMenu]);
 
   const menuNode = menu && index.get(menu.id);
-  const memberTeam = menu?.memberTeamId ? index.get(menu.memberTeamId) : undefined;
-  const menuTransfers = useMemo(() => menuNode && !memberTeam ? modes.filter(mode => nodes.some(target =>
-    transferRequest(mode, menuNode, target, index))) : [], [menuNode, memberTeam, nodes, index]);
+  const menuTransfers = useMemo(() => menuNode ? modes.filter(mode => nodes.some(target =>
+    transferRequest(mode, menuNode, target, index))) : [], [menuNode, nodes, index]);
 
-  function openMenu(node: DirectoryNode, button: HTMLElement, point?: {x: number; y: number}, team?: DirectoryNode) {
+  function openMenu(node: DirectoryNode, button: HTMLElement, point?: {x: number; y: number}) {
     if (operation.current) return;
     trigger.current = button;
-    setMenu({ id: node.id, memberTeamId: team?.id, ...(point ?? {x: button.getBoundingClientRect().left, y: button.getBoundingClientRect().bottom}) });
+    setMenu({ id: node.id, ...(point ?? {x: button.getBoundingClientRect().left, y: button.getBoundingClientRect().bottom}) });
   }
   function closeDialog() {
     setDialog(null);
@@ -131,9 +109,9 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
   async function transfer(mode: TransferMode, source: DirectoryNode, target: DirectoryNode, request: AllowedTreeAction) {
     const result = await call<{id?: string}>(request.node, request.method, request.data, request.version);
     if (!mounted.current) return;
-    if (mode === 'move') expand(target.id);
+    if (mode !== 'clone') expand(target.id);
     setNotice(mode === 'move' ? `Moved ${source.name} to ${target.name}.`
-      : mode === 'clone' ? `Cloned ${source.name} into ${target.name}.` : `Added ${source.name} to ${target.name}.`);
+      : mode === 'clone' ? `Cloned ${source.name} into ${target.name}.` : `Created a stopped membership for ${source.name} in ${target.name}.`);
     await refreshAfterAction(result?.id);
   }
 
@@ -148,19 +126,19 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
     event.dataTransfer.setData('application/x-pappai-node', source.id);
     drag.current = {source: source.id, requests: new Map()};
   }
-  function hoverTarget(event: DragEvent, target: DirectoryNode, memberGroup = false) {
+  function hoverTarget(event: DragEvent, target: DirectoryNode) {
     const session = drag.current;
     const source = session && index.get(session.source);
     if (!session || !source) return;
-    const mode = memberGroup ? 'member' : transferMode(event);
+    const mode = transferMode(event);
     const request = transferRequest(mode, source, target, index);
     // Keep delivering drop when a different modifier makes this row become eligible.
-    if (request || (!memberGroup && modes.some(candidate => candidate !== mode && transferRequest(candidate, source, target, index)))) {
+    if (request || modes.some(candidate => candidate !== mode && transferRequest(candidate, source, target, index))) {
       event.preventDefault();
       event.dataTransfer.dropEffect = dropEffects[mode];
     }
-    if (session.hover?.id === target.id && session.hover.mode === mode && session.hover.memberGroup === memberGroup) return;
-    const hover: DragPreview = {id: target.id, mode, state: request ? 'checking' : 'denied', memberGroup};
+    if (session.hover?.id === target.id && session.hover.mode === mode) return;
+    const hover: DragPreview = {id: target.id, mode, state: request ? 'checking' : 'denied'};
     session.hover = hover;
     setPreview(hover);
     if (!request) return;
@@ -174,18 +152,18 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
     };
     void allowed.then(result => show(result ? 'allowed' : 'denied'), () => show('denied'));
   }
-  function leaveTarget(event: DragEvent, target: DirectoryNode, memberGroup = false) {
+  function leaveTarget(event: DragEvent, target: DirectoryNode) {
     if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
-    if (drag.current?.hover?.id !== target.id || drag.current.hover.memberGroup !== memberGroup) return;
+    if (drag.current?.hover?.id !== target.id) return;
     drag.current.hover = undefined;
     setPreview(undefined);
   }
-  function drop(event: DragEvent, target: DirectoryNode, memberGroup = false) {
+  function drop(event: DragEvent, target: DirectoryNode) {
     const session = drag.current;
     if (!session) return;
     event.preventDefault();
     const source = index.get(session.source);
-    const mode = memberGroup ? 'member' : transferMode(event);
+    const mode = transferMode(event);
     endDrag();
     if (!source) return;
     const request = transferRequest(mode, source, target, index);
@@ -197,56 +175,17 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
     });
   }
 
-  function memberGroup(team: DirectoryNode) {
-    const members = visibleMembers(memberships.get(team.id), index);
-    if (!members.length) return;
-    const expanded = openMembers.has(team.id);
-    const hint = preview?.id === team.id && preview.memberGroup ? preview : undefined;
-    return <section className="tree-members" data-team-id={team.id} data-drop-state={hint?.state}
-      aria-label={'Members of ' + team.name}
-      onDragOver={event => hoverTarget(event, team, true)} onDragLeave={event => leaveTarget(event, team, true)}
-      onDrop={event => drop(event, team, true)}>
-      <button className="tree-members-toggle" aria-expanded={expanded} onClick={() => toggleMembers(team.id)}>
-        <span aria-hidden="true">{expanded ? '▾' : '▸'}</span> Members <span className="tree-members-count">{members.length}</span>
-      </button>
-      {hint && <span className="tree-drop-preview">Add to {team.name}{hint.state === 'denied' ? ' unavailable' : ''}</span>}
-      {expanded && <ul>{members.map(member => {
-        const menuOpen = menu?.id === member.id && menu.memberTeamId === team.id;
-        const status = member.status && statusLabel[member.status];
-        return <li key={member.id}>
-          <div className="tree-member-row" onContextMenu={event => {
-            event.preventDefault();
-            const button = event.currentTarget.querySelector<HTMLButtonElement>('.tree-more');
-            if (button) openMenu(member, button,
-              event.clientX || event.clientY ? {x: event.clientX, y: event.clientY} : undefined, team);
-          }}>
-            <Link className="tree-member-link" data-member-id={member.id} to={'/nodes/' + encodeURIComponent(member.id)}
-              title={status} draggable={false} aria-current={selected === member.id || undefined} onClick={event => {
-                if (event.button !== 0 || event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
-                event.preventDefault();
-                choose(member.id);
-              }}>
-              <span aria-hidden="true" className={'node-symbol type-' + member.type} data-state={member.status} />
-              {member.name}{status && <span className="tree-sr">, {status}</span>}
-            </Link>
-            <button type="button" className="tree-more" aria-label={'Actions for ' + member.name + ' in ' + team.name}
-              aria-haspopup="menu" aria-expanded={menuOpen} aria-controls={menuOpen ? 'node-tree-menu' : undefined}
-              onClick={event => menuOpen ? closeMenu(false) : openMenu(member, event.currentTarget, undefined, team)}>⋯</button>
-          </div>
-        </li>;
-      })}</ul>}
-    </section>;
-  }
-
   function row(node: DirectoryNode): ReactNode {
     const branch = children.get(node.id);
+    const targetId = targets.get(node.id);
+    const target = targetId ? index.get(targetId) : undefined;
     const expanded = !folded.has(node.id);
     const draggable = !busy && !['workspace', 'client'].includes(node.type);
-    const hint = preview?.id === node.id && !preview.memberGroup ? preview : undefined;
-    const selectedMenu = menu?.id === node.id && !menu.memberTeamId;
+    const hint = preview?.id === node.id ? preview : undefined;
+    const selectedMenu = menu?.id === node.id;
     const nodeStatus = node.status && statusLabel[node.status];
     return <li key={node.id}>
-      <div className={'tree-row' + (branch ? '' : ' leaf')} draggable={draggable}
+      <div className={'tree-row' + (branch || target ? '' : ' leaf')} draggable={draggable}
         data-drop-state={hint?.state} onDragStart={event => startDrag(event, node)} onDragEnd={endDrag}
         onDragOver={event => hoverTarget(event, node)} onDragLeave={event => leaveTarget(event, node)} onDrop={event => drop(event, node)}
         onContextMenu={event => {
@@ -254,7 +193,7 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
           const button = event.currentTarget.querySelector<HTMLButtonElement>('.tree-more');
           if (button) openMenu(node, button, event.clientX || event.clientY ? {x: event.clientX, y: event.clientY} : undefined);
         }}>
-        {branch && <button className="disclosure" aria-expanded={expanded}
+        {(branch || target) && <button className="disclosure" aria-expanded={expanded}
           aria-label={(expanded ? 'Collapse ' : 'Expand ') + node.name} onClick={() => toggle(node.id)}>
           {expanded ? '▾' : '▸'}
         </button>}
@@ -274,17 +213,32 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
         {hint && <span className="tree-drop-preview">{transferLabels[hint.mode].action}{hint.state === 'denied' ? ' unavailable' : ''}</span>}
       </div>
       {branch && expanded && <ul>{branch.map(row)}</ul>}
-      {node.type === 'team' && expanded && memberGroup(node)}
+      {target && expanded && <ul><li>
+        <Link className="tree-target-link" to={'/nodes/' + encodeURIComponent(target.id)}
+          draggable={false} aria-label={'Open target ' + target.name} onClick={event => {
+            if (event.button !== 0 || event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
+            event.preventDefault();
+            let parent = target.parentId;
+            while (parent) {
+              expand(parent);
+              parent = index.get(parent)?.parentId ?? null;
+            }
+            choose(target.id);
+          }}>
+          <span aria-hidden="true" className={'node-symbol type-' + target.type} data-state={target.status} />
+          {target.name}
+        </Link>
+      </li></ul>}
     </li>;
   }
   return <>
     <p className="tree-notice" role="status">{notice || (busy && !dialog ? 'Working…' : '')}</p>
     <ul id="nodes" aria-label="Nodes">{children.get(null)?.map(row)}</ul>
     <p id="tree-empty" hidden={nodes.length > 0}>No nodes available.</p>
-    {menu && menuNode && (!menu.memberTeamId || memberTeam) && <NodeTreeMenu
-      key={menu.id + (menu.memberTeamId ?? '')} node={menuNode} memberTeam={memberTeam} x={menu.x} y={menu.y} checks={checks}
+    {menu && menuNode && <NodeTreeMenu
+      key={menu.id} node={menuNode} x={menu.x} y={menu.y} checks={checks}
       transfers={menuTransfers} close={closeMenu} openDialog={action => {
-        setDialog({source: menuNode, action, memberTeam});
+        setDialog({source: menuNode, action});
         closeMenu(false);
       }} lifecycle={(request, command) => {
         closeMenu(true);
@@ -294,13 +248,9 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
           await refreshAfterAction();
         });
       }} />}
-    {dialog && <TreeActionDialog source={index.get(dialog.source.id) ?? dialog.source} action={dialog.action} memberTeam={dialog.memberTeam && (index.get(dialog.memberTeam.id) ?? dialog.memberTeam)}
+    {dialog && <TreeActionDialog source={index.get(dialog.source.id) ?? dialog.source} action={dialog.action}
       index={index} checks={checks}
       busy={busy} close={closeDialog} run={run} transfer={transfer} refresh={refreshAfterAction}
-      memberRemoved={async (member, team) => {
-        setNotice(`Removed ${member.name} from ${team.name}.`);
-        await refreshAfterAction();
-      }}
       deleted={async (source, {warnings}) => {
         setNotice(warnings.length ? deleteWarnings(warnings, source) : 'Deleted ' + source.name + '.');
         await refreshAfterAction();

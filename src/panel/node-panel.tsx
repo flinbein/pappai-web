@@ -9,6 +9,7 @@ import {ManifestEditor,type Template} from './app-manifest';
 import {manifestInputSchema} from './schema-contracts';
 import {propsOf} from './schema-draft';
 import {UserEnv} from './user-env';
+import { UserRecoveryEmail } from './user-recovery-email';
 import { AppManagement } from './app-management';
 import { canCreate, choices, CreateNode } from './create-node';
 import { FeatureLinks, Method } from './features';
@@ -76,6 +77,11 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
       .catch(e=>{if(active){setOptions(undefined);setOptionsError(errorMessage(e));}});
     return ()=>{active=false;};
   },[id,manageApp,catalog,revision,runnerRevision]);
+  const getRecoveryEmail = catalog?.['$.user.recovery.email.get'];
+  const setRecoveryEmail = catalog?.['$.user.recovery.email.set'];
+  const canReadRecoveryEmail = getRecoveryEmail?.type === 'method';
+  const canUpdateRecoveryEmail = setRecoveryEmail?.type === 'method';
+  const showRecoveryEmail = type === 'user' && (canReadRecoveryEmail || canUpdateRecoveryEmail);
   const manageProfile = supports(catalog, '$.profile');
   const setPermissions = catalog?.['$.permissions.set'];
   const editPermissions = supports(catalog, '$.permissions') && setPermissions?.type === 'method';
@@ -121,6 +127,10 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
         subscriptions={catalog['$.subscriptions.set']?()=>chooseAction('methods/'+encodeURIComponent('$.subscriptions.set')):undefined}/>;
     }
     if (segments.length === 1) {
+      if (section === 'recovery-email' && showRecoveryEmail) {
+        return <UserRecoveryEmail id={id} getVersion={canReadRecoveryEmail ? getRecoveryEmail.version : undefined}
+          setVersion={canUpdateRecoveryEmail ? setRecoveryEmail.version : undefined} />;
+      }
       if(section==='environment' && type==='user' && catalog['$.user.env.list']) return <UserEnv id={id}/>;
       if(section==='options' && manageApp) return options ? <OptionsEditor id={id} options={options} saved={saved}/> :
         <p role="status">{optionsError||'Loading options…'}</p>;
@@ -171,12 +181,13 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
         <Action id="lifecycle-stop" className="secondary" disabled={status === 'stopped' || status === 'stopping'}
           feedback={setError} run={() => changeLifecycle('stop')}>Stop</Action>
       </div></section>}
-      {(createChoices.length > 0 || chat || manageProfile || manageRunners || editPermissions || cliShortcuts.length > 0) && <section id="actions">
+      {(createChoices.length > 0 || chat || manageProfile || manageRunners || editPermissions || showRecoveryEmail || cliShortcuts.length > 0) && <section id="actions">
         <h2>Actions</h2>
         <ul className="action-list">
           {chat && <li><NodeActionLink {...navigation} id="show-chat" path="chat">Chat</NodeActionLink></li>}
           {manageProfile && <li><NodeActionLink {...navigation} id="show-profile" path="profile">Profile settings</NodeActionLink></li>}
           {manageRunners && <li><NodeActionLink {...navigation} id="show-runners" path="runners">Manage runners</NodeActionLink></li>}
+          {showRecoveryEmail && <li><NodeActionLink {...navigation} path="recovery-email">Recovery email</NodeActionLink></li>}
           {editPermissions && <li><NodeActionLink {...navigation} path="permissions">Edit permissions</NodeActionLink></li>}
           {cliShortcuts.map(([method]) =>
             <li key={method}><NodeActionLink {...navigation} cliMethod={method} path={'methods/' + encodeURIComponent(method)}>{method}</NodeActionLink></li>)}

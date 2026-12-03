@@ -26,7 +26,8 @@ for (const [fixture, title, reducedMotion] of [
   ['app-desktop','Desktop Custom JSON opens a usable Monaco editor with the manifest'],
   ['app-template','Manifest preview, hidden values, secret references, file listing and staged option changes'],
   ['catalog', 'Feature tree, mobile navigation, interface versions and TEAM permission modes'],
-  ['tree', 'Tree menu, permission-filtered destinations, modifier drops and force deletion'],
+  ['tree', 'Tree actions, membership targets, USER recovery email and force deletion'],
+  ['auth', 'Passkey sign-in, email recovery and one-time registration links'],
 ]) test(title, {
   skip: chrome ? false : 'Set PAPPAI_CHROME_BIN to run this Chromium test',
 }, async t => {

@@ -16,9 +16,9 @@ Choose a terminal theme when launching a tab or change it live with the palette 
 
 For a new TEAM, **Node permissions** previews the default rules for managing descendants and creating immediate children. Leave **Team folder** empty to use the controller's default. Enter a folder to include a file write rule, or choose **Custom rules** to edit the JSON. An explicit `[]` gives the TEAM an empty rule list. **No restrictions** sets local rules to `null` and is also available under **Edit permissions** for an existing node. Review the JSON and submit the form to apply it. An APP needs an unrestricted permission path to the workspace to act as an administrator.
 
-Generated forms show a selector for `anyOf` alternatives, including alternatives inside objects and arrays. The selector uses schema titles or labels derived from the alternatives, with numbered options when a label cannot distinguish them. Switching alternatives keeps each draft while the form is open. Existing values open in the first matching form alternative or in a JSON editor if no matching alternative can be shown as fields. The complete input schema is checked when you submit the form.
+Generated forms show a selector for `anyOf` and `oneOf` alternatives, including alternatives inside objects and arrays. The selector uses schema titles or labels derived from the alternatives, such as a fixed `type` value, with numbered options when a label cannot distinguish them. Switching alternatives keeps each draft while the form is open. Existing values open in the first matching form alternative for `anyOf` or the unique match for `oneOf`. A JSON editor is available when a value cannot be shown as fields. The complete input schema is checked when you submit the form.
 
-Generated forms also follow local `$ref` links, such as `#/$defs/address`. This works for fields, array items and `anyOf` alternatives. External or unresolved references use a JSON editor. Recursive sections can be added as needed.
+Generated forms also follow local `$ref` links, such as `#/$defs/address`. This works for fields, array items and schema alternatives. External or unresolved references use a JSON editor. Recursive sections can be added as needed.
 
 ## Agent chat
 

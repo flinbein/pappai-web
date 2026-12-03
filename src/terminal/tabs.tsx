@@ -280,10 +280,6 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
     pip.current?.close();
   }, []);
 
-  const latestTabs = useRef(tabs);
-  const chooseLatestTab = useRef(chooseTab);
-  useLayoutEffect(() => {latestTabs.current = tabs; chooseLatestTab.current = chooseTab;});
-
   async function showPictureInPicture(tab: TerminalTab) {
     if (pip.current?.id === tab.id) return;
     closePictureInPicture();
@@ -293,11 +289,6 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
         if (request === pipRequest.current) {
           pip.current = null;
           setPipId(undefined);
-        }
-      }, () => {
-        if (request === pipRequest.current) {
-          const current = latestTabs.current.find(item => item.id === tab.id);
-          if (current) chooseLatestTab.current(current);
         }
       });
       if (request !== pipRequest.current) { result.close(); return; }

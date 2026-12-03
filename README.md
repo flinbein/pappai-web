@@ -18,6 +18,8 @@ For a new TEAM, **Node permissions** previews the default rules for managing des
 
 Generated forms show a selector for `anyOf` alternatives, including alternatives inside objects and arrays. The selector uses schema titles or labels derived from the alternatives, with numbered options when a label cannot distinguish them. Switching alternatives keeps each draft while the form is open. Existing values open in the first matching form alternative or in a JSON editor if no matching alternative can be shown as fields. The complete input schema is checked when you submit the form.
 
+Generated forms also follow local `$ref` links, such as `#/$defs/address`. This works for fields, array items and `anyOf` alternatives. External or unresolved references use a JSON editor. Recursive sections can be added as needed.
+
 ## Agent chat
 
 Selecting a node with compatible send and history methods opens its chat. Send a message using **Send message** or Ctrl+Enter (Cmd+Enter on macOS). An accepted message with a message ID shows **Queued** in the sending pane until that ID appears in shared history. Agents that omit the ID show a brief **Queued** notice. Assistant replies support Markdown, including a **Copy code** button on code blocks. Links to paths under `/workspace` open through the authenticated file browser. Expand an event to read its payload. Use a fenced `mermaid` block in an agent reply to show a flowchart, state, sequence, class, ER, or XY diagram. If rendering fails, the chat shows the source and its copy button.

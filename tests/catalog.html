@@ -34,8 +34,9 @@
       ].join('\n')},
       'guide.shell':{...feature('cli','Launch shell'),schema:{input:{type:'object',additionalProperties:false}}},
       'guide.pipe':{...feature('method','Use pipes'),pipe:true},
-      'guide.variant':{...feature('method','Use an alternative'),schema:{input:{maxLength:5,anyOf:[
-        {title:'Text',type:'string'},{type:'number',maximum:4},{type:'number',minimum:5},
+      'guide.variant':{...feature('method','Use an alternative'),schema:{input:{maxLength:5,
+        $defs:{text:{title:'Text',type:'string'},large:{type:'number',minimum:5}},anyOf:[
+        {$ref:'#/$defs/text'},{type:'number',maximum:4},{$ref:'#/$defs/large'},
       ]}}},
       'guide.empty':{...feature('method','Launch with no input'),terminal:true,schema:{input:{const:{}}}},
       'guide.both':{...feature('method','Use a TTY or pipes'),terminal:true,pipe:true,schema:{input:{type:'object',

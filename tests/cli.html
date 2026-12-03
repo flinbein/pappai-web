@@ -93,6 +93,13 @@
     const path = location.pathname, historyKey = history.state.key, length = history.length;
     const cli = '.terminal-cli-form ';
     await wait(() => el(cli+'#terminal-command'),'CLI form');
+    const cliInput = el(cli+'#terminal-command');
+    const beforeTheme = getComputedStyle(cliInput).backgroundColor;
+    all(cli+'.launch-themes button').find(button => button.textContent.includes('Catppuccin Latte')).click();
+    await wait(() => el(cli+'.launch-themes summary').textContent.includes('Catppuccin Latte'),'CLI theme selection');
+    assert(getComputedStyle(cliInput).backgroundColor === beforeTheme && beforeTheme === 'rgb(255, 255, 255)',
+      'CLI fields retain the standard RPC appearance when the terminal theme changes');
+    all(cli+'.launch-themes button').find(button => button.textContent.includes('Pappai')).click();
     assert(!el('#start-admin-terminal') && el('.cli-launch-context').textContent.includes(profile.id),'action context');
     await click(cli+'.cli-reference > summary');
     await click(cli+'#schema-block > summary');
@@ -155,10 +162,17 @@
     const background=getComputedStyle(preview).backgroundColor;
     await launch(2,shellForm+'#start-terminal');
     assert(sockets[1].sandbox && JSON.stringify(sockets[1].request.argv)==='["/bin/sh"]','Run opens a sandboxed shell');
-    assert(getComputedStyle(selection(2).closest('li')).backgroundColor===background,'terminal row uses its selected theme');
+    assert(getComputedStyle(selection(2).closest('li')).backgroundColor!==background,'terminal tree uses workspace colors');
+    const indicator = el('.terminal-drawer-leading .terminal-drawer-status');
+    assert(indicator?.dataset.state === 'connecting' && indicator.querySelector('[role=img]'), 'header shows session status');
+    if (mobile) assert(indicator.previousElementSibling?.getAttribute('aria-label')==='Show terminal list',
+      'status follows the mobile back button');
+    const header = el('.terminal-drawer-header').getBoundingClientRect();
+    const title = el('.terminal-drawer-header strong').getBoundingClientRect();
+    assert(Math.abs((header.left+header.right-title.left-title.right)/2)<2,'terminal title is centered');
     const status=selection(2).querySelector('.terminal-tab-dot');
     sockets[1].emit({exitCode:5});
-    await wait(() => selection(2)?.dataset.state==='nonzero','nonzero exit');
+    await wait(() => selection(2)?.dataset.state==='nonzero' && indicator.dataset.state==='nonzero','nonzero exit');
     assert(status.getAnimations().length===(motion ? 1 : 0),'status pulse follows motion preference');
     if (mobile) await click('[aria-label="Show terminal list"]');
     await click('[data-close-terminal="1"]');
@@ -189,6 +203,16 @@
     replyToEnv();
     await launch(5,shellForm+'#start-terminal');
     assert(sockets[4].request.argv.join(' ')==='/bin/sh -l','late environment response preserves typed input');
+    const panel = el('.drawer-terminal');
+    await click('.terminal-drawer-header [aria-label="Hide terminal"]');
+    assert(motion ? panel.hasAttribute('data-exiting') : panel.hidden,'hide animation follows motion preference');
+    await wait(() => panel.hidden,'hide animation completes');
+    assert(sockets[4].readyState===1,'hiding leaves the terminal connected');
+    await click('#terminal-tab-5');
+    await wait(() => active(),'terminal reopens');
+    await click('.terminal-drawer-header [aria-label="Close terminal"]');
+    assert(motion ? panel.hasAttribute('data-exiting') : panel.hidden,'close animation follows motion preference');
+    await wait(() => panel.hidden && sockets[4].readyState===3,'close animation removes the terminal');
     document.querySelector('output').textContent='pass';
   } catch(error) {document.querySelector('output').textContent=error.stack;}
   finally {await nativeFetch('/test-finished');}

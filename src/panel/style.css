@@ -6,7 +6,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; }
-@scope (#root) to (.terminal-column, .managed-terminal, .terminal-outlet, .json-editor) {
+@scope (#root) to (.terminal-column, .managed-terminal, .json-editor) {
 h1,h2,p { margin: 0 0 .9rem; }
 h1 { font-size: clamp(1.8rem,3vw,2.45rem); line-height: 1.15; letter-spacing: -.035em; overflow-wrap: anywhere; }
 h2 { font-size: 1.13rem; font-weight: 650; }
@@ -149,9 +149,7 @@ dialog::backdrop { background: #142b3b70; }
   .tools { padding-bottom:max(.5rem,env(safe-area-inset-bottom)); }
 }
 
-.terminal-portal,.terminal-outlet { height:100%; min-height:0; }
-.cli-action-column { padding:0; overflow:hidden; display:flex; flex-direction:column; }
-.cli-action-column .terminal-outlet { flex:1; height:auto; min-width:0; contain:size; }
+.terminal-outlet { min-width:0; }
 
 .json-editor { height:clamp(12rem,34vh,24rem); width:100%; margin:.35rem 0 1rem; border:1px solid #97abb8; }
 .json-field { margin:.85rem 0; }
@@ -236,4 +234,8 @@ dialog::backdrop { background: #142b3b70; }
   #workspace:has(> .terminal-drawer .drawer-terminal[data-swipe=tree]) > .directory {
     display:flex; grid-column:1; grid-row:2; visibility:visible; pointer-events:none;
   }
+}
+
+#workspace:has(> .terminal-drawer .drawer-terminal[data-exiting]) > :is(.node-column,.action-column,.breadcrumbs) {
+  visibility:visible; pointer-events:none;
 }

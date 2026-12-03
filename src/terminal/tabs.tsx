@@ -107,6 +107,7 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
   const pip = useRef<{id:number; close():void} | null>(null);
   const pipRequest = useRef(0);
   const frame = useRef<HTMLDivElement>(null);
+  const exiting = useRef<Animation | null>(null);
   const launches = useRef(new Map<string,{routeKey: string; navigation: number; interaction: number}>());
   const interaction = useRef(0);
   const nextId = useRef(1);
@@ -124,6 +125,31 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
     setLaunchVisible(false);
     onHide();
   }
+
+  function animateExit(after: () => void) {
+    const panel = frame.current;
+    if (!drawerOpen || !panel || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      after();
+      return;
+    }
+    exiting.current?.finish();
+    panel.dataset.exiting = '';
+    const animation = panel.animate(
+      [{transform:'translateX(0)',opacity:1}, {transform:'translateX(-1.25rem)',opacity:0}],
+      {duration:150,easing:'ease-in',fill:'forwards'},
+    );
+    exiting.current = animation;
+    void animation.finished.then(() => {
+      if (exiting.current === animation) {
+        exiting.current = null;
+        delete panel.dataset.exiting;
+      }
+      animation.cancel();
+      after();
+    }, () => {});
+  }
+
+  useLayoutEffect(() => () => exiting.current?.cancel(), []);
 
   function closePictureInPicture() {
     pipRequest.current++;
@@ -188,13 +214,19 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
   function removeTabs(items: TerminalTab[], confirmation?: string) {
     if (confirmation && items.some(live) && !window.confirm(confirmation)) return;
     const ids = new Set(items.map(item => item.id));
-    if (pip.current && ids.has(pip.current.id)) closePictureInPicture();
-    if (port) post({type:'terminal.remove',ids:[...ids]});
-    else setTabs(previous => previous.filter(item => !ids.has(item.id)));
-    if (selected !== undefined && ids.has(selected)) {
-      setSelected(undefined);
-      hide();
+    const wasSelected = selected !== undefined && ids.has(selected);
+    const intent = interaction.current;
+    function finish() {
+      if (pip.current && ids.has(pip.current.id)) closePictureInPicture();
+      if (port) post({type:'terminal.remove',ids:[...ids]});
+      else setTabs(previous => previous.filter(item => !ids.has(item.id)));
+      if (wasSelected && intent === interaction.current) {
+        setSelected(undefined);
+        hide();
+      }
     }
+    if (wasSelected && !launchVisible) animateExit(finish);
+    else finish();
   }
 
   const remove = (tab: TerminalTab) => removeTabs([tab],'Close this terminal and end its running process?');
@@ -248,6 +280,10 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
     pip.current?.close();
   }, []);
 
+  const latestTabs = useRef(tabs);
+  const chooseLatestTab = useRef(chooseTab);
+  useLayoutEffect(() => {latestTabs.current = tabs; chooseLatestTab.current = chooseTab;});
+
   async function showPictureInPicture(tab: TerminalTab) {
     if (pip.current?.id === tab.id) return;
     closePictureInPicture();
@@ -257,6 +293,11 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
         if (request === pipRequest.current) {
           pip.current = null;
           setPipId(undefined);
+        }
+      }, () => {
+        if (request === pipRequest.current) {
+          const current = latestTabs.current.find(item => item.id === tab.id);
+          if (current) chooseLatestTab.current(current);
         }
       });
       if (request !== pipRequest.current) { result.close(); return; }
@@ -339,7 +380,7 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
 
   function row(tab: TerminalTab, actions: boolean) {
     const title = tab.title || tab.program;
-    return <li key={tab.id} className="terminal-tree-row" style={themeStyle(tab.theme)} data-selected={selected === tab.id}>
+    return <li key={tab.id} className="terminal-tree-row" data-selected={drawerOpen && !launchVisible && selected === tab.id}>
       <button id={actions ? 'terminal-tab-' + tab.id : undefined} type="button" className="terminal-tab" data-terminal={tab.id}
         data-state={tab.state} title={title} aria-current={drawerOpen && !launchVisible && selected === tab.id || undefined}
         onClick={() => chooseTab(tab)}>
@@ -352,7 +393,7 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
 
   const tree = sidebar && createPortal(<>
     <div className="terminal-tree-toolbar"><button id="new-terminal" type="button" aria-label="New terminal" title="New terminal"
-      style={themeStyle(launchTheme)} onClick={showLaunch}>+ <span>New terminal</span></button></div>
+      onClick={showLaunch}>+ <span>New terminal</span></button></div>
     <ul className="terminal-tree" aria-label="Terminals">
       {tabs.filter(tab => !tab.group).map(tab => row(tab,true))}
       {[...groups].map(([group,items]) => {
@@ -370,7 +411,7 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
   </>,sidebar);
 
   const action = slot?.action;
-  const cliForm = slot && action && createPortal(<div className="terminal-cli-form" style={themeStyle(launchTheme)}>
+  const cliForm = slot && action && createPortal(<div className="terminal-cli-form">
     <LaunchForm action={action} idPrefix={launchVisible ? 'cli-' : ''} startLabel="Run" visible={cliVisible && !drawerOpen}
       user={user} theme={launchTheme} chooseTheme={chooseTheme} canRunAsAdministrator={canChooseSandbox} start={launch}/>
     {!!groups.get(groupId(action))?.length && <ul className="terminal-tree" aria-label="Sessions for this method">
@@ -378,15 +419,29 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
     </ul>}
   </div>,slot.element,slot.entryKey);
 
+  const sessionShown = !!active && !launchVisible;
+  const showFullscreen = sessionShown && document.fullscreenEnabled && active.state !== 'failed';
+  const actionCount = 1 + Number(sessionShown) + Number(showFullscreen) +
+    Number(sessionShown && pipSupported && active.state !== 'failed' && !active.outputPrompt);
   const drawerView = drawer && createPortal(<div ref={frame} className="terminal-workspace drawer-terminal" hidden={!drawerOpen}>
-    <header className="terminal-drawer-header" style={themeStyle(launchVisible ? launchTheme : active?.theme ?? launchTheme)}>
+    <header className="terminal-drawer-header" style={{
+      ...themeStyle(launchVisible ? launchTheme : active?.theme ?? launchTheme),
+      '--terminal-actions-width':actionCount*2+'rem',
+    } as CSSProperties}>
+      <div className="terminal-drawer-leading">
       {narrow && <button type="button" aria-label="Show terminal list" title="Show terminal list" onClick={onShowTree}>‹</button>}
-      <span className="terminal-drawer-group">{active && !launchVisible ? groupLabel(active) : 'Shell'}</span>
-      <strong title={active?.title}>{active && !launchVisible ? active.title || active.program : 'New terminal'}</strong>
+      {sessionShown && <span className="terminal-tab terminal-drawer-status" data-state={active.state}>
+        <TerminalStatusIcon key={active.id} state={active.state} label={active.detail}/>
+      </span>}
+      <span className="terminal-drawer-group">{sessionShown ? groupLabel(active) : 'Shell'}</span></div>
+      <strong title={active?.title || active?.program}>{active && !launchVisible ? active.title || active.program : 'New terminal'}</strong>
       <div className="terminal-drawer-actions">
-        <button type="button" aria-label="Hide terminal" title="Hide terminal" onClick={hide}>_</button>
+        <button type="button" aria-label="Hide terminal" title="Hide terminal" onClick={() => {
+          const intent = interaction.current;
+          animateExit(() => { if (intent === interaction.current) hide(); });
+        }}>_</button>
         {active && !launchVisible && <>{pipButton(active)}
-          {document.fullscreenEnabled && active.state !== 'failed' && <button type="button" aria-label="Enter fullscreen" title="Enter fullscreen"
+          {showFullscreen && <button type="button" aria-label="Enter fullscreen" title="Enter fullscreen"
             onClick={() => frame.current?.querySelector<HTMLButtonElement>('.terminal-frame:not([hidden]) [data-control="fullscreen"]')?.click()}>⛶</button>}
           <button type="button" aria-label="Close terminal" title="Close terminal" onClick={() => remove(active)}>×</button>
         </>}

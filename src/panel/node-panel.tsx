@@ -202,7 +202,7 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
       <FeatureLinks {...navigation} />
       {!action && <p id="node-error" role="alert">{error || catalogError}</p>}
     </section>
-    {action && <section className={'action-column' + ((section === 'features' && streamed(contract || undefined) || selectedTemplate?.type==='cli') ? ' cli-action-column' : '')} aria-label="Node action">
+    {action && <section className="action-column" aria-label="Node action">
       {renderAction()}
       <p id="node-error" role="alert">{error || catalogError}</p>
     </section>}

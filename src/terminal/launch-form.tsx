@@ -111,7 +111,7 @@ export function LaunchForm({action, idPrefix = '', startLabel, visible, user, th
       {argv:administrator && commandDraft===undefined?[defaultShell]:words,env:variables,...routing};
     start(command,!action && !administrator);
   }}>
-    {action && <header className="cli-launch-context"><strong>{action.method}</strong><code>{action.node}</code></header>}
+    {action && <header className="cli-launch-context"><h2>{action.method}</h2><code>{action.node}</code></header>}
     {action?.feature && <details className="cli-reference">
       <summary>Documentation</summary>
       <FeatureReference feature={action.feature}/>
@@ -159,7 +159,7 @@ export function LaunchForm({action, idPrefix = '', startLabel, visible, user, th
       <ThemeChoices value={theme} choose={chooseTheme}/>
     </details>
     {issues.length > 0 && <ul className="launch-issues" role="status">{issues.map((issue,i) => <li key={i}>{issue.message}</li>)}</ul>}
-    <div className="terminal-launch-actions">
+    <div className={action ? "app-actions" : "terminal-launch-actions"}>
       <button id={idPrefix + 'start-terminal'} type="submit" disabled={issues.length > 0}>{startLabel}</button>
       {!action && canRunAsAdministrator && <button id="start-admin-terminal" type="submit" disabled={issues.length > 0}
         title="Saved user environment variables are not applied. Uses /bin/sh unless you edit the command.">Run as administrator</button>}

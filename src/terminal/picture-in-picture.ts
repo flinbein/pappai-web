@@ -2,7 +2,7 @@ import {openTerminal, defaultFontSize, type TerminalSession} from './session';
 import {themeStyle, themes} from './themes';
 import type {TerminalEvent, TerminalRequest} from './protocol';
 
-type PictureInPicture = {requestWindow(options: {width: number; height: number}): Promise<Window>};
+type PictureInPicture = {requestWindow(options: {width: number; height: number; disallowReturnToOpener: boolean}): Promise<Window>};
 
 function pictureInPicture() {
   return (window as Window & {documentPictureInPicture?: PictureInPicture}).documentPictureInPicture;
@@ -12,8 +12,8 @@ export function canOpenTerminalPictureInPicture() {
   return !matchMedia('(pointer: coarse)').matches && !!pictureInPicture();
 }
 
-export async function openTerminalPictureInPicture(id: number, connect: () => MessagePort | undefined, onClose: () => void) {
-  const pip = await pictureInPicture()!.requestWindow({width: 660, height: 360});
+export async function openTerminalPictureInPicture(id: number, connect: () => MessagePort | undefined, onClose: () => void, onReturn: () => void) {
+  const pip = await pictureInPicture()!.requestWindow({width: 660, height: 360, disallowReturnToOpener: true});
   let port: MessagePort | undefined;
   try {
     port = connect();
@@ -31,6 +31,11 @@ export async function openTerminalPictureInPicture(id: number, connect: () => Me
   }
   doc.body.className = 'terminal-pip';
   const heading = doc.createElement('header');
+  const label = doc.createElement('span');
+  const returnButton = doc.createElement('button');
+  returnButton.type = 'button';
+  returnButton.textContent = 'Back to tab';
+  heading.append(label, returnButton);
   const screen = doc.createElement('div');
   screen.className = 'terminal-pip-screen';
   doc.body.append(heading, screen);
@@ -50,6 +55,12 @@ export async function openTerminalPictureInPicture(id: number, connect: () => Me
     onClose();
   }
   pip.addEventListener('pagehide', cleanup, {once:true});
+  pip.addEventListener('resize', () => terminal?.resize());
+  returnButton.addEventListener('click', () => {
+    window.focus();
+    onReturn();
+    close();
+  });
   connection.onmessage = ({data}: MessageEvent<TerminalEvent | {type:'panel.expired'}>) => {
     if (data.type === 'panel.expired') { close(); return; }
     if (data.type !== 'terminal.registry') return;
@@ -84,7 +95,7 @@ export async function openTerminalPictureInPicture(id: number, connect: () => Me
     for (const [key, value] of Object.entries(themeStyle(entry.theme))) {
       if (key.startsWith('--')) doc.body.style.setProperty(key,String(value));
     }
-    doc.title = heading.textContent = entry.title || entry.program;
+    doc.title = label.textContent = entry.title || entry.program;
     terminal.updateRunning?.(live);
   };
   connection.addEventListener('close', close, {once:true});

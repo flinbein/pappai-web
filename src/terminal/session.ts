@@ -117,9 +117,9 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: str
     if (/^F\d+$/.test(event.key) || ['Delete', 'Insert'].includes(event.key)) clearModifiers();
     return true;
   });
-  const view = screen.ownerDocument.defaultView ?? window;
+  const view = (screen.ownerDocument.defaultView ?? window) as Window & typeof globalThis;
   let resizeFrame = 0;
-  const observer = new ResizeObserver(() => {
+  const observer = new view.ResizeObserver(() => {
     if (resizeFrame) return;
     resizeFrame = view.requestAnimationFrame(() => {resizeFrame = 0; resize();});
   });

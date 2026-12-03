@@ -8,6 +8,7 @@ import { sessionMeasurement, sessionSize, useChatMeasurement } from './chat-meas
 import { MarkdownContent } from './markdown-content';
 import { Action, useMounted } from './controls';
 import { snapshotReader } from './refresh-snapshot';
+import { draftKey, removeSavedDraft, savedDraftRevision, useSessionDraft } from './session-drafts';
 import { usePappaiEvent } from './use-pappai-event';
 import './chat.css';
 
@@ -40,7 +41,9 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, permissionRevisi
   const [olderBusy, setOlderBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
-  const [input, setInput] = useState('');
+  const messageDraftKey = draftKey(user, id);
+  const [messageDraft, setInput] = useSessionDraft<string>(messageDraftKey);
+  const input = messageDraft ?? '';
   const [details, setDetails] = useState<'session' | 'context'>();
   const [status, setStatus] = useState<Activity>();
   const [historyError, setHistoryError] = useState('');
@@ -211,15 +214,17 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, permissionRevisi
 
   async function send() {
     if (!input.trim() || sending || !history.initialized || unavailable) return;
+    const draftRevision = savedDraftRevision(messageDraftKey);
     setSending(true);
     setActionError('');
     try {
       const result = await call<{accepted:boolean; messageId?:string}>(id, 'agent.sendMessage', {input}, catalog['agent.sendMessage'].version);
-      if (!mounted.current) return;
       if (result?.accepted !== true || (result.messageId !== undefined && (typeof result.messageId !== 'string' || !result.messageId))) throw Error('The agent returned an invalid message acknowledgement.');
+      removeSavedDraft(messageDraftKey, draftRevision);
+      if (!mounted.current) return;
       if (result.messageId) history.acknowledge(result.messageId, input);
       else setQueuedNotice(current => current + 1);
-      setInput(current => current === input ? '' : current);
+      setInput(current => current === input ? undefined : current);
       redraw();
       refresh();
       refreshStatus();
@@ -314,7 +319,7 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, permissionRevisi
         </dl>
       </div> : modelSettings.open ? modelSettings.editor : <form id="send-message" onSubmit={event => { event.preventDefault(); void send(); }}>
         <textarea id="message" rows={3} value={input} placeholder="Message to agent" aria-label="Message to agent"
-          onChange={event => setInput(event.target.value)}
+          onChange={event => setInput(event.target.value || undefined)}
           onKeyDown={event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }}/>
         <button type="submit" className="chat-send" aria-label={sending ? 'Sending message' : 'Send message'}
           title="Send message" disabled={!input.trim() || sending || !history.initialized || unavailable}>➤</button>

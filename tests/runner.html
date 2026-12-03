@@ -90,12 +90,14 @@
     Object.getOwnPropertyDescriptor(prototype, 'value').set.call(node,value);
     node.dispatchEvent(new Event(select ? 'change' : 'input', {bubbles:true}));
   }
-  const link = method => '[data-action="methods/%24.runners.' + method + '"]';
+  const link = method => '[data-action="features/%24.runners.' + method + '"]';
   const status = text => wait(() => el('#runner-status')?.textContent.includes(text), text);
   try {
-    history.replaceState(null, '', '/nodes/~/methods/%24.runners.add');
+    history.replaceState(null, '', '/nodes/~/methods/%24.runners.add?source=bookmark#schema-block');
     await import('../src/panel/main.tsx');
     await awaitEl('#method-call');
+    await wait(() => location.pathname === '/nodes/~/features/%24.runners.add', 'legacy URL redirects to the feature');
+    assert(location.search === '?source=bookmark' && location.hash === '#schema-block','legacy URL keeps its query and fragment');
     assert(el('.action-column h2').textContent === '$.runners.add' && !el('#runner-installer') && !el('#feature')
       && !el('#feature-doc') && !el('#feature-description'), 'direct runner method route must show only the generic caller');
     assert(JSON.parse(el('#feature-schema').textContent).input.type === 'object', 'generic runner method schema');

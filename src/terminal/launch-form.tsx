@@ -5,7 +5,8 @@ import {StdioFields} from './stdio-fields';
 import {ThemeChoices, type ThemeName} from './themes';
 import {FeatureReference} from '../panel/features';
 import {call} from '../panel/api';
-import {initialSchemaText, SchemaInput} from '../panel/schema-input';
+import {initialSchemaText, SchemaInput, type MethodInputDraft} from '../panel/schema-input';
+import {draftKey, useSessionDraft} from '../panel/session-drafts';
 
 const defaultShell = '/bin/sh';
 
@@ -45,7 +46,9 @@ export function LaunchForm({action, startLabel, visible, user, theme, chooseThem
   const validate = useMemo(() => inputValidator(schema), [schema]);
   const fixedInput = useMemo(() => onlyEmptyObject(schema,validate), [schema,validate]);
   const stream = action?.feature?.type === 'method';
-  const [draft, setDraft] = useState<string|undefined>(()=>action?.input===undefined?undefined:JSON.stringify(action.input,null,2));
+  const inputDraftKey = user && action && stream && action.input === undefined ? draftKey(user, action.node, action.method) : undefined;
+  const [draft, setDraft] = useSessionDraft<MethodInputDraft>(inputDraftKey,
+    action?.input === undefined ? undefined : {text:JSON.stringify(action.input, null, 2)});
   const [usePipe, setUsePipe] = useState(false);
   const [upload, setUpload] = useState<File>();
   const [stdio,setStdio]=useState<Stdio>({stdin:'keyboard',stdout:'screen'});
@@ -82,7 +85,7 @@ export function LaunchForm({action, startLabel, visible, user, theme, chooseThem
   if (showEnv && (env.length || envTouched)) input.env = variables;
   let methodInput: unknown = input;
   if (stream && !fixedInput) {
-    try { methodInput = JSON.parse(draft ?? initialSchemaText(schema)); }
+    try { methodInput = JSON.parse(draft?.text ?? initialSchemaText(schema)); }
     catch { issues.push({path:'#', message:'Enter valid JSON.'}); }
   }
   if (action) issues.push(...validate(methodInput));
@@ -112,7 +115,8 @@ export function LaunchForm({action, startLabel, visible, user, theme, chooseThem
       <summary>Documentation</summary>
       <FeatureReference feature={action.feature}/>
     </details>}
-    {stream && <SchemaInput label="Method input" schema={schema} value={draft} change={setDraft} compactJson/>}
+    {stream && <SchemaInput label="Method input" schema={schema} value={draft?.text}
+      change={(text,form)=>setDraft({text,form})} compactJson saveForm={!!inputDraftKey} savedForm={draft?.form}/>}
     {stream && action.feature?.pipe && action.feature.terminal &&
       <label>Mode<select value={pipe ? 'pipe' : 'terminal'} disabled={redirected} onChange={e => setUsePipe(e.target.value === 'pipe')}>
         <option value="terminal">Terminal</option><option value="pipe">Pipes</option>

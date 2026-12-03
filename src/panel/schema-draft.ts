@@ -36,6 +36,23 @@ type BranchDraft = Base & {kind:BranchKeyword;choices:unknown[];selected:number;
 type TextDraft = Base & {kind:'number'|'integer'|'json';text:string};
 type ScalarDraft = Base & {kind:'const'|'enum'|'boolean'|'string'|'null';value:unknown};
 export type Draft = ObjectDraft | ArrayDraft | BranchDraft | TextDraft | ScalarDraft;
+export type SavedDraft =
+  | {kind:'object'; fields:[string,SavedDraft][]}
+  | {kind:'array'; items:SavedDraft[]}
+  | {kind:BranchKeyword; selected:number; value:SavedDraft; previous:[number,SavedDraft][]}
+  | {kind:TextDraft['kind']; text:string}
+  | {kind:ScalarDraft['kind']; value:unknown};
+
+export function saveDraft(draft:Draft):SavedDraft {
+  switch(draft.kind) {
+    case 'object': return {kind:draft.kind,fields:draft.fields.map(field=>[field.name,saveDraft(field.value)])};
+    case 'array': return {kind:draft.kind,items:draft.items.map(saveDraft)};
+    case 'anyOf': case 'oneOf': return {kind:draft.kind,selected:draft.selected,value:saveDraft(draft.value),
+      previous:[...draft.previous].map(([index, value])=>[index,saveDraft(value)])};
+    case 'number': case 'integer': case 'json': return {kind:draft.kind,text:draft.text};
+    default: return {kind:draft.kind,value:draft.value};
+  }
+}
 export interface DraftIssue {path:string;message:string}
 const omitted = Symbol('omitted');
 let nextId=0;
@@ -139,21 +156,28 @@ export function selectBranch(draft:BranchDraft,selected:number,all:boolean):Bran
   return {...draft,selected,value,previous};
 }
 
-export function draftFor(schema:unknown,value:unknown=undefined,options:{all?:boolean; depth?:number; node?:SchemaNode}={}):Draft {
+export function draftFor(schema:unknown,value:unknown=undefined,options:{all?:boolean; depth?:number; node?:SchemaNode; saved?:SavedDraft}={}):Draft {
   const {all=true,depth=0}=options;
   let budget=400;
-  function build(source:unknown,value:unknown,level:number,sourceNode:SchemaNode|undefined):Draft {
+  function build(source:unknown,value:unknown,level:number,sourceNode:SchemaNode|undefined,saved?:SavedDraft):Draft {
     const {schema,node}=resolveLayout(source,sourceNode);
     const spec=record(schema)?schema:{};
     const base={id:++nextId,schema,depth:level,node};
     let kind=kindOf(schema);
     const fresh=value===undefined;
     if (fresh && kind!=='const' && Object.hasOwn(spec,'default')) value=spec.default;
-    if (level>=16 || --budget<0 || !fits(kind,value,spec)) kind='json';
+    if (saved?.kind==='json' || !saved && (level>=16 || --budget<0 || !fits(kind,value,spec))) kind='json';
+    const restored=saved?.kind===kind?saved:undefined;
     switch(kind) {
       case 'anyOf': case 'oneOf': {
         const choices=spec[kind] as unknown[];
         const nodes=node?.[kind];
+        if (restored?.kind==='anyOf' || restored?.kind==='oneOf') {
+          const branch=(index:number, draft:SavedDraft)=>build(choices[index],undefined,level+1,nodes?.[index],draft);
+          const selected=restored.selected;
+          return {...base,kind,choices,selected,value:branch(selected,restored.value),
+            previous:new Map(restored.previous.map(([index,draft])=>[index,branch(index,draft)]))};
+        }
         const selected=initialBranch(choices,nodes,kind,value);
         const child=build(choices[selected],value,level+1,nodes?.[selected]);
         return {...base,kind,choices,selected,value:child,previous:new Map()};
@@ -161,6 +185,9 @@ export function draftFor(schema:unknown,value:unknown=undefined,options:{all?:bo
       case 'object': {
         const existing=record(value)?value:{};
         const required=Array.isArray(spec.required)?spec.required.filter((v):v is string=>typeof v==='string'):[];
+        if (restored?.kind==='object') return {...base,kind,fields:restored.fields.map(([name,draft])=>({
+          name,required:required.includes(name),value:build(childSchema(schema,name),undefined,level+1,childNode(node,name),draft),
+        }))};
         const known=Object.keys(propsOf(spec));
         const keys=new Set([...known,...required,...Object.keys(existing)]);
         const fields=[...keys].flatMap(name=>{
@@ -174,19 +201,20 @@ export function draftFor(schema:unknown,value:unknown=undefined,options:{all?:bo
         return {...base,kind,fields};
       }
       case 'array': {
+        if (restored?.kind==='array') return {...base,kind,items:restored.items.map(draft=>build(spec.items,undefined,level+1,node?.items,draft))};
         const min=typeof spec.minItems==='number'?Math.max(0,Math.min(20,Math.floor(spec.minItems))):0;
         return {...base,kind,items:(Array.isArray(value)?value:Array.from({length:min})).map(item=>build(spec.items,item,level+1,node?.items))};
       }
-      case 'json': return {...base,kind,text:stringify(value)};
-      case 'number': case 'integer': return {...base,kind,text:value===undefined?'':String(value)};
+      case 'json': return {...base,kind,text:restored && 'text' in restored ? restored.text : stringify(value)};
+      case 'number': case 'integer': return {...base,kind,text:restored && 'text' in restored ? restored.text : value===undefined?'':String(value)};
       case 'const': return {...base,kind,value:spec.const};
       case 'null': return {...base,kind,value:null};
-      case 'boolean': return {...base,kind,value:value ?? false};
-      case 'string': return {...base,kind,value:value ?? ''};
-      case 'enum': return {...base,kind,value};
+      case 'boolean': return {...base,kind,value:restored && 'value' in restored ? restored.value : value ?? false};
+      case 'string': return {...base,kind,value:restored && 'value' in restored ? restored.value : value ?? ''};
+      case 'enum': return {...base,kind,value:restored && 'value' in restored ? restored.value : value};
     }
   }
-  return build(schema,value,depth,options.node ?? compiledNode(schema));
+  return build(schema,value,depth,options.node ?? compiledNode(schema),options.saved);
 }
 
 function isRecursiveField(schema:unknown,node:SchemaNode|undefined,parent:SchemaNode|undefined) {

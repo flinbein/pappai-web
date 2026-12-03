@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { errorMessage, formatJSON, rpc } from './api';
 import { initialSchemaText, readSchemaInput, SchemaInput } from './schema-input';
 import { rpcInputSchemas } from './schema-contracts';
-import type { DirectoryNode, Session } from './api';
+import type { Catalog, DirectoryNode, Session } from './api';
 import { Action, Form, Submit, useMounted } from './controls';
 import type { Feedback } from './controls';
 import { NodePanel } from './node-panel';
@@ -13,8 +13,10 @@ import { TerminalProvider, TerminalSlot } from './terminal-slot';
 import { usePappaiEvent } from './use-pappai-event';
 import { useEntryState } from './entry-state';
 import { WorkspaceTree } from './workspace-tree';
+import { pruneMethodDrafts, pruneNodeDrafts } from './session-drafts';
 
 type Pane = 'tree' | 'node' | 'action';
+const draftSweepInterval = 30 * 60 * 1000;
 const narrowScreen = matchMedia('(max-width: 45rem)');
 function subscribeWidth(notify: () => void) {
   narrowScreen.addEventListener('change', notify);
@@ -63,7 +65,14 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
   const navigate = useNavigate();
   const match = useMatch('/nodes/:nodeId/*');
   const selected = match?.params.nodeId ?? (location.pathname === '/' ? nodes[0]?.id : undefined);
-  const action = match ? location.pathname.split('/').slice(3).join('/').replace(/\/$/, '') : '';
+  const pathAction = match ? location.pathname.split('/').slice(3).join('/').replace(/\/$/, '') : '';
+  const legacyFeature = /^methods\/[^/]+$/.test(pathAction);
+  const action = legacyFeature ? 'features/' + pathAction.slice('methods/'.length) : pathAction;
+  useEffect(() => {
+    if (!legacyFeature || !selected || (history.state?.key ?? 'default') !== location.key) return;
+    void navigate({pathname:nodePath(selected) + '/' + action, search:location.search, hash:location.hash},
+      {replace:true, state:location.state});
+  }, [action, legacyFeature, selected, location, navigate]);
   const terminalRoute = location.pathname === '/terminal';
   const [live, setLive] = useState(false);
   const [view, patchView] = useEntryState();
@@ -113,6 +122,7 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
     snapshot => {
       if (!mounted.current) return;
       directory.current = snapshot;
+      if (session.user) pruneNodeDrafts(session.user, new Set(snapshot.map(node => node.id)));
       setNodes(snapshot);
       setDirectoryLoaded(true);
       if (preferred.current && selectCreated(snapshot)) return;
@@ -121,7 +131,38 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
         setCreationNotice('The node was created but is currently unavailable in the tree.');
       }
     },
-  ), [mounted, selectCreated]);
+  ), [mounted, selectCreated, session.user]);
+  useEffect(() => {
+    const user = session.user;
+    if (!directoryLoaded || !user) return;
+    let active = true;
+    let running = false;
+    async function sweep(account: string) {
+      if (running) return;
+      running = true;
+      try {
+        const nodes = new Set(directory.current.map(node => node.id));
+        for (const node of pruneNodeDrafts(account, nodes)) {
+          if (!active) return;
+          try {
+            const requestedAt = Date.now();
+            const catalog = await rpc<Catalog>('help', {node, features:true, description:false});
+            if (active) pruneMethodDrafts(account, node, catalog, requestedAt);
+          } catch { /* Retry cleanup after a successful catalog read. */ }
+        }
+      } finally {
+        running = false;
+      }
+    }
+    void sweep(user);
+    const timer = setInterval(() => {
+      void readDirectory().catch(() => {}).then(() => { if (active) void sweep(user); });
+    }, draftSweepInterval);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [directoryLoaded, readDirectory, session.user]);
   const refresh = useCallback(async (createdId?: string) => {
     if (!createdId) return readDirectory();
     if (!mounted.current) return;

@@ -12,7 +12,8 @@ import {UserEnv} from './user-env';
 import { UserRecoveryEmail } from './user-recovery-email';
 import { AppManagement } from './app-management';
 import { canCreate, choices, CreateNode } from './create-node';
-import { FeatureLinks, Method } from './features';
+import { FeatureLinks, FeatureReference, Method } from './features';
+import { EventLog } from './event-log';
 import { NodeActionLink } from './node-action-link';
 import { NodeCatalogProvider, useNodeCatalog } from './node-catalog';
 import { TerminalSlot } from './terminal-slot';
@@ -45,7 +46,7 @@ function decodeAction(action: string) {
 export function NodePanel(props: Props) {
   const runnerRevision = useContext(RunnerCatalogRevision);
   const revision = props.permissionRevision + (props.node.type === 'workspace' ? runnerRevision : 0);
-  return <NodeCatalogProvider key={props.node.id} id={props.node.id} revision={revision}>
+  return <NodeCatalogProvider key={props.node.id} id={props.node.id} user={props.user} revision={revision}>
     <NodePanelContent {...props} />
   </NodeCatalogProvider>;
 }
@@ -124,7 +125,7 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
       return <ManifestEditor key={action} id={id} user={user} kind={kind} runner={selectedTemplate?.runner} template={selectedTemplate?.template}
         title={selectedTemplate?.name??(kind==='file'?'From file':'Custom JSON')} status={status} saved={saved}
         schema={manifestInputSchema(catalog['$.app.manifest.set']?.schema?.input)}
-        subscriptions={catalog['$.subscriptions.set']?()=>chooseAction('methods/'+encodeURIComponent('$.subscriptions.set')):undefined}/>;
+        subscriptions={catalog['$.subscriptions.set']?()=>chooseAction('features/'+encodeURIComponent('$.subscriptions.set')):undefined}/>;
     }
     if (segments.length === 1) {
       if (section === 'recovery-email' && showRecoveryEmail) {
@@ -150,9 +151,11 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
       }
     }
     if (segments.length === 2) {
-      if (section === 'methods' && name && contract) {
+      if (section === 'features' && name && contract) {
         if (streamed(contract)) return <TerminalSlot node={id} method={name} feature={contract} />;
-        return <Method key={name} id={id} name={name} feature={contract} refresh={refresh} />;
+        if (contract.type === 'method') return <Method key={name} user={user} id={id} name={name} feature={contract} refresh={refresh} />;
+        return <><h2>{name}</h2><FeatureReference feature={contract} />
+          {contract.type === 'event' && <EventLog key={name} node={id} name={name} />}</>;
       }
       if (section === 'create' && kind) {
         return <CreateNode parent={node} catalog={catalog} type={kind}
@@ -190,7 +193,7 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
           {showRecoveryEmail && <li><NodeActionLink {...navigation} path="recovery-email">Recovery email</NodeActionLink></li>}
           {editPermissions && <li><NodeActionLink {...navigation} path="permissions">Edit permissions</NodeActionLink></li>}
           {cliShortcuts.map(([method]) =>
-            <li key={method}><NodeActionLink {...navigation} cliMethod={method} path={'methods/' + encodeURIComponent(method)}>{method}</NodeActionLink></li>)}
+            <li key={method}><NodeActionLink {...navigation} cliMethod={method} path={'features/' + encodeURIComponent(method)}>{method}</NodeActionLink></li>)}
           {createChoices.map(([value, label], index) => <li key={value}>
             <NodeActionLink {...navigation} id={index === 0 ? 'new-node' : undefined} path={'create/' + value}>Create {label}</NodeActionLink>
           </li>)}
@@ -199,7 +202,7 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
       <FeatureLinks {...navigation} />
       {!action && <p id="node-error" role="alert">{error || catalogError}</p>}
     </section>
-    {action && <section className={'action-column' + ((section === 'methods' && streamed(contract || undefined) || selectedTemplate?.type==='cli') ? ' cli-action-column' : '')} aria-label="Node action">
+    {action && <section className={'action-column' + ((section === 'features' && streamed(contract || undefined) || selectedTemplate?.type==='cli') ? ' cli-action-column' : '')} aria-label="Node action">
       {renderAction()}
       <p id="node-error" role="alert">{error || catalogError}</p>
     </section>}

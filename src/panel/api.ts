@@ -1,5 +1,6 @@
 import { PanelConnection } from './transport';
 import { SharedPanelConnection } from './shared-client';
+import type { FileGrants } from './file-grants';
 
 export type NodeType = 'workspace' | 'team' | 'user' | 'app' | 'profile' | 'client' | 'membership';
 export type Status = 'working' | 'stopping' | 'stopped' | 'error';
@@ -126,8 +127,8 @@ export async function rpc<T = unknown>(method: string, params: unknown): Promise
   return active.connection.rpc<T>(method, params);
 }
 
-export function call<T = unknown>(node: string, method: string, data: unknown = {}, version?: string) {
-  return rpc<T>('call', { node, method, data, version });
+export function call<T = unknown>(node: string, method: string, data: unknown = {}, version?: string, files?: FileGrants) {
+  return rpc<T>('call', { node, method, data, version, ...files });
 }
 
 export function getCatalog(node: string) {

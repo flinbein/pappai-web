@@ -1,0 +1,17 @@
+.file-access {margin:.75rem 0;border:1px solid var(--line);border-radius:.45rem}
+.file-access>summary {padding:.45rem .6rem}
+.file-access small {color:var(--muted)}
+.file-access-body {display:grid;gap:.45rem;padding:0 .6rem .6rem}
+.file-access-row {display:flex;align-items:center;gap:.3rem;flex-wrap:wrap;min-width:0}
+.file-access-path {flex:1 1 11rem;min-width:0;display:flex;align-items:center;gap:.35rem}
+.file-access-path>input {min-width:0;margin:0}
+.file-access-path>code {min-width:0;overflow-wrap:anywhere}
+.file-access-icon {flex:none}
+.file-access-modes {display:flex;gap:.2rem}
+.file-access-row button,.file-access-add {padding:.25rem .45rem}
+.file-access-row button[aria-pressed=true] {background:var(--blue);color:white;border-color:var(--blue)}
+.file-access-add {justify-self:start}
+.file-access-suggestions {display:grid;gap:.35rem;border-top:1px solid var(--line);padding-top:.4rem;min-width:0}
+@media (pointer:coarse) {
+  .file-access-row button,.file-access-add {min-height:2.75rem}
+}

@@ -180,7 +180,7 @@
     await wait(()=>el('input[aria-label="Option 2"]'),'first numeric alternative');
     fill('input[aria-label="Option 2"]','9');
     await click('#method-call button[type=submit]');
-    await wait(()=>calls.some(call=>call.method==='guide.variant' && call.data===9),'anyOf validates against every branch');
+    await wait(()=>calls.some(call=>call.method==='guide.variant' && call.data===9 && !('read' in call)),'anyOf validates against every branch');
     fill(variant,'0');
     await wait(()=>el('input[aria-label=Text]')?.value==='hello','restored text draft');
     fill('input[aria-label=Text]','too long');
@@ -202,18 +202,42 @@
     assert([...el(firstItem).options].map(option=>option.textContent).join(',')==='photo,video','discriminator labels');
     fill(firstItem,'1');
     await wait(()=>el('input[aria-label=width]'),'video-specific field');
+    fill(firstPath,'/workspace/clip.mp4');
+    await click('.file-access summary');
+    await text('.file-access-suggestions code','/workspace/clip.mp4');
+    await click('.file-access-suggestions .file-access-modes button');
+    await wait(()=>el('input[aria-label="Grant path 1"]')?.value==='/workspace/clip.mp4','explicit file grant');
+    await click('.file-access-add');
+    await wait(()=>el('input[aria-label="Grant path 2"]'),'manual grant');
+    fill('input[aria-label="Grant path 2"]','/workspace/output');
+    await wait(()=>el('.file-access-body > .file-access-row:nth-of-type(2) [aria-label="File"]'),'file scope icon');
+    fill('input[aria-label="Grant path 2"]','/workspace/output/');
+    await wait(()=>el('.file-access [aria-label="Directory and descendants"]'),'directory scope icon');
+    await click('.file-access-body > .file-access-row:nth-of-type(2) .file-access-modes button:nth-child(3)');
     fill('input[aria-label=width]','640');
-    fill(firstPath,'/clip.mp4');
-    fill(secondPath,'/image.jpg');
+    fill(secondPath,'/workspace/image.jpg');
+    await click('#method-call .schema-heading button[aria-pressed=false]');
+    await wait(()=>el('#arguments'),'album JSON');
+    const album=JSON.parse(el('#arguments').value);
+    album[0].source.path='/workspace/replacement.mp4';
+    fill('#arguments',JSON.stringify(album));
+    await text('.file-access-suggestions','/workspace/replacement.mp4');
+    assert(el('input[aria-label="Grant path 1"]').value==='/workspace/clip.mp4','explicit grant survives argument changes');
+    await click('.file-access-body > .file-access-row:first-of-type .file-access-modes button:nth-child(2)');
     await click('#method-call button[type=submit]');
     await wait(()=>calls.some(call=>call.method==='guide.album' && call.data[0]?.type==='video' && call.data[0].width===640
-      && call.data[0].source.path==='/clip.mp4' && call.data[1]?.type==='photo' && call.data[1].source.path==='/image.jpg'),'media payload');
+      && call.data[0].source.path==='/workspace/replacement.mp4' && call.data[1]?.type==='photo'
+      && call.data[1].source.path==='/workspace/image.jpg'
+      && JSON.stringify(call.read)==='["/workspace/clip.mp4"]' && JSON.stringify(call.write)==='["/workspace/clip.mp4"]'
+      && JSON.stringify(call.create)==='["/workspace/output/"]'),'media payload with only explicitly selected grants');
+    await click('#method-call .schema-heading button[aria-pressed=false]');
+    await wait(()=>el('input[aria-label=width]'),'return to the album form');
     fill('input[aria-label=width]','');
     await text('#method-call .schema-error','Enter a number.');
     await click('[data-action="features/guide.run"]');
     await wait(() => el('#arguments')?.value.includes('hello'), 'return to another method');
     await click('[data-action="features/guide.album"]');
-    await wait(()=>el(firstPath)?.value==='/clip.mp4' && el(secondPath)?.value==='/image.jpg',
+    await wait(()=>el(firstPath)?.value==='/workspace/replacement.mp4' && el(secondPath)?.value==='/workspace/image.jpg',
       'partially filled form restored on return');
     assert(el(firstItem).value==='1' && el('input[aria-label=width]').value==='', 'draft keeps the selected branch and incomplete field');
     await click('[data-action="features/guide.changed"]');

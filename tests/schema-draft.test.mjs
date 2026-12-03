@@ -5,6 +5,20 @@ import {inputValidator} from '../src/terminal/launch-input.ts';
 
 const schema = {type:'object', required:['kind'], properties:{kind:{const:'job'}, flag:{type:'boolean',default:true}, choice:{enum:[null,'next']}}, additionalProperties:{type:'boolean'}};
 
+test('dependentRequired keeps an object editable and is checked on submission', () => {
+  const search = {type:'object',properties:{chatId:{type:'string'},topicId:{type:'integer'}},
+    dependentRequired:{topicId:['chatId']}};
+  const withoutChat = {topicId:7};
+  assert.equal(editorKind(search),'object');
+  const draft = draftFor(search,withoutChat);
+  assert.equal(draft.kind,'object');
+  assert.deepEqual(collectDraft(draft).data,withoutChat);
+  const validate = inputValidator(search);
+  assert.match(validate(withoutChat)[0].message,/chatId/);
+  assert.deepEqual(validate({chatId:'42',topicId:7}),[]);
+  assert.deepEqual(validate({}),[]);
+});
+
 test('new form uses defaults and requires a value for visible unset choices', () => {
   const draft = draftFor(schema);
   assert.equal(draft.kind,'object');

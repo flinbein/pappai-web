@@ -6,7 +6,7 @@ export function record(value: unknown): value is Record<string, unknown> {
 }
 
 const structural = ['allOf','not','if','then','else','$ref','$dynamicRef','$recursiveRef',
-  'patternProperties','dependentSchemas','dependentRequired','dependencies','unevaluatedProperties','prefixItems',
+  'patternProperties','dependentSchemas','dependencies','unevaluatedProperties','prefixItems',
   'contains','additionalItems','unevaluatedItems'];
 const primitive = ['string','number','integer','boolean','null'];
 type BranchKeyword = 'anyOf'|'oneOf';

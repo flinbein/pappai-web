@@ -1,7 +1,7 @@
 import {useId,useMemo,useState,type ReactNode} from 'react';
 import {inputValidator,onlyEmptyObject} from '../terminal/launch-input';
 import {JsonInput} from './json-input';
-import {childNode,childPath,childSchema,collectDraft,draftBranchLabels,draftFor,editorKind,equal,propsOf,record,selectBranch,stringify,type Draft,type DraftIssue} from './schema-draft';
+import {childNode,childPath,childSchema,collectDraft,draftBranchLabels,draftFor,editorKind,equal,propsOf,record,saveDraft,selectBranch,stringify,type Draft,type DraftIssue,type SavedDraft} from './schema-draft';
 
 // Invalid field drafts must also be rejected by callers that submit JSON text.
 const incomplete='[';
@@ -26,8 +26,14 @@ export function readSchemaInput(text:string, schema:unknown) {
   return data;
 }
 
+export interface MethodInputDraft {
+  text: string;
+  form?: {schema:string; draft:SavedDraft};
+}
+
 interface Props {
-  id?:string;label:string;value:string|undefined;change(text:string):void;
+  id?:string;label:string;value:string|undefined;change(text:string, form?:MethodInputDraft['form']):void;
+  saveForm?:boolean; savedForm?:MethodInputDraft['form'];
   schema?:unknown; layout?:unknown; compactJson?:boolean; emptyAllowed?:boolean; seedOptional?:boolean;
 }
 export function SchemaInput(props:Props) {
@@ -35,9 +41,10 @@ export function SchemaInput(props:Props) {
   return fixed ? null : <EditableSchemaInput {...props}/>;
 }
 
-function EditableSchemaInput({id,label,value,change,schema,layout=schema,compactJson=false,emptyAllowed=false,seedOptional=true}:Props) {
+function EditableSchemaInput({id,label,value,change,schema,layout=schema,compactJson=false,emptyAllowed=false,seedOptional=true,saveForm=false,savedForm}:Props) {
   const editorSchema=typeof layout==='string'?undefined:layout;
   const supportsForm=editorKind(editorSchema)!=='json';
+  const schemaKey=useMemo(()=>saveForm?stringify(editorSchema):'', [editorSchema,saveForm]);
   const [mode,setMode]=useState<'form'|'json'>('form');
   const [draft,setDraft]=useState<{schema:unknown;text:string;root:Draft}>();
   const initial=useMemo(()=>value ?? initialSchemaText(editorSchema,seedOptional),[value,editorSchema,seedOptional]);
@@ -45,10 +52,14 @@ function EditableSchemaInput({id,label,value,change,schema,layout=schema,compact
   const root=useMemo(()=>{
     if (!supportsForm) return undefined;
     if (draft && draft.schema===editorSchema && draft.text===initial) return draft.root;
+    if (savedForm?.schema===schemaKey) {
+      try {return draftFor(editorSchema,undefined,{all:seedOptional,saved:savedForm.draft});}
+      catch { /* Fall back to the saved JSON text. */ }
+    }
     if (value===undefined || emptyAllowed && !initial.trim()) return draftFor(editorSchema,undefined,{all:seedOptional});
     if (parsed.issues.length) return undefined;
     return draftFor(editorSchema,parsed.data,{all:seedOptional});
-  },[supportsForm,draft,editorSchema,initial,value,emptyAllowed,parsed,seedOptional]);
+  },[supportsForm,draft,editorSchema,initial,value,emptyAllowed,parsed,seedOptional,savedForm,schemaKey]);
   const validating=useMemo(()=>inputValidator(typeof schema==='string'?undefined:schema),[schema]);
   const inForm=mode==='form' && root!==undefined;
   const formResult=inForm?collectDraft(root):parsed;
@@ -57,7 +68,7 @@ function EditableSchemaInput({id,label,value,change,schema,layout=schema,compact
   function update(root:Draft) {
     const text=textFor(root);
     setDraft({schema:editorSchema,text,root});
-    change(text);
+    change(text,saveForm?{schema:schemaKey,draft:saveDraft(root)}:undefined);
   }
   function editJson(text:string) {
     setMode('json');setDraft(undefined);change(text);

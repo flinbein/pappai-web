@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { call, formatJSON } from './api';
 import type { Feature } from './api';
 import { Form, Submit, useMounted } from './controls';
-import { initialSchemaText, readSchemaInput, SchemaInput } from './schema-input';
+import { initialSchemaText, readSchemaInput, SchemaInput, type MethodInputDraft } from './schema-input';
 import { MarkdownContent } from './markdown-content';
 import { NodeActionLink } from './node-action-link';
 import { useNodeCatalog } from './node-catalog';
+import { draftKey, useSessionDraft } from './session-drafts';
 import type { NodeNavigation } from './node-action-link';
 import type { Refresh } from './workspace';
 
@@ -43,7 +44,7 @@ export function FeatureLinks(navigation: NodeNavigation) {
   const [expanded, setExpanded] = useState(new Set<string>());
   useEffect(() => {
     if (!catalog) return;
-    const name = Object.keys(catalog).find(key => navigation.action === 'methods/' + encodeURIComponent(key));
+    const name = Object.keys(catalog).find(key => navigation.action === 'features/' + encodeURIComponent(key));
     if (name) setExpanded(previous => new Set([...previous, ...ancestorNames(name)]));
   }, [navigation.action, catalog]);
 
@@ -61,7 +62,7 @@ export function FeatureLinks(navigation: NodeNavigation) {
               if (!next.delete(name)) next.add(name);
               return next;
             })}>{open ? '▾' : '▸'}</button>}
-          <NodeActionLink {...navigation} path={'methods/' + encodeURIComponent(name)}>
+          <NodeActionLink {...navigation} path={'features/' + encodeURIComponent(name)}>
             <span className="feature-type" role="img" aria-label={label} title={label}>{icon}</span>
             <code title={name}>{parent ? name.slice(parent.length + 1) : name}</code>
             <span className="feature-version">v{feature.version}</span>
@@ -85,6 +86,7 @@ export function FeatureLinks(navigation: NodeNavigation) {
 }
 
 interface MethodProps {
+  user: string;
   id: string;
   name: string;
   feature: Feature;
@@ -105,23 +107,23 @@ export function FeatureReference({ feature }: { feature: Feature }) {
   </>;
 }
 
-export function Method({ id, name, feature, refresh }: MethodProps) {
+export function Method({ user, id, name, feature, refresh }: MethodProps) {
   const [result, setResult] = useState('');
-  const [draft, setDraft] = useState<string>();
+  const [draft, setDraft] = useSessionDraft<MethodInputDraft>(draftKey(user, id, name));
   const schema=feature.schema?.input;
   const mounted = useMounted();
-  if (feature.type !== 'method') return <><h2>{name}</h2><FeatureReference feature={feature} /></>;
   return <>
     <h2>{name}</h2>
     <FeatureSchema feature={feature} />
     <Form id="method-call" feedback={setResult} submit={async () => {
-      const data = readSchemaInput(draft ?? initialSchemaText(schema),schema);
+      const data = readSchemaInput(draft?.text ?? initialSchemaText(schema),schema);
       setResult('Running…');
       const value = await call(id, name, data, feature.version);
       setResult(formatJSON(value));
       if (mounted.current && name.startsWith('$.')) await refresh();
     }}>
-      <SchemaInput id="arguments" label="Method arguments" schema={schema} value={draft} change={setDraft} compactJson/>
+      <SchemaInput id="arguments" label="Method arguments" schema={schema} value={draft?.text}
+        change={(text,form)=>setDraft({text,form})} compactJson saveForm savedForm={draft?.form}/>
       <Submit>Call method</Submit>
     </Form>
     <pre id="method-result" role="status">{result}</pre>

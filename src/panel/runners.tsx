@@ -197,7 +197,7 @@ export default function RunnerInstaller({node, catalog, changed}: InstallerProps
       <p id="runner-status" role="status">{status}</p>
       {path && <p>Entrypoint <code>{path}</code></p>}
       {phase === 'done' && getVersion && catalog[getVersion]?.type === 'method' &&
-        <p><Link to={'/nodes/' + encodeURIComponent(node) + '/methods/' + encodeURIComponent(getVersion)}>Check CLI status</Link></p>}
+        <p><Link to={'/nodes/' + encodeURIComponent(node) + '/features/' + encodeURIComponent(getVersion)}>Check CLI status</Link></p>}
       <div className="app-actions">
         {phase === 'call-failed' && <button onClick={() => void register(job, path)}>Retry {job.method === '$.runners.add' ? 'registration' : 'restart'}</button>}
         {['done', 'call-failed', 'prepare-failed'].includes(phase) && <button className="secondary" onClick={() => {

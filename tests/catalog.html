@@ -1,6 +1,7 @@
 <!doctype html>
 <div id="root"></div><output></output><img hidden src="/test-pending" alt="">
 <script type="module">
+  import {draftKey} from '../src/panel/session-drafts.ts';
   const nativeFetch = window.fetch.bind(window);
   window.fetch = (url, options) => url === '/api/session'
     ? Promise.resolve(Response.json({user:'user',canManageApps:false,canChooseSandbox:false})) : nativeFetch(url, options);
@@ -50,6 +51,22 @@
         required:['query'],properties:{query:{type:'string',minLength:1}, flags:{type:'object',additionalProperties:{type:'boolean'}}},additionalProperties:false}}}},
   };
   const calls = [];
+  const expiredChat = draftKey('user','agent');
+  const missingNode = draftKey('user','missing');
+  const missingMethod = draftKey('user','future','guide.removed');
+  sessionStorage.setItem(expiredChat,JSON.stringify({value:'expired',updated:Date.now()-8*24*60*60*1000}));
+  sessionStorage.setItem(missingNode,JSON.stringify({value:'orphan',updated:Date.now()-1000}));
+  sessionStorage.setItem(missingMethod,JSON.stringify({value:{text:'{}'},updated:Date.now()-1000}));
+  const subscriptions = new Map();
+  function publish(event, from, data) {
+    for (const [id, subscription] of subscriptions) {
+      if ((!subscription.node || subscription.node === from) &&
+          (subscription.events === event || Array.isArray(subscription.events) && subscription.events.includes(event))) {
+        subscription.socket.onmessage?.({data:JSON.stringify({jsonrpc:'2.0',method:'event',
+          params:{event,from,data,subscriptionIds:[id]}})});
+      }
+    }
+  }
   const method = (input,output) => ({...feature('method','Chat method','37'),schema:{input,output}});
   catalogs.agent = {
     'agent.sendMessage':method({required:['input']},{required:['accepted','messageId']}),
@@ -69,6 +86,10 @@
         return;
       }
       if (method === 'discover') result = nodes;
+      if (method === 'subscriptions.add') for (const entry of params.subscriptions) {
+        subscriptions.set(entry.id,{...entry,socket:this});
+      }
+      if (method === 'subscriptions.delete') for (const id of params.ids) subscriptions.delete(id);
       if (method === 'help') result = catalogs[params.node] ?? {};
       if (method === 'help' && params.node === 'slow') {
         releaseHelp = () => this.onmessage?.({data:JSON.stringify({id,jsonrpc:'2.0',result})});
@@ -111,6 +132,8 @@
     await import('../src/panel/main.tsx');
     await click('#lifecycle-start');
     await text('#node-status','Running');
+    await wait(() => [expiredChat,missingNode,missingMethod].every(key=>sessionStorage.getItem(key)===null),
+      'expired and missing node or method drafts removed after successful snapshots');
     const initial = location.pathname;
     assert(el('#feature-tree').hidden, 'features start expanded');
     catalogs.user['guide.run'].version = '2';
@@ -122,11 +145,11 @@
     for (const type of ['method','event','TTY method','Stream method','TTY and stream method','document']) {
       assert(el('#feature-panel [role=img][aria-label="' + type + '"]'), type + ' icon missing');
     }
-    await text('[data-action="methods/guide.run"] .feature-version','v2');
+    await text('[data-action="features/guide.run"] .feature-version','v2');
     assert(el('[aria-label="TTY and stream method"]').textContent === el('[aria-label="TTY method"]').textContent,
       'dual-mode methods must use the TTY icon');
-    await text('#feature-panel [data-action="methods/guide.run"]','Run query');
-    await click('[data-action="methods/guide.run"]');
+    await text('#feature-panel [data-action="features/guide.run"]','Run query');
+    await click('[data-action="features/guide.run"]');
     await wait(() => el('#method-call'), 'generic method form');
     assert(!el('#feature-doc') && !el('#refresh') && !el('.tree-heading'), 'unexpected method manual or tree toolbar');
     assert(el('[aria-label="Expand guide.run"]'), 'opening a method expanded its children');
@@ -135,12 +158,20 @@
     await click('.breadcrumbs button:nth-of-type(2)');
     await wait(() => el('#workspace[data-pane=node]'), 'node breadcrumb');
     assert(beforePaneSwitch === history.length, 'pane switch added history');
-    assert(location.pathname.endsWith('/methods/guide.run') && el('#arguments').value.includes('hello'), 'mobile route lost form');
+    assert(location.pathname.endsWith('/features/guide.run') && el('#arguments').value.includes('hello'), 'mobile route lost form');
     await click('[aria-label="Expand guide.run"]');
-    await click('[data-action="methods/guide.run.example"]');
+    await click('[data-action="features/guide.run.example"]');
     await text('#feature-doc','Example request manual');
     assert(!el('#method-call'), 'document has call form');
-    await click('[data-action="methods/guide.variant"]');
+    await click('[data-action="features/guide.run"]');
+    await wait(() => el('#arguments')?.value.includes('hello'), 'method draft restored on return');
+    await click('#method-call button[type=submit]');
+    await wait(() => calls.some(call => call.method === 'guide.run' && call.data.text === 'hello'), 'restored arguments submitted');
+    await click('[data-action="features/guide.run.example"]');
+    await text('#feature-doc','Example request manual');
+    await click('[data-action="features/guide.run"]');
+    await wait(() => el('#arguments')?.value.includes('hello'), 'successful call keeps the arguments');
+    await click('[data-action="features/guide.variant"]');
     const variant='select[aria-label="Method arguments variant"]';
     await wait(()=>el(variant),'alternative selector');
     assert([...el(variant).options].map(option=>option.textContent).join(',')==='Text,Option 2,Option 3','alternative labels');
@@ -163,7 +194,7 @@
     fill('#arguments','8');
     await click('#method-call .schema-heading button[aria-pressed=false]');
     await wait(()=>el(variant)?.value==='2','form selects matching alternative from JSON');
-    await click('[data-action="methods/guide.album"]');
+    await click('[data-action="features/guide.album"]');
     const firstItem='select[aria-label="Item 1 variant"]';
     const firstPath='[data-field-path="/0/source/path"] > input';
     const secondPath='[data-field-path="/1/source/path"] > input';
@@ -177,7 +208,15 @@
     await click('#method-call button[type=submit]');
     await wait(()=>calls.some(call=>call.method==='guide.album' && call.data[0]?.type==='video' && call.data[0].width===640
       && call.data[0].source.path==='/clip.mp4' && call.data[1]?.type==='photo' && call.data[1].source.path==='/image.jpg'),'media payload');
-    await click('[data-action="methods/guide.changed"]');
+    fill('input[aria-label=width]','');
+    await text('#method-call .schema-error','Enter a number.');
+    await click('[data-action="features/guide.run"]');
+    await wait(() => el('#arguments')?.value.includes('hello'), 'return to another method');
+    await click('[data-action="features/guide.album"]');
+    await wait(()=>el(firstPath)?.value==='/clip.mp4' && el(secondPath)?.value==='/image.jpg',
+      'partially filled form restored on return');
+    assert(el(firstItem).value==='1' && el('input[aria-label=width]').value==='', 'draft keeps the selected branch and incomplete field');
+    await click('[data-action="features/guide.changed"]');
     await text('#feature-doc','Publication manual');
     assert(el('#feature-doc h2')?.textContent==='Publication manual','Markdown heading');
     assert(el('#feature-doc strong')?.textContent==='Threshold','Markdown emphasis');
@@ -185,14 +224,28 @@
     assert(el('#feature-doc pre code')?.textContent.includes('"minimum": 0.5'),'fenced JSON example');
     assert(!el('#feature-doc .raw-manual'),'raw HTML is skipped');
     assert(!el('#method-call'), 'event has call form');
-    await click('[data-action="methods/guide.shell"]');
+    assert(location.pathname === '/nodes/user/features/guide.changed', 'feature link uses canonical route');
+    const eventSubscription = () => [...subscriptions.entries()].find(([,entry]) =>
+      entry.node === 'user' && entry.events === 'guide.changed');
+    const [firstSubscription] = await wait(eventSubscription, 'automatic event subscription');
+    for (let i = 1; i <= 1001; i++) publish('guide.changed','user',{sequence:i});
+    await text('#event-log','Showing a maximum of 1,000 events.');
+    assert(el('#event-log').querySelectorAll('li').length === 1000, 'event limit must be exact');
+    await wait(() => !eventSubscription(), 'unsubscribe at limit');
+    await click('#event-log button');
+    const [secondSubscription] = await wait(eventSubscription, 'resubscribe on refresh');
+    assert(firstSubscription !== secondSubscription && !el('#event-log li'), 'refresh clears prior events');
+    publish('guide.changed','user',{sequence:'fresh'});
+    await text('#event-log','fresh');
+    await click('[data-action="features/guide.shell"]');
+    await wait(() => !eventSubscription(), 'unsubscribe on navigation');
     await text('#terminal-launch #feature-doc','Launch shell manual');
     await wait(() => el('#start-terminal'), 'CLI launcher');
     assert(el('#terminal-launch #feature-schema').textContent.includes('additionalProperties'), 'CLI schema missing');
-    await click('[data-action="methods/guide.empty"]');
+    await click('[data-action="features/guide.empty"]');
     await text('#terminal-launch .cli-launch-context','guide.empty');
     assert(!el('#terminal-launch .schema-input') && !el('#start-terminal').disabled,'empty stream input is implicit');
-    await click('[data-action="methods/guide.both"]');
+    await click('[data-action="features/guide.both"]');
     await wait(() => el('#terminal-launch input[aria-label=query]'), 'stream form');
     assert(el('#start-terminal').disabled,'stream requires valid input');
     fill('#terminal-launch input[aria-label=query]','report');
@@ -211,7 +264,7 @@
     await click('#feature-title');
     await click('[aria-label="Expand $.lifecycle"]');
     assert(!el('#lifecycle-start') && !calls.some(call => call.node === 'future'), 'unknown version ran custom logic');
-    await click('[data-action="methods/%24.lifecycle.start"]');
+    await click('[data-action="features/%24.lifecycle.start"]');
     await wait(() => el('#method-call'), 'unknown version missing generic form');
     for (const mode of ['default']) {
       await click('[data-node=team]');
@@ -228,12 +281,19 @@
     const previousLength = history.length;
     await click('[data-node=agent]');
     await wait(() => location.pathname === '/nodes/agent/chat' && el('#workspace[data-pane=action]'), 'automatic chat');
+    await wait(() => el('#message'), 'chat composer');
+    fill('#message','unfinished message');
     assert(history.length === previousLength + 1, 'automatic chat added a history entry');
     await click('.breadcrumbs button:nth-of-type(2)');
     await wait(() => el('#workspace[data-pane=node]'), 'return to node from chat');
     await click('#feature-title');
-    await click('[data-action="methods/agent.sendMessage"]');
+    await click('[data-action="features/agent.sendMessage"]');
     await wait(() => el('#method-call'), 'chat method documentation stays generic');
+    await click('#show-chat');
+    await wait(() => el('#message')?.value === 'unfinished message', 'chat draft restored on return');
+    nodes.splice(nodes.findIndex(node=>node.id==='agent'),1);
+    publish('$.node.deleted','agent',{id:'agent'});
+    await wait(() => sessionStorage.getItem(expiredChat)===null && !el('[data-node=agent]'), 'deleted node draft removed');
     await click('[data-node=slow]');
     await wait(() => releaseHelp, 'pending slow catalog');
     await click('[data-node=team]');

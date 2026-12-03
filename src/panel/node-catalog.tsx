@@ -3,6 +3,7 @@ import { errorMessage, getCatalog, observePanelConnection, type Catalog } from '
 import { useMounted } from './controls';
 import { snapshotReader } from './refresh-snapshot';
 import { usePappaiEvent } from './use-pappai-event';
+import { pruneMethodDrafts } from './session-drafts';
 
 interface NodeCatalog {
   catalog?: Catalog;
@@ -18,15 +19,16 @@ export function useNodeCatalog() {
   return context;
 }
 
-export function NodeCatalogProvider({ id, revision, children }: { id: string; revision: number; children: ReactNode }) {
+export function NodeCatalogProvider({ id, user, revision, children }: { id: string; user: string; revision: number; children: ReactNode }) {
   const [catalog, setCatalog] = useState<Catalog>();
   const [error, setError] = useState('');
   const mounted = useMounted();
   const read = useMemo(() => snapshotReader(() => getCatalog(id), value => {
     if (!mounted.current) return;
+    pruneMethodDrafts(user, id, value);
     setCatalog(previous => JSON.stringify(previous) === JSON.stringify(value) ? previous : value);
     setError('');
-  }), [id, mounted]);
+  }), [id, user, mounted]);
   const reload = useCallback(() => {
     void read().catch(reason => { if (mounted.current) setError(errorMessage(reason)); });
   }, [read, mounted]);

@@ -38,6 +38,13 @@
         $defs:{text:{title:'Text',type:'string'},large:{type:'number',minimum:5}},anyOf:[
         {$ref:'#/$defs/text'},{type:'number',maximum:4},{$ref:'#/$defs/large'},
       ]}}},
+      'guide.album':{...feature('method','Use media items'),schema:{input:{
+        $defs:{source:{type:'object',properties:{path:{type:'string',minLength:1}},required:['path']}},
+        type:'array',minItems:2,items:{oneOf:['photo','video'].map(type=>({
+          type:'object',properties:{type:{const:type},source:{$ref:'#/$defs/source'},
+            ...(type==='video' && {width:{type:'integer'}})},required:['type','source'],
+        }))},
+      }}},
       'guide.empty':{...feature('method','Launch with no input'),terminal:true,schema:{input:{const:{}}}},
       'guide.both':{...feature('method','Use a TTY or pipes'),terminal:true,pipe:true,schema:{input:{type:'object',
         required:['query'],properties:{query:{type:'string',minLength:1}, flags:{type:'object',additionalProperties:{type:'boolean'}}},additionalProperties:false}}}},
@@ -156,6 +163,20 @@
     fill('#arguments','8');
     await click('#method-call .schema-heading button[aria-pressed=false]');
     await wait(()=>el(variant)?.value==='2','form selects matching alternative from JSON');
+    await click('[data-action="methods/guide.album"]');
+    const firstItem='select[aria-label="Item 1 variant"]';
+    const firstPath='[data-field-path="/0/source/path"] > input';
+    const secondPath='[data-field-path="/1/source/path"] > input';
+    await wait(()=>el(firstItem) && el(secondPath),'media selectors and referenced file path fields');
+    assert([...el(firstItem).options].map(option=>option.textContent).join(',')==='photo,video','discriminator labels');
+    fill(firstItem,'1');
+    await wait(()=>el('input[aria-label=width]'),'video-specific field');
+    fill('input[aria-label=width]','640');
+    fill(firstPath,'/clip.mp4');
+    fill(secondPath,'/image.jpg');
+    await click('#method-call button[type=submit]');
+    await wait(()=>calls.some(call=>call.method==='guide.album' && call.data[0]?.type==='video' && call.data[0].width===640
+      && call.data[0].source.path==='/clip.mp4' && call.data[1]?.type==='photo' && call.data[1].source.path==='/image.jpg'),'media payload');
     await click('[data-action="methods/guide.changed"]');
     await text('#feature-doc','Publication manual');
     assert(el('#feature-doc h2')?.textContent==='Publication manual','Markdown heading');

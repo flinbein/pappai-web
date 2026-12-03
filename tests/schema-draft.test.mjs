@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {draftFor, collectDraft, editorKind} from '../src/panel/schema-draft.ts';
+import {draftFor, collectDraft, draftBranchLabels, editorKind, selectBranch} from '../src/panel/schema-draft.ts';
+import {inputValidator} from '../src/terminal/launch-input.ts';
 
 const schema = {type:'object', required:['kind'], properties:{kind:{const:'job'}, flag:{type:'boolean',default:true}, choice:{enum:[null,'next']}}, additionalProperties:{type:'boolean'}};
 
@@ -19,11 +20,38 @@ test('opening existing data preserves absent properties, false, null and arbitra
 });
 
 test('complex shapes fall back locally and JSON null round-trips', () => {
-  const child = {oneOf:[{type:'object'},{type:'null'}]};
+  const child = {allOf:[{type:'object'},{type:'null'}]};
   assert.equal(editorKind(child),'json');
   const draft=draftFor({type:'object',properties:{child}},{child:null});
   assert.deepEqual(collectDraft(draft).data,{child:null});
   assert.equal(editorKind({type:'object',patternProperties:{'a.*':true}}),'json');
+});
+
+test('oneOf array items use discriminator labels and share the references in the root schema', () => {
+  const photo = {type:'object',properties:{type:{const:'photo'},source:{$ref:'#/$defs/source'}},required:['type','source']};
+  const video = {type:'object',properties:{type:{const:'video'},source:{$ref:'#/$defs/source'},width:{type:'integer'}},required:['type','source']};
+  const schema = {type:'array',minItems:2,items:{oneOf:[photo,video]},
+    $defs:{source:{type:'object',properties:{path:{type:'string'}},required:['path']}}};
+  const draft = draftFor(schema,undefined,{all:false});
+  const first = draft.items[0];
+  assert.equal(first.kind,'oneOf');
+  assert.deepEqual(draftBranchLabels(first),['photo','video']);
+  const videoDraft = selectBranch(first,1,false);
+  assert.equal(videoDraft.value.fields.find(field=>field.name==='source').value.kind,'object');
+  assert.deepEqual(collectDraft(videoDraft).data,{type:'video',source:{path:''}});
+  const input = [{type:'video',source:{path:'/video.mp4'},width:640}];
+  const existing = draftFor(schema,input);
+  assert.equal(existing.items[0].selected,1);
+  assert.deepEqual(collectDraft(existing).data,input);
+});
+
+test('oneOf preserves ambiguous JSON and validates exclusivity across all branches', () => {
+  const schema = {oneOf:[{type:'number'},true]};
+  const draft = draftFor(schema,9);
+  assert.equal(draft.selected,-1);
+  assert.equal(collectDraft(draft).data,9);
+  assert.notEqual(inputValidator(schema)(9).length,0);
+  assert.deepEqual(inputValidator(schema)('text'),[]);
 });
 
 test('anyOf opens the first matching branch and matches constraints beyond the type', () => {

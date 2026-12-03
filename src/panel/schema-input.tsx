@@ -106,7 +106,7 @@ function Editor({node,label,path,issues,change,root,required,remove,removeDisabl
   const errors=[...exact,...unnamed].map((issue,i)=><small key={i} className="schema-error">{issue.path!==path && issue.path.replace(path,'')+' '}{issue.message}</small>);
   const removeButton=remove && <button className="secondary schema-remove" type="button" title={`Remove ${label}`} aria-label={`Remove ${label}`}
     disabled={removeDisabled} onClick={remove}>×</button>;
-  if (node.kind==='anyOf') {
+  if (node.kind==='anyOf' || node.kind==='oneOf') {
     const labels=draftBranchLabels(node);
     return <>
       <div className="schema-row" data-field-path={path.slice(1)}>

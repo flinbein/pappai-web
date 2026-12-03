@@ -5,11 +5,12 @@ export function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-const structural = ['allOf','oneOf','not','if','then','else','$ref','$dynamicRef','$recursiveRef',
+const structural = ['allOf','not','if','then','else','$ref','$dynamicRef','$recursiveRef',
   'patternProperties','dependentSchemas','dependentRequired','dependencies','unevaluatedProperties','prefixItems',
   'contains','additionalItems','unevaluatedItems'];
 const primitive = ['string','number','integer','boolean','null'];
-type Kind = 'object'|'array'|'anyOf'|'json'|'enum'|'const'|'string'|'number'|'integer'|'boolean'|'null';
+type BranchKeyword = 'anyOf'|'oneOf';
+type Kind = 'object'|'array'|BranchKeyword|'json'|'enum'|'const'|'string'|'number'|'integer'|'boolean'|'null';
 
 export function editorKind(schema: unknown): Kind {
   const node=record(schema) && Object.hasOwn(schema,'$ref') ? compiledNode(schema) : undefined;
@@ -18,6 +19,7 @@ export function editorKind(schema: unknown): Kind {
 
 function kindOf(schema: unknown): Kind {
   if (!record(schema) || structural.some(key=>Object.hasOwn(schema,key)) || Array.isArray(schema.items)) return 'json';
+  if (Array.isArray(schema.oneOf) && schema.oneOf.length) return 'oneOf';
   if (Array.isArray(schema.anyOf) && schema.anyOf.length) return 'anyOf';
   if (Object.hasOwn(schema,'const')) return 'const';
   if (Array.isArray(schema.enum)) return schema.enum.length && schema.enum.every(v=>typeof v==='boolean') ? 'boolean' : 'enum';
@@ -30,10 +32,10 @@ interface Base {id:number; schema:unknown; depth:number; node?:SchemaNode}
 interface ObjectDraft extends Base {kind:'object';fields:Field[]}
 export interface Field {name:string; required:boolean; value:Draft}
 type ArrayDraft = Base & {kind:'array';items:Draft[]};
-type AnyOfDraft = Base & {kind:'anyOf';choices:unknown[];selected:number;value:Draft;previous:ReadonlyMap<number,Draft>};
+type BranchDraft = Base & {kind:BranchKeyword;choices:unknown[];selected:number;value:Draft;previous:ReadonlyMap<number,Draft>};
 type TextDraft = Base & {kind:'number'|'integer'|'json';text:string};
 type ScalarDraft = Base & {kind:'const'|'enum'|'boolean'|'string'|'null';value:unknown};
-export type Draft = ObjectDraft | ArrayDraft | AnyOfDraft | TextDraft | ScalarDraft;
+export type Draft = ObjectDraft | ArrayDraft | BranchDraft | TextDraft | ScalarDraft;
 export interface DraftIssue {path:string;message:string}
 const omitted = Symbol('omitted');
 let nextId=0;
@@ -99,28 +101,39 @@ function branchLabels(choices:unknown[]):string[] {
     if (!record(choice)) return '';
     if (typeof choice.title==='string' && choice.title.trim()) return choice.title.trim();
     if (Object.hasOwn(choice,'const')) return stringify(choice.const);
+    const typeField=propsOf(choice).type;
+    if (record(typeField) && typeof typeField.const==='string' && typeField.const.trim()) return typeField.const;
     if (typeof choice.type==='string') return choice.type;
     return '';
   });
   return labels.map((label,index)=>label && labels.indexOf(label)===labels.lastIndexOf(label) ? label : `Option ${index+1}`);
 }
 
-function acceptsBranch(branch:unknown,node:SchemaNode|undefined,value:unknown) {
-  const layout=resolveLayout(branch,node).schema;
-  const kind=kindOf(layout);
-  if (!record(layout) || kind==='json' || !fits(kind,value,layout) || !node) return false;
-  try {return node.validate(value).valid;}
+function acceptsBranch(node:SchemaNode|undefined,value:unknown) {
+  try {return node?.validate(value).valid===true;}
   catch {return false;}
 }
 
-export function draftBranchLabels(draft:AnyOfDraft) {
-  return branchLabels(draft.choices.map((choice,index)=>resolveLayout(choice,draft.node?.anyOf?.[index]).schema));
+function initialBranch(choices:unknown[],nodes:SchemaNode[]|undefined,kind:BranchKeyword,value:unknown) {
+  const canEdit=(choice:unknown,index:number)=>{
+    const {schema}=resolveLayout(choice,nodes?.[index]);
+    const editor=kindOf(schema);
+    return record(schema) && editor!=='json' && fits(editor,value,schema);
+  };
+  if (value===undefined) return Math.max(0,choices.findIndex(canEdit));
+  if (kind==='anyOf') return choices.findIndex((choice,index)=>canEdit(choice,index) && acceptsBranch(nodes?.[index],value));
+  const matches=choices.map((_,index)=>index).filter(index=>acceptsBranch(nodes?.[index],value));
+  return matches.length===1 && canEdit(choices[matches[0]],matches[0]) ? matches[0] : -1;
 }
 
-export function selectBranch(draft:AnyOfDraft,selected:number,all:boolean):AnyOfDraft {
+export function draftBranchLabels(draft:BranchDraft) {
+  return branchLabels(draft.choices.map((choice,index)=>resolveLayout(choice,draft.node?.[draft.kind]?.[index]).schema));
+}
+
+export function selectBranch(draft:BranchDraft,selected:number,all:boolean):BranchDraft {
   if (selected===draft.selected) return draft;
   const previous=new Map(draft.previous);
-  const value=previous.get(selected) ?? draftFor(draft.choices[selected],undefined,{all,depth:draft.depth+1,node:draft.node?.anyOf?.[selected]});
+  const value=previous.get(selected) ?? draftFor(draft.choices[selected],undefined,{all,depth:draft.depth+1,node:draft.node?.[draft.kind]?.[selected]});
   previous.delete(selected);
   previous.set(draft.selected,draft.value);
   return {...draft,selected,value,previous};
@@ -138,11 +151,11 @@ export function draftFor(schema:unknown,value:unknown=undefined,options:{all?:bo
     if (fresh && kind!=='const' && Object.hasOwn(spec,'default')) value=spec.default;
     if (level>=16 || --budget<0 || !fits(kind,value,spec)) kind='json';
     switch(kind) {
-      case 'anyOf': {
-        const choices=spec.anyOf as unknown[];
-        const first=choices.findIndex((choice,index)=>kindOf(resolveLayout(choice,node?.anyOf?.[index]).schema)!=='json');
-        const selected=value===undefined?Math.max(0,first):choices.findIndex((choice,index)=>acceptsBranch(choice,node?.anyOf?.[index],value));
-        const child=build(choices[selected],value,level+1,node?.anyOf?.[selected]);
+      case 'anyOf': case 'oneOf': {
+        const choices=spec[kind] as unknown[];
+        const nodes=node?.[kind];
+        const selected=initialBranch(choices,nodes,kind,value);
+        const child=build(choices[selected],value,level+1,nodes?.[selected]);
         return {...base,kind,choices,selected,value:child,previous:new Map()};
       }
       case 'object': {
@@ -190,7 +203,7 @@ export function collectDraft(root:Draft) {
   const issues:DraftIssue[]=[];
   function read(draft:Draft,path:string):unknown {
     switch(draft.kind) {
-      case 'anyOf': return read(draft.value,path);
+      case 'anyOf': case 'oneOf': return read(draft.value,path);
       case 'object': return Object.fromEntries(draft.fields.map(field=>[field.name,read(field.value,childPath(path,field.name))]));
       case 'array': return draft.items.map((item,index)=>read(item,childPath(path,index)));
       case 'json':

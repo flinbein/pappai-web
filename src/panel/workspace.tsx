@@ -9,7 +9,10 @@ import type { Feedback } from './controls';
 import { NodePanel } from './node-panel';
 import { RunnerInstallerProvider } from './runner-installer-slot';
 import { snapshotReader } from './refresh-snapshot';
-import { TerminalProvider, TerminalSlot } from './terminal-slot';
+import { TerminalProvider } from './terminal-slot';
+import {FilesTree} from './files-tree';
+import {treeBranch, useTreeExpansion} from './tree-expansion';
+import {workspaceSelection} from '../terminal/drawer-state';
 import { usePappaiEvent } from './use-pappai-event';
 import { useEntryState } from './entry-state';
 import { WorkspaceTree } from './workspace-tree';
@@ -64,7 +67,7 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
   const location = useLocation();
   const navigate = useNavigate();
   const match = useMatch('/nodes/:nodeId/*');
-  const selected = match?.params.nodeId ?? (location.pathname === '/' ? nodes[0]?.id : undefined);
+  const selected = match?.params.nodeId ?? ((location.pathname === '/' || location.pathname === '/terminal') ? nodes[0]?.id : undefined);
   const pathAction = match ? location.pathname.split('/').slice(3).join('/').replace(/\/$/, '') : '';
   const legacyFeature = /^methods\/[^/]+$/.test(pathAction);
   const action = legacyFeature ? 'features/' + pathAction.slice('methods/'.length) : pathAction;
@@ -74,11 +77,17 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
       {replace:true, state:location.state});
   }, [action, legacyFeature, selected, location, navigate]);
   const terminalRoute = location.pathname === '/terminal';
-  const [live, setLive] = useState(false);
+  const [sidebarTab, setSidebarTab] = useState<'workspace' | 'files' | 'terminals'>(terminalRoute ? 'terminals' : 'workspace');
+  const [filesVisited, setFilesVisited] = useState(false);
+  const [sidebar, setSidebar] = useState<HTMLDivElement | null>(null);
+  const [drawer, setDrawer] = useState<HTMLElement | null>(null);
+  const [drawerRequested, setDrawerRequested] = useState(true);
+  const [terminalTree, setTerminalTree] = useState(false);
+  const navigationIntent = useRef(0);
   const [view, patchView] = useEntryState();
   const narrow = useSyncExternalStore(subscribeWidth, () => narrowScreen.matches);
   const defaultPane = action ? 'action' : location.pathname === '/' ? 'tree' : 'node';
-  const pane = view.pane === 'tree' || (view.pane === 'node' && location.pathname !== '/') ||
+  const pane = view.pane === 'tree' || view.pane === 'node' ||
     (view.pane === 'action' && action) ? view.pane : defaultPane;
   const openDefaultChat = useCallback(() => {
     // React may still be committing an older help result after a navigation.
@@ -93,9 +102,14 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
     if (narrow) breadcrumbs.current?.querySelector('[aria-current="step"]')?.scrollIntoView({block:'nearest',inline:'nearest'});
   }, [narrow, pane, location.key]);
   const showPane = (next: Pane) => patchView({pane: next});
+  const returnPane = useRef<{key: string; pane: Pane} | undefined>(undefined);
+  useEffect(() => {
+    if (pane !== 'tree') returnPane.current = {key:location.key,pane};
+  }, [pane, location.key]);
   const menu = useRef<HTMLDetailsElement>(null);
   useEffect(() => { if (menu.current) menu.current.open = false; }, [location.key]);
-  const [folded, setFolded] = useState(new Set<string>());
+  const [expanded, setExpanded] = useTreeExpansion(session.user, 'workspace', ['~']);
+  const folded = useMemo(() => new Set(nodes.filter(node => !expanded.has(node.id)).map(node => node.id)), [expanded, nodes]);
   const directory = useRef<DirectoryNode[]>([]);
   const preferred = useRef<string | undefined>(undefined);
   const [creationNotice, setCreationNotice] = useState('');
@@ -106,17 +120,17 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
     preferred.current = undefined;
     setCreationNotice('');
     void navigate(nodePath(created.id));
-    setFolded(previous => {
+    setExpanded(previous => {
       const next = new Set(previous);
       let parent = created.parentId;
       while (parent) {
-        next.delete(parent);
+        next.add(parent);
         parent = snapshot.find(node => node.id === parent)?.parentId ?? null;
       }
       return next;
     });
     return true;
-  }, [navigate]);
+  }, [navigate, setExpanded]);
   const readDirectory = useMemo(() => snapshotReader(
     () => rpc<DirectoryNode[]>('discover', {}),
     snapshot => {
@@ -196,6 +210,12 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
     } });
 
   function chooseNode(id: string) {
+    const selection = workspaceSelection(selected, id);
+    if (selection.hideTerminal) {navigationIntent.current++; setDrawerRequested(false); setTerminalTree(false);}
+    if (!selection.navigate) {
+      if (pane === 'tree') showPane(action ? 'action' : 'node');
+      return;
+    }
     preferred.current = undefined;
     setCreationNotice('');
     feedback('');
@@ -204,51 +224,54 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
   const selectedNode = nodes.find(node => node.id === selected);
   const account = nodes.find(node => node.id === session.user)?.name || session.user;
   const consoleRoute = location.pathname === '/rpc';
-  const nodeRoute = !!match || location.pathname === '/';
+  const nodeRoute = !!match || location.pathname === '/' || terminalRoute;
   const title = terminalRoute ? 'Terminal' : consoleRoute ? 'RPC console' : selectedNode?.name ?? selected;
   return <TerminalProvider nodes={nodes} user={session.user} canChooseSandbox={session.canChooseSandbox}
-    shellVisible={terminalRoute && (!narrow || pane === 'node')} actionVisible={nodeRoute && (!narrow || pane === 'action')}
-    onOnlineChange={setLive}><RunnerInstallerProvider><div id="workspace" data-pane={pane} data-action={Boolean(action && selectedNode)}>
+    sidebar={sidebar} drawer={drawer} drawerRequested={drawerRequested} narrow={narrow}
+    cliVisible={nodeRoute && (!narrow || pane === 'action')} legacy={terminalRoute} feedback={feedback} navigationIntent={navigationIntent}
+    onNavigateToTerminal={() => {
+      if (narrow && pane === 'tree' && returnPane.current?.key === location.key) showPane(returnPane.current.pane);
+      setSidebarTab('terminals');
+      setTerminalTree(false);
+      setDrawerRequested(true);
+    }}
+    onShowTree={() => {setSidebarTab('terminals'); setTerminalTree(true); navigationIntent.current++; setDrawerRequested(false);}}
+    onHide={() => {navigationIntent.current++; setDrawerRequested(false);}}>
+    <RunnerInstallerProvider><div id="workspace" data-pane={narrow && terminalTree ? 'tree' : pane} data-action={Boolean(action && selectedNode)}>
     <nav ref={breadcrumbs} className="breadcrumbs" aria-label="Workspace panes">
-      <button aria-current={pane === 'tree' ? 'step' : undefined} onClick={() => showPane('tree')}>Workspace</button>
-      {title && location.pathname !== '/' && <><span aria-hidden="true">›</span><button aria-current={pane === 'node' ? 'step' : undefined}
-        onClick={() => showPane('node')}>{title}{terminalRoute && live && <i className="online-dot" aria-label="Connected" />}</button></>}
+      <button aria-current={pane === 'tree' ? 'step' : undefined} onClick={() => {setTerminalTree(false); showPane('tree');}}>Workspace</button>
+      {title && <><span aria-hidden="true">›</span><button aria-current={pane === 'node' ? 'step' : undefined}
+        onClick={() => {setTerminalTree(false); showPane('node');}}>{title}</button></>}
       {action && <><span aria-hidden="true">›</span><button aria-current={pane === 'action' ? 'step' : undefined}
-        onClick={() => showPane('action')}>{actionName(action)}</button></>}
+        onClick={() => {setTerminalTree(false); showPane('action');}}>{actionName(action)}</button></>}
     </nav>
-    <aside className="directory" aria-label="Node tree">
+    <aside className="directory" aria-label="Workspace navigation">
+      <nav className="sidebar-tabs" aria-label="Sidebar">
+        <button id="nav-workspace" aria-pressed={sidebarTab === 'workspace'} onClick={() => setSidebarTab('workspace')}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="6" height="6" rx="1"/><path d="M7 9v9h5m-5-5h5"/><rect x="12" y="10" width="7" height="5" rx="1"/><rect x="12" y="16" width="7" height="5" rx="1"/></svg><span>Workspace</span>
+        </button>
+        <button id="nav-files" aria-pressed={sidebarTab === 'files'} onClick={() => {setFilesVisited(true); setSidebarTab('files');}}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v11H3z"/></svg><span>Files</span>
+        </button>
+        <button id="nav-terminal" aria-pressed={sidebarTab === 'terminals'} onClick={() => setSidebarTab('terminals')}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m5 0h5"/></svg><span>Terminals</span>
+        </button>
+      </nav>
+      <div className="tree-scroll" hidden={sidebarTab !== 'workspace'}><WorkspaceTree nodes={nodes} selected={selected} folded={folded} locationKey={location.key}
+        permissionRevision={permissionRevision} userId={session.user}
+        refresh={refresh} feedback={feedback} toggle={id => setExpanded(previous => treeBranch(previous, id))}
+        expand={id => setExpanded(previous => treeBranch(previous, id, true))} choose={chooseNode} />
+      {creationNotice && <p role="status">{creationNotice}</p>}</div>
+      {filesVisited && <div className="tree-scroll" hidden={sidebarTab !== 'files'}><FilesTree user={session.user}/></div>}
+      <div ref={setSidebar} className="tree-scroll terminal-tree-slot" hidden={sidebarTab !== 'terminals'}/>
       <details ref={menu} className="account-menu">
         <summary aria-label={'Account ' + account}><span className="avatar" aria-hidden="true">{account?.slice(0,1).toUpperCase()}</span>
-          <strong>{account}</strong><span className="chevron" aria-hidden="true">⌄</span></summary>
+          <strong>{account}</strong><span className="chevron" aria-hidden="true">⌃</span></summary>
         <div className="account-items">
-          <Link id="nav-rpc" to="/rpc">RPC console</Link>
+          <Link id="nav-rpc" to="/rpc" onClick={() => {navigationIntent.current++; setDrawerRequested(false);}}>RPC console</Link>
           <Action id="logout" feedback={feedback} run={signOut}>Sign out</Action>
         </div>
       </details>
-      <div className="tree-scroll"><WorkspaceTree nodes={nodes} selected={selected} folded={folded} locationKey={location.key}
-        permissionRevision={permissionRevision} userId={session.user}
-        refresh={refresh} feedback={feedback} toggle={id => setFolded(previous => {
-        const next = new Set(previous);
-        if (!next.delete(id)) next.add(id);
-        return next;
-      })} expand={id => setFolded(previous => {
-        if (!previous.has(id)) return previous;
-        const next = new Set(previous);
-        next.delete(id);
-        return next;
-      })} choose={chooseNode} /></div>
-      {creationNotice && <p role="status">{creationNotice}</p>}
-      <nav className="tools" aria-label="Tools">
-        <a href="/files/" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v11H3z"/></svg>Files</a>
-        <Link id="nav-terminal" to="/terminal" aria-current={terminalRoute ? 'page' : undefined}
-          onClick={event => {
-            if (terminalRoute && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-              event.preventDefault();
-              showPane('node');
-            }
-          }}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m5 0h5"/></svg>Terminal
-          {live && <i className="online-dot" aria-label="Connected" />}</Link>
-      </nav>
     </aside>
     {nodeRoute && (selectedNode
       ? <NodePanel key={selectedNode.id} node={selectedNode} nodes={nodes} user={session.user!}
@@ -260,7 +283,7 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
         !directoryLoaded ? 'Loading node tree…' : selected ? 'Node unavailable.' : 'Select a node in the tree.'
       }</p></section>)}
     {consoleRoute && <section id="rpc-panel" className="node-column"><Console refresh={refresh} feedback={feedback} /></section>}
-    {terminalRoute && <section className="terminal-column"><TerminalSlot/></section>}
+    <section ref={setDrawer} className="terminal-column terminal-drawer" aria-label="Terminal"/>
     {!nodeRoute && !terminalRoute && !consoleRoute && <section className="node-column"><p>Page not found.</p><Link to="/">Workspace</Link></section>}
   </div></RunnerInstallerProvider></TerminalProvider>;
 }

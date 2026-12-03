@@ -96,6 +96,9 @@
   try {
     history.replaceState(null,'','/');
     await import('../src/panel/main.tsx');
+    const branch = await wait(() => row('branch'),'branch row');
+    assert(!row('app'),'nested branches start folded');
+    branch.querySelector('.disclosure').click();
     await wait(() => row('app'),'app row');
     const app = row('app');
     const more = app.querySelector('.tree-more');

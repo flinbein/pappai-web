@@ -11,8 +11,7 @@ import {PasteField, useTerminalClipboard} from './clipboard';
 import {functionKeys, noModifiers} from './keys';
 import {defaultFontSize, openTerminal, type TerminalSession} from './session';
 import {bindDirectionPad, bindButtonHints, bindToolbarShortcut} from './toolbar';
-import {bindFullscreenTap, bindTerminalTouch} from './touch';
-import type {TabCarousel} from './carousel';
+import {bindFullscreenTap, bindPanelSwipe, bindTerminalTouch, type TerminalSwipe} from './touch';
 import {bindScreenWheel} from './trackpad';
 import {bindViewport, openKeyboard} from './viewport';
 import type {TerminalState, TerminalUpdate} from './tabs';
@@ -21,7 +20,7 @@ import {themes, ThemeChoices, themeStyle, type ThemeName} from './themes';
 interface TerminalProps {
   theme: ThemeName;
   onThemeChange(theme: ThemeName): void;
-  carousel?: {readonly current: TabCarousel | null};
+  carousel?: {readonly current: TerminalSwipe | null};
   id: number;
   command?: TerminalStart;
   port?: MessagePort;
@@ -176,6 +175,7 @@ export function TerminalView({id, command, port, owner, epoch, position, visible
     const bindings = new AbortController();
     const {signal} = bindings;
     if (readOnly) {
+      if (carousel?.current && screen.current) bindPanelSwipe(screen.current,carousel.current,signal);
       setChoosingTheme(false);
       scope.focus({preventScroll:true});
       current.resize();

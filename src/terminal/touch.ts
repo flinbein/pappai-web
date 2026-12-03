@@ -1,11 +1,13 @@
 import type {Terminal} from '@xterm/xterm';
-import {activeStaticSlide, type TabCarousel} from './carousel';
+import type {TabCarousel} from './carousel';
+
+export type TerminalSwipe = Pick<TabCarousel, 'canSwipe' | 'touch' | 'release' | 'cancel'>;
 
 type Point = {clientX: number; clientY: number};
 type Gesture =
   | {mode: 'ignore'}
   | {mode: 'pair'; starts: Map<number, Touch>; span: number; size: number; canToggle: boolean; started: number;
-     intent?: 'pinch' | 'swipe'; carousel?: TabCarousel; lastSpan: number}
+     intent?: 'pinch' | 'swipe'; carousel?: TerminalSwipe; lastSpan: number}
   | {mode: 'tap' | 'select' | 'pan'; point: Touch; started: number; previousY: number; remainder: number};
 
 const distance = (a: Point, b: Point) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
@@ -19,31 +21,21 @@ function pairMotion(a: Touch, b: Touch, startA: Touch, startB: Touch) {
   return {dx, span, horizontal, opposite: dxA*dxB < 0};
 }
 
-// The launch form and failed tabs keep native single-finger selection and scrolling.
-export function bindStaticSlideSwipe(track: HTMLElement, carousel: TabCarousel, signal: AbortSignal) {
-  const deck = track.parentElement!;
-  let surface: HTMLElement | undefined;
+// Surfaces without live terminal input still support the two-finger panel gesture.
+export function bindPanelSwipe(surface: HTMLElement, swipe: TerminalSwipe, signal: AbortSignal) {
   let starts: Map<number, Touch> | undefined;
   let dragging = false;
   function reset() {
-    if (dragging) carousel.cancel();
+    if (dragging) swipe.cancel();
     dragging = false;
     starts = undefined;
-    surface = undefined;
   }
-  deck.addEventListener('touchstart', event => {
+  surface.addEventListener('touchstart', event => {
     reset();
-    if (event.touches.length !== 2) return;
-    const slide = activeStaticSlide(track);
-    if (!slide) return;
-    const points = Array.from(event.touches);
-    if (points.every(p => p.target instanceof Node && (slide.contains(p.target) || p.target === track || p.target === deck))) {
-      surface = slide;
-      starts = new Map(points.map(p => [p.identifier,p]));
-    }
+    if (event.touches.length === 2 && swipe.canSwipe) starts = new Map(Array.from(event.touches, p => [p.identifier,p]));
   }, {capture:true, passive:true, signal});
-  deck.addEventListener('touchmove', event => {
-    if (!starts || !surface || surface.hidden || !surface.isConnected || event.touches.length !== 2) return;
+  surface.addEventListener('touchmove', event => {
+    if (!starts || event.touches.length !== 2) return;
     const [a,b] = Array.from(event.touches);
     const startA = starts.get(a.identifier), startB = starts.get(b.identifier);
     if (!startA || !startB) return;
@@ -51,15 +43,14 @@ export function bindStaticSlideSwipe(track: HTMLElement, carousel: TabCarousel, 
     if (!motion.horizontal && !dragging) return;
     dragging = true;
     if (event.cancelable) event.preventDefault();
-    carousel.touch(-motion.dx);
+    swipe.touch(-motion.dx);
   }, {capture:true, passive:false, signal});
-  deck.addEventListener('touchend', () => {
-    if (dragging) carousel.release();
+  surface.addEventListener('touchend', () => {
+    if (dragging) swipe.release();
     dragging = false;
     starts = undefined;
-    surface = undefined;
   }, {capture:true, signal});
-  deck.addEventListener('touchcancel', reset, {capture:true, signal});
+  surface.addEventListener('touchcancel', reset, {capture:true, signal});
   signal.addEventListener('abort', reset, {once:true});
 }
 
@@ -99,7 +90,7 @@ export function bindFullscreenTap(root: HTMLElement, toggle: () => void, signal:
 
 export function bindTerminalTouch(term: Terminal, screen: HTMLElement, handles: HTMLElement,
   font: (size: number) => void, openKeyboard: () => void, toggleToolbar: () => void, signal: AbortSignal,
-  carouselRef?: {readonly current: TabCarousel | null}) {
+  carouselRef?: {readonly current: TerminalSwipe | null}) {
   const grid = screen.querySelector<HTMLElement>('.xterm-screen')!;
   const knobs = Array.from(handles.querySelectorAll('button'));
   let gesture: Gesture | undefined;

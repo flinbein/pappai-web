@@ -58,19 +58,19 @@ dialog::backdrop { background: #142b3b70; }
 
 }
 #workspace {
-  display: grid; height: 100dvh; overflow: hidden;
+  position: relative; display: grid; height: 100dvh; overflow: hidden;
   grid-template-columns: clamp(15rem,23vw,20rem) minmax(0,1fr);
   grid-template-rows: minmax(0,1fr);
 }
 #workspace[data-action=true] { grid-template-columns: clamp(14rem,20vw,19rem) minmax(13rem,.85fr) minmax(16rem,1.35fr); }
 .breadcrumbs { display: none; }
 .directory { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #f3f6f5; border-right: 1px solid var(--line); }
-.account-menu { position: relative; margin: 0; border-bottom: 1px solid var(--line); }
+.account-menu { position: relative; margin: 0; border-top: 1px solid var(--line); }
 .account-menu > summary { display: flex; align-items: center; gap: .7rem; padding: 1rem; color: var(--ink); cursor: pointer; }
 .account-menu strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .avatar { display:grid; place-items:center; flex: none; width:2rem; height:2rem; border-radius:.5rem; color:white; background:#235853; font-size:.95rem; }
 .chevron { margin-left:auto; color:var(--muted); }
-.account-items { position:absolute; z-index:5; top:100%; left:.65rem; right:.65rem; padding:.35rem; background:white; border:1px solid var(--line); border-radius:.5rem; box-shadow:0 6px 20px #19393316; }
+.account-items { position:absolute; z-index:5; bottom:100%; left:.65rem; right:.65rem; padding:.35rem; background:white; border:1px solid var(--line); border-radius:.5rem; box-shadow:0 6px 20px #19393316; }
 .account-items a,.account-items button { display:block; width:100%; padding:.55rem .65rem; border:0; border-radius:.3rem; background:transparent; text-align:left; font:inherit; color:var(--ink); text-decoration:none; }
 .account-items :is(a,button):hover,.tools a:hover { background:var(--light); }
 .tree-scroll { overflow:auto; flex:1; padding:0 .7rem 1rem; }
@@ -204,3 +204,36 @@ dialog::backdrop { background: #142b3b70; }
 .tree-target-link { display:flex; align-items:baseline; gap:.55rem; min-width:0; color:var(--ink); text-decoration:none;
   padding:.4rem; border-radius:.35rem; overflow-wrap:anywhere; }
 .tree-target-link:hover { background:var(--light); }
+.sidebar-tabs { display:flex; flex:none; border-bottom:1px solid var(--line); padding:.25rem; gap:.15rem; }
+.sidebar-tabs button {
+  display:flex; align-items:center; justify-content:center; flex:1; min-width:0; gap:.25rem;
+  padding:.55rem .18rem; border:0; border-radius:.35rem; background:transparent;
+  color:var(--ink); font:inherit; font-size:.75rem; cursor:pointer;
+}
+.sidebar-tabs button[aria-pressed=true] { background:#d6e8e3; color:#124d44; }
+.sidebar-tabs svg { width:.95rem; height:.95rem; flex:none; fill:none; stroke:currentColor; stroke-width:1.75; }
+.files-tree ul { margin:.25rem 0; padding-inline-start:.85rem; list-style:none; }
+.files-tree > ul { padding-inline-start:0; }
+.files-tree li :is(button,a) {
+  display:block; min-width:0; max-width:100%; padding:.35rem .25rem; overflow:hidden; text-overflow:ellipsis;
+  white-space:nowrap; border:0; background:none; color:var(--ink); font:inherit; font-size:.85rem; text-decoration:none; cursor:pointer;
+}
+.files-tree li :is(button,a):hover { background:#d6e8e3; }
+#workspace > .terminal-drawer {
+  display:none; position:absolute; grid-column:2/-1; grid-row:1; inset:0; z-index:8;
+}
+#workspace > .terminal-drawer:has(.drawer-terminal:not([hidden])) { display:block; }
+#workspace:has(> .terminal-drawer .drawer-terminal:not([hidden])) > :is(.node-column,.action-column) { visibility:hidden; }
+@media (max-width:45rem) {
+  #workspace > .terminal-drawer { grid-column:1; grid-row:1/-1; }
+  #workspace:has(> .terminal-drawer .drawer-terminal:not([hidden])) > :is(.breadcrumbs,.directory) { visibility:hidden; }
+}
+
+@media (max-width:45rem) {
+  #workspace:has(> .terminal-drawer .drawer-terminal[data-swipe=page]) > :is(.node-column,.action-column,.breadcrumbs) {
+    visibility:visible; pointer-events:none;
+  }
+  #workspace:has(> .terminal-drawer .drawer-terminal[data-swipe=tree]) > .directory {
+    display:flex; grid-column:1; grid-row:2; visibility:visible; pointer-events:none;
+  }
+}

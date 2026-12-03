@@ -20,8 +20,9 @@ for (const [fixture, title, reducedMotion] of [
   ['transfer','SharedWorker finishes binary input and output after the initiating frame closes'],
   ['chat','Chat reconciles queued sends, reads paged history and preserves the reading position'],
   ['hook', 'React event hook orders registration before effects, updates callbacks and cleans up'],
-  ['cli', 'CLI and shell terminals share sessions across routes, validate launch inputs and close groups'],
-  ['cli', 'Terminal groups and tabs close immediately with reduced motion', true],
+  ['cli', 'Terminal drawer keeps the workspace, CLI forms, file tree and shell sessions available'],
+  ['cli', 'Terminal tree status indicators respect reduced motion', true],
+  ['drawer-mobile','Two-finger terminal swipes reveal the tree and the original form'],
   ['runner', 'Workspace runner preparation survives navigation and retries registration without reinstalling'],
   ['app-desktop','Desktop Custom JSON opens a usable Monaco editor with the manifest'],
   ['app-template','Manifest preview, hidden values, secret references, file listing and staged option changes'],
@@ -89,8 +90,8 @@ for (const [fixture, title, reducedMotion] of [
     '--no-default-browser-check', '--user-data-dir=' + join(temp, 'chrome'),
     ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
     ...(reducedMotion ? ['--force-prefers-reduced-motion=reduce'] : []),
-    ...(['catalog','app-template','tree'].includes(fixture) ? ['--window-size=390,760'] : []),
-    '--dump-dom', 'http://127.0.0.1:' + port + '/tests/' + (fixture==='app-desktop'?'app-template':fixture) + '.html' + (reducedMotion ? '?reduced' : fixture==='app-desktop'?'?desktop':''),
+    ...(['catalog','app-template','tree','drawer-mobile'].includes(fixture) ? ['--window-size=390,760'] : []),
+    '--dump-dom', 'http://127.0.0.1:' + port + '/tests/' + (fixture==='app-desktop'?'app-template':fixture==='drawer-mobile'?'cli':fixture) + '.html' + (reducedMotion ? '?reduced' : fixture==='app-desktop'?'?desktop':fixture==='drawer-mobile'?'?mobile':''),
   ], { windowsHide: true, timeout: 45000 });
   assert.equal(stdout.match(/<output>([\s\S]*?)<\/output>/)?.[1], 'pass');
 });

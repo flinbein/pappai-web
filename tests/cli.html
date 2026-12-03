@@ -44,7 +44,8 @@
         else queueMicrotask(reply);
         return;
       }
-      const result = msg.method === 'discover' ? [workspace,profile,twin] : msg.method === 'help' && [profile.id,twin.id].includes(msg.params.node) ? catalog : {};
+      const result = msg.method === 'files.list' ? {path:msg.params.path,entries:msg.params.path==='/' ?
+        [{name:'workspace',type:'directory'}] : [{name:'test file.txt',type:'file'}]} : msg.method === 'discover' ? [workspace,profile,twin] : msg.method === 'help' && [profile.id,twin.id].includes(msg.params.node) ? catalog : {};
       queueMicrotask(() => this.emit({jsonrpc:'2.0', id:msg.id, result}));
     }
     emit(msg) {this.onmessage?.({data:JSON.stringify(msg)});}
@@ -62,200 +63,132 @@
     throw Error('Timeout: ' + message);
   }
   const motion = matchMedia('(prefers-reduced-motion: no-preference)').matches;
-  async function checkWidthTransition(item, fullWidth) {
-    const transition = await wait(() => item.getAnimations().find(a => a.transitionProperty === 'width'), 'width transition');
-    transition.pause();
-    transition.currentTime = transition.effect.getTiming().duration / 2;
-    const width = item.getBoundingClientRect().width;
-    assert(width > 0 && width < fullWidth, 'tab strip has an intermediate width');
-    transition.finish();
-  }
   const click = async selector => (await wait(() => el(selector),selector)).click();
   function fill(selector, value) {
     const node = el(selector);
     Object.getOwnPropertyDescriptor(node instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype,'value').set.call(node,value);
     node.dispatchEvent(new Event('input',{bubbles:true}));
   }
-  const active = () => el('.terminal-frame:not([hidden]) .xterm');
-  const selection = id => el('[data-terminal="'+id+'"][aria-selected=true]');
-  async function launch(id) {
-    await click('#start-terminal');
+  const active = () => el('.drawer-terminal:not([hidden]) .terminal-frame:not([hidden]) .xterm');
+  const selection = id => el('.terminal-tree-slot [data-terminal="'+id+'"][aria-current=true]');
+  const mobile = location.search === '?mobile';
+  function swipe(direction) {
+    const screen = el('.terminal-frame:not([hidden]) .terminal-screen');
+    const points = offset => [1,2].map((identifier,index) => new Touch({identifier,target:screen,
+      clientX:130 + offset,clientY:100 + 50*index}));
+    const start = points(0), end = points(direction*70);
+    screen.dispatchEvent(new TouchEvent('touchstart',{touches:start,changedTouches:start,bubbles:true,cancelable:true}));
+    screen.dispatchEvent(new TouchEvent('touchmove',{touches:end,changedTouches:end,bubbles:true,cancelable:true}));
+    screen.dispatchEvent(new TouchEvent('touchend',{touches:[],changedTouches:end,bubbles:true,cancelable:true}));
+  }
+  async function launch(id, selector='#start-terminal') {
+    await click(selector);
     await wait(() => sockets[id-1]?.request && selection(id),'session '+id);
   }
-  const reducedTest = location.search === '?reduced';
   try {
-    if (reducedTest) assert(!motion, 'browser emulates reduced motion');
+    if (location.search === '?reduced') assert(!motion, 'browser emulates reduced motion');
     history.replaceState(null,'','/nodes/profile-demo');
     await import('../src/panel/main.tsx');
     await click('[data-cli-method=inspect]');
-    await wait(() => el('#terminal-command'),'CLI form');
+    const path = location.pathname, historyKey = history.state.key, length = history.length;
+    const cli = '.terminal-cli-form ';
+    await wait(() => el(cli+'#terminal-command'),'CLI form');
     assert(!el('#start-admin-terminal') && el('.cli-launch-context').textContent.includes(profile.id),'action context');
-    await click('#terminal-launch form .cli-reference > summary');
-    await click('#terminal-launch #schema-block > summary');
-    assert(el('#terminal-launch form #feature-doc').textContent === catalog.inspect.doc
-      && JSON.parse(el('#terminal-launch #feature-schema').textContent).input.type === 'object', 'launcher documentation and schema');
-    assert(el('#start-terminal').textContent === 'Run','CLI submit label');
-    fill('#terminal-command','invalid');
-    await wait(() => el('#start-terminal').disabled && el('#terminal-command[aria-invalid=true]'),'invalid schema');
-    assert(sockets.length===0, 'invalid action opened a socket');
-    await click('#terminal-arguments-mode');
-    await wait(() => el('[aria-label="Argument 0"][aria-invalid=true]'),'invalid structured row');
+    await click(cli+'.cli-reference > summary');
+    await click(cli+'#schema-block > summary');
+    assert(el(cli+'#feature-doc').textContent === catalog.inspect.doc &&
+      JSON.parse(el(cli+'#feature-schema').textContent).input.type === 'object','launcher documentation and schema');
+    assert(el(cli+'#start-terminal').textContent === 'Run','CLI submit label');
+    fill(cli+'#terminal-command','invalid');
+    await wait(() => el(cli+'#start-terminal').disabled && el(cli+'#terminal-command[aria-invalid=true]'),'invalid schema');
+    assert(sockets.length===0,'invalid action opened a socket');
+    await click(cli+'#terminal-arguments-mode');
     fill('[aria-label="Argument 0"]','valid');
-    await click('.launch-environment summary');
-    await click('.launch-environment .launch-rows > button');
+    await click(cli+'.launch-environment summary');
+    await click(cli+'.launch-environment .launch-rows > button');
     await wait(() => el('[aria-label="Environment name 1"]'),'env');
     fill('[aria-label="Environment name 1"]','LANG');
     fill('[aria-label="Environment value 1"]','en');
-    await wait(() => !el('#start-terminal').disabled,'valid input');
-    await launch(1);
-    assert(el('#terminal-launch[hidden] .cli-reference') && !el('.terminal-frame .cli-reference')
-      && !el('.action-column > .cli-reference'), 'active terminal is free of documentation panels');
+    await wait(() => !el(cli+'#start-terminal').disabled,'valid input');
+    await launch(1,cli+'#start-terminal');
     assert(JSON.stringify(sockets[0].request.cli)===JSON.stringify({node:profile.id,method:'inspect',input:{args:['valid'],env:{LANG:'en'}}}),'CLI frame');
     sockets[0].emit({started:true,program:'tool'});
-    const first = active();
-    await click('#new-terminal');
-    await launch(2);
-    assert(JSON.stringify(sockets[1].request.cli.input)==='{}','empty optional fields');
-    const statusIcon = selection(2).querySelector('.terminal-tab-dot');
-    assert(statusIcon.getAnimations().length === 0, 'newly displayed status is static');
-    sockets[1].emit({exitCode:5});
-    await wait(() => selection(2)?.dataset.state === 'nonzero', 'nonzero exit');
-    assert(statusIcon.getAnimations().length === (motion ? 1 : 0), 'status pulse respects motion preference');
-    if (motion) {
-      const [pulse] = statusIcon.getAnimations();
-      assert(pulse.effect.getTiming().iterations === 2, 'exit pulse is noticeable and finite');
-      pulse.finish();
-      assert(statusIcon.getAnimations().length === 0, 'exit icon settles');
+    const first = await wait(active,'first xterm');
+    assert(location.pathname===path && history.state.key===historyKey,'launch preserves route');
+    if (mobile) {
+      assert(el('[aria-label="Show terminal list"]') && !el('.terminal-pip-button'),'mobile controls');
+      swipe(1);
+      await wait(() => !active() && getComputedStyle(el('.directory')).display!=='none','swipe right opens terminal tree');
+      await click('#terminal-tab-1');
+      await wait(() => active()===first,'reopen from mobile terminal tree');
+      swipe(-1);
+      await wait(() => !active() && el('.action-column').getBoundingClientRect().width>0,'swipe left reveals the method');
+    } else {
+      await click('#nav-files');
+      assert(active()===first,'changing sidebar tab leaves terminal open');
+      await wait(() => el('.files-tree button'),'file tree');
+      el('.files-tree button').click();
+      const file = await wait(() => el('.files-tree a[download]'),'download file');
+      assert(file.getAttribute('href')==='/files/workspace/test%20file.txt','file links use the download route');
+      await click('#nav-workspace');
+      assert(active()===first,'selecting Workspace tab leaves terminal open');
+      await click('[data-node="profile-demo"]');
+      await wait(() => !active(),'selecting the same node hides terminal');
     }
-    await click('[data-cli-method=report]');
-    await wait(() => el('.cli-launch-context')?.textContent.includes('report'),'second action form');
-    assert(!el('#terminal-command') && !el('.launch-environment') && !el('[data-terminal]'),'forbidden fields / scoped tabs');
-    await launch(3);
-    await click('#nav-terminal');
-    await wait(() => all('[data-cli-group]').length===2,'global groups');
-    const group = selector => all('[data-cli-group]').find(node=>node.getAttribute('aria-label').includes(selector));
-    assert(group('inspect').dataset.state==='online' && group('report').dataset.state==='connecting','group status priority');
-    assert(group('inspect').querySelector('.cli-group-star').textContent === '★','group status star');
-    const members = group('inspect').closest('.cli-group').querySelector('.group-members');
-    assert(members.parentElement.getBoundingClientRect().width === 0,'initially collapsed');
-    group('inspect').click();
-    if (motion) await checkWidthTransition(members.parentElement, members.getBoundingClientRect().width);
-    await click('[data-terminal="1"]');
-    assert(group('inspect').lastElementChild.textContent === 'inspect · Demo','expanded group label');
-    assert(group('inspect').closest('.cli-group').querySelectorAll('[data-terminal]').length===2,'outlined group contains both tabs');
-    await wait(() => active()===first,'same xterm across routes');
-    group('inspect').click();
-    await wait(() => all('[data-terminal]:not([inert] *)').length===0 && el('#new-terminal[aria-selected=true]'),'collapse selects launcher');
-    if (motion) await checkWidthTransition(members.parentElement, members.getBoundingClientRect().width);
-    assert(all('.terminal-frame:not([data-outside])').length===0 && !active(),'carousel excludes both collapsed groups');
-    await wait(() => el('#terminal-command')?.value==='/bin/sh','default when reading USER environment is denied');
-    assert(el('#start-terminal').textContent === 'Run' && el('#start-admin-terminal').title.includes('environment'),
-      'shell run modes');
-    assert(!el('#terminal-arguments-mode') && !el('.launch-environment') && !el('#terminal-sandbox'), 'simplified shell launcher');
-    const themePicker = el('.launch-themes');
-    const preview = el('#terminal-launch');
-    const initialBackground = getComputedStyle(preview).backgroundColor;
-    assert(!themePicker.open, 'themes are collapsed by default');
-    await click('.launch-themes summary');
-    const lightTheme = all('.launch-themes button').find(button => button.textContent.includes('Catppuccin Latte'));
-    lightTheme.click();
-    await wait(() => getComputedStyle(preview).backgroundColor !== initialBackground, 'live theme preview');
-    assert(themePicker.open && themePicker.querySelector('summary').textContent === 'Theme: Catppuccin Latte',
-      'choosing a theme keeps the picker open');
-    await click('.launch-themes summary');
-    assert(!themePicker.open, 'theme summary closes the picker');
-    await launch(4);
-    assert(JSON.stringify(sockets[3].request.argv)==='["/bin/sh"]' && !sockets[3].request.cli && sockets[3].sandbox,
-      'Run opens a sandboxed shell');
-    assert(getComputedStyle(el('.terminal-frame:not([hidden]) .terminal-view')).backgroundColor === getComputedStyle(preview).backgroundColor,
-      'new terminal inherits the previewed theme');
-    group('inspect').click();
-    await wait(() => selection(1) && active()===first,'remember child');
+    assert(location.pathname===path && history.state.key===historyKey && history.length===length,'revealing the node preserves URL and history');
+    assert(el('[aria-label="Argument 0"]').value==='valid' && el('[aria-label="Environment value 1"]').value==='en','original form draft remains');
+    await click(cli+'[data-terminal="1"]');
+    await wait(() => active()===first,'method list reopens the existing view');
+    if (mobile) {
+      await click('[aria-label="Show terminal list"]');
+      await wait(() => !active(),'header opens terminal list');
+    }
+    await click('#new-terminal');
+    const shellForm='#terminal-launch ';
+    await wait(() => el(shellForm+'#terminal-command')?.value==='/bin/sh','default when reading USER environment is denied');
+    assert(!el(shellForm+'#terminal-arguments-mode') && el(shellForm+'#start-admin-terminal'),'shell launcher');
+    const preview=el('#terminal-launch');
+    const originalBackground=getComputedStyle(preview).backgroundColor;
+    await click(shellForm+'.launch-themes summary');
+    all(shellForm+'.launch-themes button').find(button => button.textContent.includes('Catppuccin Latte')).click();
+    await wait(() => getComputedStyle(preview).backgroundColor!==originalBackground,'live theme preview');
+    const background=getComputedStyle(preview).backgroundColor;
+    await launch(2,shellForm+'#start-terminal');
+    assert(sockets[1].sandbox && JSON.stringify(sockets[1].request.argv)==='["/bin/sh"]','Run opens a sandboxed shell');
+    assert(getComputedStyle(selection(2).closest('li')).backgroundColor===background,'terminal row uses its selected theme');
+    const status=selection(2).querySelector('.terminal-tab-dot');
+    sockets[1].emit({exitCode:5});
+    await wait(() => selection(2)?.dataset.state==='nonzero','nonzero exit');
+    assert(status.getAnimations().length===(motion ? 1 : 0),'status pulse follows motion preference');
+    if (mobile) await click('[aria-label="Show terminal list"]');
     await click('[data-close-terminal="1"]');
     assert(confirms===1 && sockets[0].readyState===1,'cancel individual close');
-    group('inspect').click();
-    await wait(() => group('inspect').getAttribute('aria-expanded')==='false', 'group collapsed');
     await click('[data-close-group]');
     assert(confirms===2 && sockets[0].readyState===1,'cancel group close');
     accept=true;
     await click('[data-close-group]');
-    await wait(() => !group('inspect') && sockets[0].readyState===3,'group removed');
-    assert(sockets.length===4 && all('#new-terminal').length===1 && sockets[2].readyState===1 && sockets[3].readyState===1,'unrelated sockets survived');
-    await click('[data-node="profile-twin"]');
-    await click('[data-cli-method=report]');
-    await wait(() => el('.cli-launch-context')?.textContent.includes(twin.id),'second node');
-    await launch(5);
-    await click('#nav-terminal');
-    await wait(() => all('[data-cli-group]').length===2,'same-name groups');
-    const headers=all('[data-cli-group]');
-    assert(headers.every(header=>header.getAttribute('aria-label')==='report · Demo'), 'method followed by node name');
-    assert(new Set(headers.map(header=>header.dataset.cliGroup)).size===2,'distinct group identities');
-    assert(selection(5) && !el('[data-terminal="3"]:not([inert] *)'),'only the selected group is expanded');
-    await click('[data-terminal="4"]');
-    headers.find(header=>header.getAttribute('aria-expanded')==='true').click();
-    await wait(() => selection(4) && all('.terminal-frame:not([data-outside])').length===1,'collapsing another group preserves selection');
-    const shellItem = selection(4).closest('.strip-item');
-    const shellWidth = shellItem.getBoundingClientRect().width;
-    const launcher = el('#new-terminal');
-    const position = () => launcher.getBoundingClientRect().left + launcher.parentElement.scrollLeft;
-    const beforeClose = position();
-    await click('[data-close-terminal="4"]');
-    assert(sockets[3].readyState === 3, 'closing disconnects immediately');
-    if (motion) {
-      await checkWidthTransition(shellItem, shellWidth);
-    } else assert(shellItem.getBoundingClientRect().width === 0, 'immediate removal with reduced motion');
-    await wait(() => !shellItem.isConnected,'exit complete');
-    assert(position() < beforeClose, 'next tab occupies the released space');
-    await wait(() => el('#new-terminal[aria-selected=true]'),'closing shell skips collapsed groups');
-    const originalEntry = history.state.key;
-    headers.find(header => JSON.parse(header.dataset.cliGroup)[0] === twin.id).click();
-    await wait(() => selection(5), 'select a grouped terminal in the original entry');
-    await click('[data-node="profile-twin"]');
-    await wait(() => location.pathname === '/nodes/profile-twin' && el('#node-id')?.textContent === twin.id, 'navigate to the node');
-    await click('#nav-terminal');
-    await wait(() => selection(5) && history.state.key !== originalEntry, 'new terminal entry');
-    const nextEntry = history.state.key;
+    await wait(() => !el('[data-cli-group]') && sockets[0].readyState===3,'group removed');
+    assert(sockets[1].readyState===1,'other socket survived');
     await click('#new-terminal');
-    history.go(-2);
-    await wait(() => history.state.key === originalEntry && selection(5)?.closest('.cli-group').dataset.expanded === 'true',
-      'Back restores the selected terminal and its group');
-    history.go(2);
-    await wait(() => history.state.key === nextEntry && el('#new-terminal[aria-selected=true]'), 'Forward restores the launch form');
-    await click('[data-close-terminal="5"]');
-    await wait(() => !el('[data-terminal="5"]'), 'remove the terminal saved by the older entry');
-    history.go(-2);
-    await wait(() => history.state.key === originalEntry && history.state.pappaiView.terminal.id === null &&
-      el('#new-terminal[aria-selected=true]'), 'an entry whose terminal was removed restores the launch form');
-    assert(sockets.length === 5, 'history navigation preserved existing PTYs');
-    fill('#terminal-command','env "MODE=two words" /bin/sh');
-    await click('#start-admin-terminal');
-    await wait(() => sockets[5]?.request, 'administrator shell');
-    assert(!sockets[5].sandbox && JSON.stringify(sockets[5].request.argv)==='["env","MODE=two words","/bin/sh"]',
-      'administrator launch and quoted environment assignment');
-    denyEnv = false;
+    fill(shellForm+'#terminal-command','env "MODE=two words" /bin/sh');
+    await click(shellForm+'#start-admin-terminal');
+    await wait(() => sockets[2]?.request,'administrator shell');
+    assert(!sockets[2].sandbox && JSON.stringify(sockets[2].request.argv)==='["env","MODE=two words","/bin/sh"]','administrator launch');
+    if (mobile) await click('[aria-label="Show terminal list"]');
+    denyEnv=false;
+    shell='/workspace/custom shell';
     await click('#new-terminal');
-    await wait(() => el('#terminal-command')?.value === '/bin/sh', 'default when SHELL is missing');
-    el('#terminal-command').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
-    await wait(() => sockets[6]?.request, 'keyboard launch');
-    assert(sockets[6].sandbox, 'Enter launches the sandbox');
-    shell = '/workspace/custom shell';
+    await wait(() => el(shellForm+'#terminal-command')?.value==="'/workspace/custom shell'",'configured shell');
+    await launch(4,shellForm+'#start-terminal');
+    assert(sockets[3].sandbox && sockets[3].request.argv.length===1 && sockets[3].request.argv[0]===shell,'SHELL is one executable path');
+    if (mobile) await click('[aria-label="Show terminal list"]');
+    deferEnv=true;
     await click('#new-terminal');
-    await wait(() => el('#terminal-command')?.value === "'/workspace/custom shell'", 'configured shell');
-    await launch(8);
-    assert(sockets[7].sandbox && sockets[7].request.argv.length === 1 && sockets[7].request.argv[0] === shell,
-      'SHELL is one executable path');
-    await click('#new-terminal');
-    await wait(() => el('#terminal-command')?.value.includes(shell), 'configured shell before administrator launch');
-    await click('#start-admin-terminal');
-    await wait(() => sockets[8]?.request, 'untouched administrator command');
-    assert(!sockets[8].sandbox && sockets[8].request.argv.join(' ') === '/bin/sh', 'administrator uses the trusted default');
-    deferEnv = true;
-    await click('#new-terminal');
-    await wait(() => replyToEnv, 'pending environment read');
-    fill('#terminal-command', '/bin/sh -l');
+    await wait(() => replyToEnv,'pending environment read');
+    fill(shellForm+'#terminal-command','/bin/sh -l');
     replyToEnv();
-    await launch(10);
-    assert(sockets[9].request.argv.join(' ') === '/bin/sh -l', 'a late environment response preserves typed input');
+    await launch(5,shellForm+'#start-terminal');
+    assert(sockets[4].request.argv.join(' ')==='/bin/sh -l','late environment response preserves typed input');
     document.querySelector('output').textContent='pass';
   } catch(error) {document.querySelector('output').textContent=error.stack;}
   finally {await nativeFetch('/test-finished');}

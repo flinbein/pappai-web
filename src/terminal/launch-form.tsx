@@ -12,6 +12,7 @@ const defaultShell = '/bin/sh';
 
 interface Props {
   action?: CliAction;
+  idPrefix?: string;
   startLabel: 'Start' | 'Run';
   visible: boolean;
   user: string | null;
@@ -21,7 +22,7 @@ interface Props {
   start(request: TerminalStart, sandbox: boolean): void;
 }
 
-export function LaunchForm({action, startLabel, visible, user, theme, chooseTheme, canRunAsAdministrator, start}: Props) {
+export function LaunchForm({action, idPrefix = '', startLabel, visible, user, theme, chooseTheme, canRunAsAdministrator, start}: Props) {
   const [commandDraft, setCommand] = useState<string>();
   const [userShell, setUserShell] = useState<string>();
   const shellUser = action ? null : user;
@@ -123,7 +124,7 @@ export function LaunchForm({action, startLabel, visible, user, theme, chooseThem
       </select></label>}
     {showArgs && <fieldset className="launch-fields" aria-invalid={invalid('#/args')}>
       <legend>{label}</legend>
-      {!structured && <textarea id="terminal-command" name="command" aria-label={label} rows={1} value={command}
+      {!structured && <textarea id={idPrefix + 'terminal-command'} name="command" aria-label={label} rows={1} value={command}
         autoComplete="off" spellCheck={false} autoCapitalize="off" aria-invalid={invalid('#/args')}
         onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
           event.preventDefault(); form.current?.requestSubmit();
@@ -159,7 +160,7 @@ export function LaunchForm({action, startLabel, visible, user, theme, chooseThem
     </details>
     {issues.length > 0 && <ul className="launch-issues" role="status">{issues.map((issue,i) => <li key={i}>{issue.message}</li>)}</ul>}
     <div className="terminal-launch-actions">
-      <button id="start-terminal" type="submit" disabled={issues.length > 0}>{startLabel}</button>
+      <button id={idPrefix + 'start-terminal'} type="submit" disabled={issues.length > 0}>{startLabel}</button>
       {!action && canRunAsAdministrator && <button id="start-admin-terminal" type="submit" disabled={issues.length > 0}
         title="Saved user environment variables are not applied. Uses /bin/sh unless you edit the command.">Run as administrator</button>}
     </div>

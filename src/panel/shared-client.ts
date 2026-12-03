@@ -8,6 +8,8 @@ type Listener = {
 
 let terminalPort: MessagePort | undefined;
 export const activeTerminalPort = () => terminalPort;
+let terminalWindowPort: (() => MessagePort) | undefined;
+export const connectTerminalWindow = () => terminalWindowPort?.();
 
 // Older workers request this page's unique document lock. Its pending
 // clientId identifies the live worker across reloads and browser tabs.
@@ -33,6 +35,7 @@ export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'sub
     this.worker = new SharedWorker(url, options);
     this.port = this.worker.port;
     terminalPort = this.port;
+    terminalWindowPort = () => new SharedWorker(url, options).port;
     const ended = (reason?: string) => {
       if (this.stopped) return;
       this.stop();
@@ -122,6 +125,7 @@ export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'sub
   stop(logout = false) {
     if (this.stopped) return;
     this.stopped = true;
+    if (terminalPort === this.port) terminalWindowPort = undefined;
     this.worker.onerror = null;
     const close = () => {
       this.port.close();

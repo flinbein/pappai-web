@@ -117,7 +117,12 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: str
     if (/^F\d+$/.test(event.key) || ['Delete', 'Insert'].includes(event.key)) clearModifiers();
     return true;
   });
-  const observer = new ResizeObserver(resize);
+  const view = screen.ownerDocument.defaultView ?? window;
+  let resizeFrame = 0;
+  const observer = new ResizeObserver(() => {
+    if (resizeFrame) return;
+    resizeFrame = view.requestAnimationFrame(() => {resizeFrame = 0; resize();});
+  });
   observer.observe(screen);
   resize();
   if (socket) socket.onopen = () => {
@@ -179,6 +184,7 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: str
       if (socket) socket.onopen = socket.onclose = socket.onmessage = null;
       close();
       observer.disconnect();
+      view.cancelAnimationFrame(resizeFrame);
       term.dispose();
     },
   };

@@ -34,6 +34,9 @@
       ].join('\n')},
       'guide.shell':{...feature('cli','Launch shell'),schema:{input:{type:'object',additionalProperties:false}}},
       'guide.pipe':{...feature('method','Use pipes'),pipe:true},
+      'guide.variant':{...feature('method','Use an alternative'),schema:{input:{maxLength:5,anyOf:[
+        {title:'Text',type:'string'},{type:'number',maximum:4},{type:'number',minimum:5},
+      ]}}},
       'guide.empty':{...feature('method','Launch with no input'),terminal:true,schema:{input:{const:{}}}},
       'guide.both':{...feature('method','Use a TTY or pipes'),terminal:true,pipe:true,schema:{input:{type:'object',
         required:['query'],properties:{query:{type:'string',minLength:1}, flags:{type:'object',additionalProperties:{type:'boolean'}}},additionalProperties:false}}}},
@@ -129,6 +132,29 @@
     await click('[data-action="methods/guide.run.example"]');
     await text('#feature-doc','Example request manual');
     assert(!el('#method-call'), 'document has call form');
+    await click('[data-action="methods/guide.variant"]');
+    const variant='select[aria-label="Method arguments variant"]';
+    await wait(()=>el(variant),'alternative selector');
+    assert([...el(variant).options].map(option=>option.textContent).join(',')==='Text,Option 2,Option 3','alternative labels');
+    fill('input[aria-label=Text]','hello');
+    fill(variant,'1');
+    await wait(()=>el('input[aria-label="Option 2"]'),'first numeric alternative');
+    fill('input[aria-label="Option 2"]','9');
+    await click('#method-call button[type=submit]');
+    await wait(()=>calls.some(call=>call.method==='guide.variant' && call.data===9),'anyOf validates against every branch');
+    fill(variant,'0');
+    await wait(()=>el('input[aria-label=Text]')?.value==='hello','restored text draft');
+    fill('input[aria-label=Text]','too long');
+    await text('#method-call .schema-error','maximum length');
+    await wait(()=>el('#method-call button[type=submit]:enabled'),'method call finished');
+    await click('#method-call button[type=submit]');
+    await text('#method-result','maximum length');
+    assert(calls.filter(call=>call.method==='guide.variant').length===1,'invalid value reached the method');
+    await click('#method-call .schema-heading button[aria-pressed=false]');
+    await wait(()=>el('#arguments'),'raw arguments');
+    fill('#arguments','8');
+    await click('#method-call .schema-heading button[aria-pressed=false]');
+    await wait(()=>el(variant)?.value==='2','form selects matching alternative from JSON');
     await click('[data-action="methods/guide.changed"]');
     await text('#feature-doc','Publication manual');
     assert(el('#feature-doc h2')?.textContent==='Publication manual','Markdown heading');

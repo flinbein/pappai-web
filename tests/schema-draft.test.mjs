@@ -25,3 +25,29 @@ test('complex shapes fall back locally and JSON null round-trips', () => {
   assert.deepEqual(collectDraft(draft).data,{child:null});
   assert.equal(editorKind({type:'object',patternProperties:{'a.*':true}}),'json');
 });
+
+test('anyOf opens the first matching branch and matches constraints beyond the type', () => {
+  const choice = {anyOf:[{type:'integer',maximum:4},{type:'number',minimum:2},{type:'null'}]};
+  assert.equal(editorKind(choice),'anyOf');
+  assert.equal(draftFor(choice,3).selected,0);
+  assert.equal(draftFor(choice,9).selected,1);
+  assert.equal(draftFor(choice,null).selected,2);
+});
+
+test('anyOf edits nested values without adding branch metadata to the payload', () => {
+  const choice = {anyOf:[{type:'string'},{type:'array',items:{anyOf:[{const:true},{type:'integer'}]}}]};
+  const input = {entries:['one',[true,4],false]};
+  const draft = draftFor({type:'object',properties:{entries:{type:'array',items:choice}}},input);
+  const items = draft.fields[0].value.items;
+  assert.deepEqual(items.map(item=>item.selected),[0,1,-1]);
+  assert.deepEqual(collectDraft(draft).data,input);
+});
+
+test('anyOf preserves default, unmatched and reference-based values', () => {
+  assert.deepEqual(collectDraft(draftFor({default:null,anyOf:[{type:'string'},{type:'null'}]})).data,null);
+  const referred = {$defs:{config:{type:'object'}},anyOf:[{$ref:'#/$defs/config'},{type:'string'}]};
+  const data = {additional:[1,null]};
+  const draft = draftFor(referred,data);
+  assert.equal(draft.selected,-1);
+  assert.deepEqual(collectDraft(draft).data,data);
+});

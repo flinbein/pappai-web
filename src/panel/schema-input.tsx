@@ -1,7 +1,7 @@
 import {useId,useMemo,useState,type ReactNode} from 'react';
 import {inputValidator,onlyEmptyObject} from '../terminal/launch-input';
 import {JsonInput} from './json-input';
-import {branchLabels,childPath,childSchema,collectDraft,draftFor,editorKind,equal,propsOf,record,selectBranch,stringify,type Draft,type DraftIssue} from './schema-draft';
+import {childNode,childPath,childSchema,collectDraft,draftBranchLabels,draftFor,editorKind,equal,propsOf,record,selectBranch,stringify,type Draft,type DraftIssue} from './schema-draft';
 
 // Invalid field drafts must also be rejected by callers that submit JSON text.
 const incomplete='[';
@@ -107,7 +107,7 @@ function Editor({node,label,path,issues,change,root,required,remove,removeDisabl
   const removeButton=remove && <button className="secondary schema-remove" type="button" title={`Remove ${label}`} aria-label={`Remove ${label}`}
     disabled={removeDisabled} onClick={remove}>×</button>;
   if (node.kind==='anyOf') {
-    const labels=branchLabels(node.choices);
+    const labels=draftBranchLabels(node);
     return <>
       <div className="schema-row" data-field-path={path.slice(1)}>
         <label htmlFor={id} title={description}>{title}</label>
@@ -147,7 +147,7 @@ function Editor({node,label,path,issues,change,root,required,remove,removeDisabl
         remove={()=>change({...array,items:array.items.filter((_,i)=>i!==index)})}
         change={value=>change({...array,items:array.items.map((old,i)=>i===index?value:old)})}/>)}
         <button className="secondary schema-add" type="button" disabled={array.items.length>=max} onClick={()=>{
-          const item=draftFor(spec.items,undefined,{depth:array.depth+1,all});
+          const item=draftFor(spec.items,undefined,{depth:array.depth+1,all,node:array.node?.items});
           setLastItem(item.id);
           change({...array,items:[...array.items,item]});
         }}>+ Add item</button></>;
@@ -202,7 +202,7 @@ function AddField({node,change,all,previous}:{node:Extract<Draft,{kind:'object'}
   if (!missing.length && !canCustom) return null;
   function add(key:string) {
     if (node.fields.some(field=>field.name===key)) {setError('That property already exists.');return;}
-    const value=previous.get(key) ?? draftFor(childSchema(node.schema,key),undefined,{all,depth:node.depth+1});
+    const value=previous.get(key) ?? draftFor(childSchema(node.schema,key),undefined,{all,depth:node.depth+1,node:childNode(node.node,key)});
     change({...node,fields:[...node.fields,{name:key,required:requiredNames.includes(key),value}]});
     setOpen(false);setCustom(false);setName('');setError('');
   }

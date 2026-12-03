@@ -43,11 +43,36 @@ test('anyOf edits nested values without adding branch metadata to the payload', 
   assert.deepEqual(collectDraft(draft).data,input);
 });
 
-test('anyOf preserves default, unmatched and reference-based values', () => {
+test('anyOf preserves defaults and identifies branches that use local references', () => {
   assert.deepEqual(collectDraft(draftFor({default:null,anyOf:[{type:'string'},{type:'null'}]})).data,null);
   const referred = {$defs:{config:{type:'object'}},anyOf:[{$ref:'#/$defs/config'},{type:'string'}]};
   const data = {additional:[1,null]};
   const draft = draftFor(referred,data);
-  assert.equal(draft.selected,-1);
+  assert.equal(draft.selected,0);
+  assert.equal(draft.value.kind,'object');
   assert.deepEqual(collectDraft(draft).data,data);
+});
+
+test('local references expand a root, a chained reference and an array item', () => {
+  const schema = {$ref:'#/$defs/address', $defs:{
+    address:{type:'object',properties:{cities:{type:'array',items:{$ref:'#/$defs/name~1text'}}}},
+    'name/text':{$ref:'#/$defs/label'},
+    label:{type:'string',title:'City'},
+  }};
+  const input = {cities:['Nicosia']};
+  assert.equal(editorKind(schema),'object');
+  const draft = draftFor(schema,input);
+  assert.equal(draft.fields[0].value.items[0].kind,'string');
+  assert.deepEqual(collectDraft(draft).data,input);
+});
+
+test('recursive, unresolved and external references preserve existing data', () => {
+  const schema = {type:'object',properties:{name:{type:'string'},next:{$ref:'#'}}};
+  assert.deepEqual(collectDraft(draftFor(schema)).data,{name:''});
+  const input = {name:'outer',next:{name:'inner'}};
+  assert.deepEqual(collectDraft(draftFor(schema,input)).data,input);
+  for (const bad of [{$ref:'#'},{$ref:'#/$defs/missing'},{$ref:'https://example.com/schema'}]) {
+    assert.equal(draftFor(bad,input).kind,'json');
+    assert.deepEqual(collectDraft(draftFor(bad,input)).data,input);
+  }
 });

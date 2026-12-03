@@ -1,4 +1,4 @@
-import {compileSchema, draft2020, type JsonSchema} from 'json-schema-library';
+import {compileSchema, draft2020, type JsonSchema, type SchemaNode} from 'json-schema-library';
 import {addFormats} from 'json-schema-library/formats';
 import type {Feature} from '../panel/api';
 
@@ -98,10 +98,20 @@ export function onlyEmptyObject(schema:unknown, validate?:(data:unknown)=>Issue[
   catch {return false;}
 }
 
+const compiledInputs = new WeakMap<object,SchemaNode>();
+export function compileInputSchema(schema: unknown): SchemaNode {
+  const key=schema && typeof schema==='object' ? schema : undefined;
+  const cached=key && compiledInputs.get(key);
+  if (cached) return cached;
+  const compiled=compileSchema(schema as JsonSchema, {drafts:[draft2020], formatAssertion:true, throwOnInvalidSchema:true});
+  if (key) compiledInputs.set(key,compiled);
+  return compiled;
+}
+
 export function inputValidator(schema: unknown): (data: unknown) => Issue[] {
   if (schema === undefined) return () => [];
   try {
-    const compiled = compileSchema(schema as JsonSchema, {drafts:[draft2020], formatAssertion:true, throwOnInvalidSchema:true});
+    const compiled = compileInputSchema(schema);
     return data => compiled.validate(data).errors.map(error => {
       const {pointer, key, property} = error.data;
       let path = String(pointer ?? '#');

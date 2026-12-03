@@ -29,13 +29,14 @@ export function readSchemaInput(text:string, schema:unknown) {
 interface Props {
   id?:string;label:string;value:string|undefined;change(text:string):void;
   schema?:unknown; layout?:unknown; compactJson?:boolean; emptyAllowed?:boolean; seedOptional?:boolean;
+  afterInput?:(preview:unknown)=>ReactNode;
 }
 export function SchemaInput(props:Props) {
   const fixed=useMemo(()=>onlyEmptyObject(props.schema),[props.schema]);
-  return fixed ? null : <EditableSchemaInput {...props}/>;
+  return fixed ? props.afterInput?.({}) ?? null : <EditableSchemaInput {...props}/>;
 }
 
-function EditableSchemaInput({id,label,value,change,schema,layout=schema,compactJson=false,emptyAllowed=false,seedOptional=true}:Props) {
+function EditableSchemaInput({id,label,value,change,schema,layout=schema,compactJson=false,emptyAllowed=false,seedOptional=true,afterInput}:Props) {
   const editorSchema=typeof layout==='string'?undefined:layout;
   const supportsForm=editorKind(editorSchema)!=='json';
   const [mode,setMode]=useState<'form'|'json'>('form');
@@ -51,7 +52,8 @@ function EditableSchemaInput({id,label,value,change,schema,layout=schema,compact
   },[supportsForm,draft,editorSchema,initial,value,emptyAllowed,parsed,seedOptional]);
   const validating=useMemo(()=>inputValidator(typeof schema==='string'?undefined:schema),[schema]);
   const inForm=mode==='form' && root!==undefined;
-  const formResult=inForm?collectDraft(root):parsed;
+  const draftResult=inForm?collectDraft(root):undefined;
+  const formResult=draftResult??parsed;
   const issues=emptyAllowed && !initial.trim() ? [] : formResult.issues.length ? formResult.issues : validating(formResult.data);
   const raw=initial===incomplete && root ? '' : initial;
   function update(root:Draft) {
@@ -62,7 +64,7 @@ function EditableSchemaInput({id,label,value,change,schema,layout=schema,compact
   function editJson(text:string) {
     setMode('json');setDraft(undefined);change(text);
   }
-  return <div className="schema-input">
+  return <><div className="schema-input">
     {supportsForm && <div className="schema-heading">
       <strong>{label}</strong>
       <div role="group" aria-label={`${label} editing mode`}>
@@ -75,7 +77,7 @@ function EditableSchemaInput({id,label,value,change,schema,layout=schema,compact
         autoCapitalize="off" value={raw} onChange={event=>editJson(event.target.value)}/></label> :
         <JsonInput label={label} value={raw} change={editJson}/>}
     {!inForm && issues.length>0 && <ul className="schema-errors">{issues.map((issue,index)=><li key={index}>{issue.path.replace(/^#/,'') || '/'} {issue.message}</li>)}</ul>}
-  </div>;
+  </div>{afterInput?.(draftResult?draftResult.preview:parsed.data)}</>;
 }
 
 function fieldName(schema:unknown,name:string) {

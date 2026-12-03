@@ -220,5 +220,5 @@ export function collectDraft(root:Draft) {
     }
   }
   const data=read(root,'#');
-  return {data:issues.length?undefined:data,issues};
+  return {data:issues.length?undefined:data,issues,preview:data};
 }

@@ -32,7 +32,7 @@ Generated forms show a selector for `anyOf` and `oneOf` alternatives, including 
 
 Generated forms also follow local `$ref` links, such as `#/$defs/address`. This works for fields, array items and schema alternatives. External or unresolved references use a JSON editor. Recursive sections can be added as needed.
 
-Objects with `dependentRequired` use the generated form. The input schema checks the required dependencies when you submit it.
+Objects with `dependentRequired` or `not` can use the generated form. The input schema checks these constraints when you submit it.
 
 ## Agent chat
 

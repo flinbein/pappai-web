@@ -5,7 +5,7 @@ export function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-const structural = ['allOf','not','if','then','else','$ref','$dynamicRef','$recursiveRef',
+const structural = ['allOf','if','then','else','$ref','$dynamicRef','$recursiveRef',
   'patternProperties','dependentSchemas','dependencies','unevaluatedProperties','prefixItems',
   'contains','additionalItems','unevaluatedItems'];
 const primitive = ['string','number','integer','boolean','null'];

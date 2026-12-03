@@ -5,6 +5,19 @@ import {inputValidator} from '../src/terminal/launch-input.ts';
 
 const schema = {type:'object', required:['kind'], properties:{kind:{const:'job'}, flag:{type:'boolean',default:true}, choice:{enum:[null,'next']}}, additionalProperties:{type:'boolean'}};
 
+test('not keeps cursor fields editable and rejects using both cursors', () => {
+  const history = {type:'object',additionalProperties:false,
+    properties:{before:{type:'string'},after:{type:'string'},limit:{type:'integer'}},
+    not:{properties:{before:{},after:{}},required:['before','after']}};
+  const draft = draftFor(history);
+  assert.equal(draft.kind,'object');
+  assert.deepEqual(draft.fields.map(field=>field.name),['before','after','limit']);
+  const validate = inputValidator(history);
+  assert.deepEqual(validate({before:'one',limit:10}),[]);
+  assert.deepEqual(validate({after:'two'}),[]);
+  assert.notEqual(validate({before:'one',after:'two'}).length,0);
+});
+
 test('dependentRequired keeps an object editable and is checked on submission', () => {
   const search = {type:'object',properties:{chatId:{type:'string'},topicId:{type:'integer'}},
     dependentRequired:{topicId:['chatId']}};

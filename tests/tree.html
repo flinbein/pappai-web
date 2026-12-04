@@ -16,6 +16,7 @@
   ];
   const method = {type:'method',version:'1'};
   const calls = [];
+  const requests = [];
   const targets = {'hidden-link':'unavailable'};
   let socket;
   class Socket {
@@ -24,6 +25,7 @@
     constructor() { socket = this; queueMicrotask(() => { this.readyState = 1; this.onopen(); }); }
     send(raw) {
       const {id, method:operation, params} = JSON.parse(raw);
+      requests.push({operation, params});
       let result = {};
       let error;
       if (operation === 'discover') result = nodes;
@@ -42,6 +44,9 @@
       } else if (operation === 'call') {
         calls.push(params);
         const node = nodes.find(node => node.id === params.node);
+        if (params.method === '$.children.move' && params.data.target === 'blocked') {
+          error = {code:-32000,message:'Move denied'};
+        }
         if (params.method === '$.membership.get') result = {targetId:targets[params.node]};
         if (params.method === '$.children.createMembership') {
           const target = nodes.find(node => node.id === params.data.target);
@@ -53,10 +58,10 @@
         if (params.method === '$.user.recovery.email.set') node.email = params.data.email;
         if (params.method === '$.lifecycle.start') node.status = 'working';
         if (params.method === '$.node.rename') node.name = params.data.name;
-        if (params.method === '$.children.move') nodes.find(node => node.id === params.data.source).parentId = params.data.target;
+        if (params.method === '$.children.move' && !error) nodes.find(node => node.id === params.data.source).parentId = params.data.target;
         if (params.method === '$.children.createUser') {
           result = {id:'new-user'};
-          nodes.push({...result,type:'user',name:params.data.name,parentId:params.node,status:'stopped'});
+          nodes.push({...result,type:'user',name:params.data.name,email:params.data.email,parentId:params.node,status:'stopped'});
         }
         if (params.method === '$.node.delete' && node.type === 'app' && !params.data.force) {
           error = {code:-32000,message:'Could not confirm executor stop',data:{code:'STOP_UNCONFIRMED',appIds:['app']}};
@@ -89,7 +94,8 @@
   const text = (selector, value) => wait(() => el(selector)?.textContent.includes(value), value);
   const click = async selector => (await wait(() => el(selector),selector)).click();
   const menuItem = async label => (await wait(() => [...document.querySelectorAll('[role=menuitem]')]
-    .find(item => item.textContent === label),label)).click();
+    .find(item => (item.getAttribute('aria-label') || item.textContent) === label),label)).click();
+  const context = id => row(id).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
   const send = (target, type, dataTransfer, keys = {}) =>
     target.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer,...keys}));
 
@@ -98,14 +104,30 @@
     await import('../src/panel/main.tsx');
     const branch = await wait(() => row('branch'),'branch row');
     assert(!row('app'),'nested branches start folded');
-    branch.querySelector('.disclosure').click();
+    branch.querySelector('.disclosure .node-symbol').click();
     await wait(() => row('app'),'app row');
     const app = row('app');
-    const more = app.querySelector('.tree-more');
-    app.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+    const requestCount = requests.length;
+    context('app');
+    await wait(() => el('#node-tree-menu'),'instant menu');
+    assert(!requests.slice(requestCount).some(({operation}) => ['help','checkPermissions'].includes(operation)),
+      'opening menu requested capabilities');
+    assert(!app.querySelector('.tree-more'),'obsolete menu trigger');
     await menuItem('Start');
     await wait(() => app.querySelector('[data-state=working]'),'running icon');
-    more.click();
+    context('app');
+    await menuItem('Restart');
+    await wait(() => row('app')?.draggable,'restart finished');
+    assert(calls.some(call => call.node === 'app' && call.method === '$.app.restart'),'restart did not use APP method');
+    context('app');
+    await menuItem('Hide');
+    await wait(() => !row('app'),'hidden app');
+    await click('[aria-label="Show hidden nodes"]');
+    await wait(() => row('app'),'show hidden branch');
+    context('app');
+    await menuItem('Show');
+    await click('[aria-label="Show hidden nodes"]');
+    context('app');
     await menuItem('Rename…');
     (await wait(() => el('#node-tree-dialog input'),'rename name')).value = 'Renamed APP';
     await click('#node-tree-dialog [type=submit]');
@@ -114,23 +136,35 @@
     nodes.find(node => node.id === 'app').name = 'Remote name';
     socket.publish('app','$.node.nameChanged',{name:'Remote name'});
     await text('[data-node=app]','Remote name');
-    more.click();
-    await menuItem('Move to…');
-    const destinations = await wait(() => el('#node-tree-dialog select'),'destinations');
-    assert(![...destinations.options].some(option => option.value === 'blocked'),'a denied destination appeared');
-    fill(destinations,'target');
-    await click('#node-tree-dialog [type=submit]');
+    await click('[data-node=app]');
+    await wait(() => location.pathname === '/nodes/app' && el('[data-node=app]')?.getAttribute('aria-current') === 'true','selected app');
+    await click('.breadcrumbs button');
+    await wait(() => el('#workspace')?.dataset.pane === 'tree','tree pane before transfer');
+    context('blocked');
+    await menuItem('Move here');
+    await wait(() => calls.some(call => call.data?.target === 'blocked'),'server permission check');
+    await wait(() => document.body.textContent.includes('Move denied'),'denied operation feedback');
+    context('target');
+    await menuItem('Move here');
     await text('.tree-notice','Moved Remote name');
     assert(calls.some(call => call.node === '~' && call.method === '$.children.move' && call.data.target === 'target'),
       'move did not use the common ancestor');
+    assert(location.pathname === '/nodes/app','transfer changed selection');
 
     let dataTransfer = new DataTransfer();
     send(row('app'),'dragstart',dataTransfer);
+    assert(dataTransfer.getData('text/plain') === 'app','drag text did not contain node ID');
+    send(row('branch').querySelector('.disclosure'),'dragover',dataTransfer);
+    await wait(() => !row('user'),'collapse on drag hover');
+    send(row('branch').querySelector('.disclosure'),'dragleave',dataTransfer);
+    send(row('branch').querySelector('.disclosure'),'dragover',dataTransfer);
+    await wait(() => row('user'),'expand on drag hover');
     send(row('branch'),'dragover',dataTransfer);
     await wait(() => row('branch').dataset.dropState === 'allowed','move preview');
     send(row('branch'),'drop',dataTransfer,{ctrlKey:true,shiftKey:true});
     await text('.tree-notice','Created a stopped membership for Remote name');
     await wait(() => row('link-app'),'membership row');
+    assert(location.pathname === '/nodes/app','membership creation changed selection');
     assert(calls.some(call => call.node === 'branch' && call.method === '$.children.createMembership' && call.data.target === 'app'),
       'drop did not use final modifiers');
     assert(row('link-app').querySelector('.type-membership[data-state=stopped]'),'membership icon or status missing');
@@ -153,7 +187,7 @@
     await click('.breadcrumbs button');
     await wait(() => el('#workspace')?.dataset.pane === 'tree','return to the tree pane');
 
-    linkRow.querySelector('.tree-more').click();
+    context('link-app');
     await menuItem('Delete…');
     await click('#node-tree-dialog [type=submit]');
     await wait(() => !row('link-app'),'deleted membership row');
@@ -163,7 +197,7 @@
     socket.publish('extra-29','$.node.created',{});
     await wait(() => row('extra-29'),'long tree');
 
-    row('app').querySelector('.tree-more').click();
+    context('app');
     await menuItem('Delete…');
     assert(!calls.some(call => call.method === '$.node.delete' && call.node === 'app'),'opening confirmation deleted the APP');
     await click('#node-tree-dialog [type=submit]');
@@ -179,19 +213,30 @@
       'cleanup warning is outside the visible tree');
     await wait(() => !row('app'),'deleted row');
 
-    const teamMore = row('target').querySelector('.tree-more');
-    teamMore.click();
+    const teamButton = el('[data-node=target]');
+    teamButton.dispatchEvent(new KeyboardEvent('keydown',{key:'F10',shiftKey:true,bubbles:true,cancelable:true}));
     await wait(() => document.activeElement?.matches('[role=menuitem]'),'menu focus');
     document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
-    await wait(() => document.activeElement === teamMore,'focus after closing the menu');
-    teamMore.click();
+    await wait(() => document.activeElement === teamButton,'focus after closing the menu');
+    const touch = (element, type, x) => element.dispatchEvent(new PointerEvent(type, {
+      bubbles:true, cancelable:true, pointerId:23, pointerType:'touch', isPrimary:true, clientX:x, clientY:60,
+    }));
+    touch(teamButton, 'pointerdown', 40);
+    touch(teamButton, 'pointermove', 70);
+    touch(teamButton, 'pointerup', 40);
+    assert(!el('#node-tree-menu'),'touch movement opened the context menu');
+    touch(teamButton, 'pointerdown', 40);
+    await new Promise(resolve => setTimeout(resolve, 550));
+    assert(!el('#node-tree-menu'),'touch hold opened the menu before release');
+    touch(teamButton, 'pointerup', 40);
     await menuItem('Create user');
-    assert(location.pathname === '/nodes/target/create/user','create route did not identify its parent');
-    (await wait(() => el('#create-name'),'user name')).value = 'New user';
-    await click('#create-node [type=submit]');
+    assert(!location.pathname.includes('/create/'),'creation left the tree before submission');
+    (await wait(() => el('#node-tree-dialog input[type=email]'),'user email')).value = 'new-user@example.test';
+    await click('#node-tree-dialog [type=submit]');
     await wait(() => row('new-user'),'created user row');
     const created = calls.find(call => call.method === '$.children.createUser');
-    assert(created.data.name === 'New user' && !('email' in created.data),'name-only creation changed the request');
+    assert(created.node === 'target' && created.data.name === 'new-user@example.test' && created.data.email === created.data.name,
+      'contextual USER creation did not use email twice');
     await click('[href$="recovery-email"]');
     const email = await wait(() => el('#recovery-email input:enabled'),'recovery email field');
     const setInputValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;

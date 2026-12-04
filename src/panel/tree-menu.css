@@ -1,0 +1,12 @@
+.tree-menu .tree-quick-actions { display:flex; align-items:center; gap:.2rem; padding:.1rem; }
+.tree-menu .tree-quick-actions button { display:flex; flex:1; align-items:center; justify-content:center; padding:.5rem; min-width:0; }
+.tree-quick-actions svg,.tree-hidden-toggle svg { width:1.05rem; height:1.05rem; fill:none; stroke:currentColor;
+  stroke-width:1.6; stroke-linejoin:round; stroke-linecap:round; flex:none; }
+.tree-menu .tree-menu-section { margin:0; padding:.25rem .1rem; border-top:1px solid var(--line); }
+.tree-menu .tree-menu-section:first-child { border-top:0; }
+.tree-menu .tree-menu-status { display:flex; align-items:center; justify-content:space-between; gap:.35rem; padding-left:.55rem; }
+.tree-menu-status > span { flex:1; }
+.tree-menu .tree-menu-status .tree-quick-actions button:disabled { opacity:.4; cursor:default; }
+.tree-menu .tree-menu-source { display:flex; align-items:center; gap:.55rem; color:var(--muted); }
+.tree-menu-source .tree-entry-label { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+@media (pointer:coarse) { .tree-menu [role=menuitem] { min-height:2.5rem; } }

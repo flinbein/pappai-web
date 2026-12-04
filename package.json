@@ -1,6 +1,6 @@
 {
   "name": "@flinbein/pappai-web",
-  "version": "0.1.38-ui-tree.7",
+  "version": "0.1.38-ui-tree.8",
   "description": "The pappai workspace and web terminal",
   "type": "module",
   "repository": {

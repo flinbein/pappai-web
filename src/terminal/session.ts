@@ -32,8 +32,7 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: str
   const fit = new FitAddon();
   term.loadAddon(fit);
   term.open(screen);
-  // This release supports controllers whose workspace CSP blocks WebAssembly.
-  term.loadAddon(new ImageAddon({sixelSupport: false}));
+  term.loadAddon(new ImageAddon());
   term.loadAddon(new WebLinksAddon());
   const shared = typeof command === 'object' && 'port' in command ? bindSharedScreen(screen,term,fit,command) : undefined;
   function openSocket() {

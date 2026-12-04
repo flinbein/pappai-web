@@ -44,7 +44,7 @@ The chat opens on the newest page. **Load older messages** preserves your place.
 
 ## CLI methods
 
-The terminal makes HTTP and HTTPS URLs in its output clickable and displays live iTerm2 inline images. In a controller shell with `viu` installed, run `TERM_PROGRAM=iTerm.app viu /workspace/image.png`. Shared terminal snapshots restore text history. SIXEL requires a frontend and controller policy that enable its WebAssembly decoder.
+The terminal makes HTTP and HTTPS URLs in its output clickable and displays live iTerm2 and SIXEL images. In a controller shell with `viu` installed, run `TERM_PROGRAM=iTerm.app viu /workspace/image.png`. Shared terminal snapshots restore text history. Inline image decoding requires the workspace content security policy to allow WebAssembly.
 
 Select a CLI in **Documentation** or a PROFILE shortcut in **Actions**. Complete the form and select **Run**. Method terminals appear in the sidebar tree, grouped by node and method. The method form lists its existing sessions with controls to open them in Picture-in-Picture or close them. The sidebar **+** always opens the shell launcher. Closing a running terminal or its group asks for confirmation.
 

@@ -63,8 +63,16 @@ async function upload(job: Job, id: string, report: (progress: UploadProgress) =
 
 export function useFilesOperation(refresh: Job['refresh']) {
   const [dialog, setDialog] = useState<{command: Command; operation?: Operation; error?: string; uploadProgress?: UploadProgress}>();
+  const [showProgress, setShowProgress] = useState(false);
   const [pending, setPending] = useState(false);
   const jobRef = useRef<Job | undefined>(undefined);
+
+  const command = dialog?.command;
+  useEffect(() => {
+    if (!command) return;
+    const timer = setTimeout(() => setShowProgress(true), 180);
+    return () => clearTimeout(timer);
+  }, [command]);
 
   useEffect(() => () => {
     const job = jobRef.current;
@@ -101,6 +109,7 @@ export function useFilesOperation(refresh: Job['refresh']) {
         finish(job, state, state.error);
         return;
       }
+      if (state.state === 'conflict') setShowProgress(true);
       setDialog(current => current && {...current, operation: state});
       await new Promise(resolve => setTimeout(resolve, state.state === 'conflict' ? 350 : 180));
     }
@@ -110,6 +119,7 @@ export function useFilesOperation(refresh: Job['refresh']) {
     if (jobRef.current) return;
     const job: Job = {request, controller: new AbortController(), stopping: false, resolved: false, refresh};
     jobRef.current = job;
+    setShowProgress(false);
     setDialog({command: request.command});
     void (async () => {
       try {
@@ -117,6 +127,7 @@ export function useFilesOperation(refresh: Job['refresh']) {
         job.operation = state;
         if (job.stopping) { await rpc('files.cancel', {id: state.id}); return; }
         if (jobRef.current !== job) return;
+        if (state.state === 'conflict') setShowProgress(true);
         setDialog(current => current && {...current, operation: state});
         if (request.files?.length) {
           const report = (uploadProgress?: UploadProgress) => {
@@ -168,7 +179,9 @@ export function useFilesOperation(refresh: Job['refresh']) {
     }
   }
 
-  return {start, dialog: dialog && <OperationDialog {...dialog} ended={!!jobRef.current?.resolved} pending={pending}
+  const ended = !!jobRef.current?.resolved;
+  return {start, dialog: dialog && (showProgress || ended || dialog.operation?.state === 'conflict') &&
+    <OperationDialog {...dialog} ended={ended} pending={pending}
     dismiss={dismiss} choose={(choice, apply) => void respond(choice, apply)} cancel={() => void respond()}/>};
 }
 

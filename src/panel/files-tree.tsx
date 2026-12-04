@@ -326,7 +326,8 @@ function FilesSidebar({user, onTerminal}: {user: string | null; onTerminal?: (re
       if (source) transfer(event.ctrlKey ? 'copy' : 'move', source.paths, path);
       else upload(path, files);
     } else if (entry.executable) {
-      const stdin = source ? fileInputFor(path, source.paths, source.type) : files.length === 1 ? files[0] : undefined;
+      const oneLocalFile = files.length === 1 && event.dataTransfer.items.length <= 1;
+      const stdin = source ? fileInputFor(path, source.paths, source.type) : oneLocalFile ? files[0] : undefined;
       if (stdin) onTerminal?.({action: 'run', path, stdin});
     }
   }

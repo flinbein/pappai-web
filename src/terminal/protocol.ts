@@ -22,7 +22,17 @@ export interface TerminalEntry {
   run?:number;
 }
 
-interface Size {cols: number; rows: number}
+export interface TerminalPixels {pixelWidth?: number; pixelHeight?: number}
+export interface Size extends TerminalPixels {cols: number; rows: number}
+
+export function terminalPixels(term: Terminal, cols: number, rows: number): TerminalPixels {
+  const grid = term.element?.querySelector<HTMLElement>('.xterm-screen');
+  if (!grid?.offsetWidth || !grid.offsetHeight) return {};
+  return {
+    pixelWidth: Math.min(65535, Math.round(grid.offsetWidth * cols / term.cols)),
+    pixelHeight: Math.min(65535, Math.round(grid.offsetHeight * rows / term.rows)),
+  };
+}
 interface Address {id: number; epoch: number}
 type Frame = Address & {seq: number};
 

@@ -3,7 +3,7 @@ import {bindSharedScreen, type SharedScreen} from './shared-screen';
 import {activeTerminalPort} from '../panel/shared-client';
 import {openInstallerSocket} from '../panel/installer-socket';
 import type {TerminalStart} from './launch-input';
-import type {OutputChoice} from './protocol';
+import {terminalPixels, type OutputChoice} from './protocol';
 import {FitAddon} from '@xterm/addon-fit';
 import {ImageAddon} from '@xterm/addon-image';
 import {WebLinksAddon} from '@xterm/addon-web-links';
@@ -63,7 +63,7 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: str
     const size = fit.proposeDimensions();
     if (!size || !Number.isFinite(size.cols) || !Number.isFinite(size.rows)) return;
     term.resize(Math.min(1000, size.cols), Math.min(1000, size.rows));
-    const message = JSON.stringify({cols: term.cols, rows: term.rows});
+    const message = JSON.stringify({cols: term.cols, rows: term.rows, ...terminalPixels(term,term.cols,term.rows)});
     if (socket && online() && message !== lastSize) {
       socket.send(message);
       lastSize = message;
@@ -133,7 +133,7 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: str
     const dimensions = {cols: term.cols, rows: term.rows};
     lastSize = JSON.stringify(dimensions);
     const start = typeof command === 'string' ? {command} : 'port' in command ? {} : launchPayload(command);
-    socket.send(JSON.stringify({...start, ...dimensions}));
+    socket.send(JSON.stringify({...start, ...dimensions, ...(launch && 'cli' in launch && launch.cli.mode!=='pipe' && {sixel:true})}));
   };
   function finish(result: TerminalEnd) {
     if (finished) return;

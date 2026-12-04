@@ -1,7 +1,7 @@
 import {fileTransfers,launchPayload,redirects,terminalKeyboard} from './file-transfers.ts';
 import headless, {type ITerminalAddon, type Terminal} from '@xterm/headless';
 import {SerializeAddon} from '@xterm/addon-serialize';
-import type {TerminalEntry, TerminalEvent, TerminalRequest, TerminalState} from './protocol';
+import type {Size, TerminalEntry, TerminalEvent, TerminalPixels, TerminalRequest, TerminalState} from './protocol';
 import type {TerminalStart} from './launch-input';
 
 type Port = {postMessage(message: TerminalEvent): void};
@@ -33,11 +33,13 @@ interface Session {
   restoring?: boolean;
   watches: Map<Port, Watch>;
   release?: Uint8Array<ArrayBuffer>;
-  startSize?: {cols: number; rows: number};
+  startSize?: string;
+  pixels?: TerminalPixels;
 }
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const validSize = (n?: number): n is number => n !== undefined && Number.isInteger(n) && n >= 1 && n <= 1000;
+const validPixels = (n?: number) => n !== undefined && Number.isInteger(n) && n >= 1 && n <= 65535;
 const open = (s: Session) => s.socket.readyState === 1;
 const live = (s: Session) => s.entry.state === 'connecting' || s.entry.state === 'online';
 const maxFrames = 32, maxBytes = 131072;
@@ -218,15 +220,22 @@ export class TerminalHub {
     this.changed();
     for (const [port, watch] of s.watches) this.snapshot(s, port, watch);
   }
-  private size(s: Session, port: Port, cols?: number, rows?: number) {
+  private size(s: Session, port: Port, {cols,rows,pixelWidth,pixelHeight}: Partial<Size>) {
     if (!validSize(cols) || !validSize(rows)) return;
+    if ((pixelWidth !== undefined || pixelHeight !== undefined) &&
+        (!validPixels(pixelWidth) || !validPixels(pixelHeight))) return;
     const epoch = s.entry.epoch;
     s.model.write('', () => {
-      if (s.owner !== port || s.entry.epoch !== epoch || !live(s) ||
-          (s.model.cols === cols && s.model.rows === rows)) return;
-      s.model.resize(cols, rows);
-      this.publish(s, {type:'terminal.resize', cols:s.model.cols, rows:s.model.rows});
-      if (s.entry.state === 'online' && open(s)) s.socket.send(JSON.stringify({cols:s.model.cols, rows:s.model.rows}));
+      if (s.owner !== port || s.entry.epoch !== epoch || !live(s)) return;
+      const state=JSON.stringify({cols:s.model.cols,rows:s.model.rows,...s.pixels});
+      const next=JSON.stringify({cols,rows,pixelWidth,pixelHeight});
+      if (state===next) return;
+      s.pixels={pixelWidth,pixelHeight};
+      if (s.model.cols !== cols || s.model.rows !== rows) {
+        s.model.resize(cols, rows);
+        this.publish(s, {type:'terminal.resize', cols:s.model.cols, rows:s.model.rows});
+      }
+      if (s.entry.state === 'online' && open(s)) s.socket.send(next);
     });
   }
   receive(port: Port, m: TerminalRequest) {
@@ -267,7 +276,7 @@ export class TerminalHub {
       case 'terminal.take':
         if (!live(s)) return;
         if (s.owner !== port) this.transfer(s, port);
-        this.size(s, port, m.cols, m.rows);
+        this.size(s, port, m);
         return;
       case 'terminal.outputChoice':
         if (s.entry.outputPrompt && open(s) && (m.choice==='replace' || m.choice==='append')) {
@@ -284,7 +293,7 @@ export class TerminalHub {
         return;
     }
     if (s.owner !== port || s.entry.epoch !== m.epoch || s.watches.get(port)?.epoch !== m.epoch || !live(s)) return;
-    if (m.type === 'terminal.size') this.size(s, port, m.cols, m.rows);
+    if (m.type === 'terminal.size') this.size(s, port, m);
     else if (m.type === 'terminal.input' && s.keyboard && s.entry.state === 'online' && open(s)) {
       if (s.pipeKeyboard && m.data.length === 1 && m.data[0] === 4) {s.socket.send(JSON.stringify({eof:true})); return;}
       trackMouse(s, m.data);
@@ -394,8 +403,9 @@ export class TerminalHub {
     const files = s.files = fileTransfers(command,message => this.report(s,message),
       url => (s.owner ?? this.ports.keys().next().value)?.postMessage({type:'terminal.download', url}));
     socket.onopen = () => {
-      s.startSize = {cols:model.cols, rows:model.rows};
-      socket.send(JSON.stringify({...launchPayload(command), ...s.startSize}));
+      const size={cols:model.cols,rows:model.rows};
+      s.startSize=JSON.stringify(size);
+      socket.send(JSON.stringify({...launchPayload(command), ...size, ...('cli' in command && command.cli.mode!=='pipe' && {sixel:true})}));
       socket.onopen = null;
     };
     const finish = (state: TerminalState, detail: string) => {
@@ -428,8 +438,8 @@ export class TerminalHub {
       else if (info.started === true && s.entry.state === 'connecting') {
         Object.assign(s.entry, {state:'online', detail:'working',
           program:info.program?.split('/').pop() || s.entry.program, sandbox:info.sandboxed ?? s.entry.sandbox});
-        if (s.startSize?.cols !== model.cols || s.startSize.rows !== model.rows)
-          socket.send(JSON.stringify({cols:model.cols, rows:model.rows}));
+        const size=JSON.stringify({cols:model.cols,rows:model.rows,...s.pixels});
+        if (s.startSize!==size) socket.send(size);
         this.changed();
       } else if (typeof info.exitCode === 'number') finish(info.exitCode ? 'nonzero' : 'closed', 'exit code ' + info.exitCode);
     };

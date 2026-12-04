@@ -1,6 +1,6 @@
 import type {Terminal} from '@xterm/xterm';
 import type {FitAddon} from '@xterm/addon-fit';
-import {useWorkerDeviceReplies, type TerminalEvent, type TerminalRequest} from './protocol';
+import {terminalPixels, useWorkerDeviceReplies, type TerminalEvent, type TerminalRequest} from './protocol';
 
 export interface SharedScreen {
   id: number;
@@ -36,10 +36,11 @@ export function bindSharedScreen(screen: HTMLElement, term: Terminal, fit: FitAd
     const dims = fit.proposeDimensions();
     if (!dims || !Number.isFinite(dims.cols) || !Number.isFinite(dims.rows)) return;
     const cols = Math.min(1000,dims.cols), rows = Math.min(1000,dims.rows);
-    const key = cols+'x'+rows;
+    const size = {cols, rows, ...terminalPixels(term,cols,rows)};
+    const key = JSON.stringify(size);
     if (lastSize !== key) {
       lastSize = key;
-      post({type:'terminal.size',id:view.id,epoch:view.epoch,cols,rows});
+      post({type:'terminal.size',id:view.id,epoch:view.epoch,...size});
     }
   }
 
@@ -87,7 +88,7 @@ export function bindSharedScreen(screen: HTMLElement, term: Terminal, fit: FitAd
   return {visible,online,resize,send,updateRunning,
     take() {
       const dims = fit.proposeDimensions();
-      post({type:'terminal.take',id:view.id,cols:dims?.cols,rows:dims?.rows});
+      post({type:'terminal.take',id:view.id,...(dims && {...dims,...terminalPixels(term,dims.cols,dims.rows)})});
     },
     dispose() {
       disposed = true;

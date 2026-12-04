@@ -127,6 +127,22 @@ test('one PTY per launch, private launch fields, port and epoch fenced handoff a
   await until(() => owner.frames('registry').at(-1).entries.length === 0);
 });
 
+test('a browser method terminal advertises SIXEL and forwards a pixel-only resize', async t => {
+  const {owner, page, launch} = setup(t);
+  const viewer = page();
+  const socket = launch({cli:{node:'profile',method:'codex.terminal',mode:'terminal'}});
+  socket.start();
+  assert.equal(socket.controls[0].sixel,true);
+  owner.send('watch');
+  viewer.send('watch');
+  const {epoch,cols,rows} = await until(() => owner.frames('snapshot')[0]);
+  viewer.send('size',{epoch,cols,rows,pixelWidth:450,pixelHeight:440});
+  owner.send('size',{epoch,cols,rows,pixelWidth:900,pixelHeight:440});
+  await until(() => socket.controls.length === 2);
+  assert.deepEqual(socket.controls[1],{cols,rows,pixelWidth:900,pixelHeight:440});
+  assert.equal(owner.frames('resize').length,0);
+});
+
 test('registry preserves CLI grouping, failure details and independent terminal lifetimes', async t => {
   const {launch, owner, page, sockets} = setup(t);
   const mirror = page();

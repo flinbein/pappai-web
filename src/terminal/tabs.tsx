@@ -280,16 +280,24 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
     pip.current?.close();
   }, []);
 
+  const reopenInline = useRef<(id: number) => void>(() => {});
+  useLayoutEffect(() => {
+    reopenInline.current = id => {
+      const current = tabs.find(item => item.id === id);
+      if (current) chooseTab(current);
+    };
+  });
+
   async function showPictureInPicture(tab: TerminalTab) {
     if (pip.current?.id === tab.id) return;
     closePictureInPicture();
     const request = pipRequest.current;
     try {
-      const result = await openTerminalPictureInPicture(tab.id,connectTerminalWindow,() => {
-        if (request === pipRequest.current) {
-          pip.current = null;
-          setPipId(undefined);
-        }
+      const result = await openTerminalPictureInPicture(tab.id,connectTerminalWindow,returnedToTab => {
+        if (request !== pipRequest.current) return;
+        pip.current = null;
+        setPipId(undefined);
+        if (returnedToTab) reopenInline.current(tab.id);
       });
       if (request !== pipRequest.current) { result.close(); return; }
       pip.current = {id:tab.id,close:result.close};

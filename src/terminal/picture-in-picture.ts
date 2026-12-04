@@ -12,7 +12,7 @@ export function canOpenTerminalPictureInPicture() {
   return !matchMedia('(pointer: coarse)').matches && !!pictureInPicture();
 }
 
-export async function openTerminalPictureInPicture(id: number, connect: () => MessagePort | undefined, onClose: () => void) {
+export async function openTerminalPictureInPicture(id: number, connect: () => MessagePort | undefined, onClose: (returnedToTab: boolean) => void) {
   const pip = await pictureInPicture()!.requestWindow({width: 660, height: 360});
   let port: MessagePort | undefined;
   try {
@@ -40,15 +40,25 @@ export async function openTerminalPictureInPicture(id: number, connect: () => Me
   let owner = false;
   let closed = false;
   const post = (message: TerminalRequest) => connection.postMessage(message);
-  const close = () => pip.close();
+  let closingFromApp = false;
+  function close() {
+    closingFromApp = true;
+    pip.close();
+  }
   function cleanup() {
     if (closed) return;
+    // Chromium focuses the opener before Back to tab. The opener can still
+    // report focus while the PiP terminal has input focus, so check both
+    // documents synchronously before cleanup changes focus.
+    const returnedToTab = !closingFromApp && document.hasFocus() && !doc.hasFocus();
     closed = true;
+    window.removeEventListener('pagehide', close);
     terminal?.dispose();
     connection.postMessage({type:'panel.detach'});
     connection.close();
-    onClose();
+    onClose(returnedToTab);
   }
+  window.addEventListener('pagehide', close, {once:true});
   pip.addEventListener('pagehide', cleanup, {once:true});
   pip.addEventListener('resize', () => terminal?.resize());
   connection.onmessage = ({data}: MessageEvent<TerminalEvent | {type:'panel.expired'}>) => {

@@ -28,6 +28,7 @@ for (const [fixture, title, reducedMotion] of [
   ['app-template','Manifest preview, hidden values, secret references, file listing and staged option changes'],
   ['catalog', 'Feature tree, mobile navigation, interface versions and TEAM permission modes'],
   ['tree', 'Tree actions, membership targets, USER recovery email and force deletion'],
+  ['files', 'Files tree selection, conflict resolution and terminal input drops'],
   ['auth', 'Passkey sign-in, email recovery and one-time registration links'],
 ]) test(title, {
   skip: chrome ? false : 'Set PAPPAI_CHROME_BIN to run this Chromium test',

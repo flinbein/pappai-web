@@ -210,13 +210,6 @@ dialog::backdrop { background: #142b3b70; }
 }
 .sidebar-tabs button[aria-pressed=true] { background:#d6e8e3; color:#124d44; }
 .sidebar-tabs svg { width:.95rem; height:.95rem; flex:none; fill:none; stroke:currentColor; stroke-width:1.75; }
-.files-tree ul { margin:.25rem 0; padding-inline-start:.85rem; list-style:none; }
-.files-tree > ul { padding-inline-start:0; }
-.files-tree li :is(button,a) {
-  display:block; min-width:0; max-width:100%; padding:.35rem .25rem; overflow:hidden; text-overflow:ellipsis;
-  white-space:nowrap; border:0; background:none; color:var(--ink); font:inherit; font-size:.85rem; text-decoration:none; cursor:pointer;
-}
-.files-tree li :is(button,a):hover { background:#d6e8e3; }
 #workspace > .terminal-drawer {
   display:none; position:absolute; grid-column:2/-1; grid-row:1; inset:0; z-index:8;
 }

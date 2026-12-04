@@ -1,54 +1,363 @@
-import {createContext, useContext, useEffect, useState} from 'react';
-import {rpc} from './api';
+import {createContext, useCallback, useContext, useEffect, useRef, useState} from 'react';
+import type {DragEvent, FormEvent, MouseEvent, ReactNode} from 'react';
+import {errorMessage, rpc} from './api';
+import {Dialog, field, useMounted} from './controls';
+import {useFilesOperation} from './files-operation';
+import {canTransferTo, chooseFile, fileChild, fileDragPaths, fileInputFor, fileName, fileParent} from './files-tree-state';
+import type {FileKind} from './files-tree-state';
 import {treeBranch, useTreeExpansion} from './tree-expansion';
+import {TreeMenu, useTreeContextMenu} from './tree-menu';
+import './tree-entry.css';
+import './files-tree.css';
 
-const FileExpansion = createContext<ReturnType<typeof useTreeExpansion> | null>(null);
+export const filesTreeDragType = 'application/x-pappai-file-tree';
+export type FilesTerminalRequest = {action: 'shell' | 'run' | 'edit'; path: string; stdin?: File | string};
+type Entry = {name: string; type: FileKind; executable?: boolean};
+type Listing = {entries?: Entry[]; error?: string};
+type Menu = {path: string; entry: Entry; row: HTMLDivElement; x: number; y: number};
+type Prompt = {action: 'mkdir' | 'rename'; path: string} | {action: 'delete'; paths: string[]};
+type Transfer = {type: FileKind; paths: string[]};
+type Hover = {path: string; effect: 'move' | 'copy'; input: boolean};
 
-type Entry = {name: string; type: 'directory' | 'file'};
-
-function contentsPath(path: string, name: string) {
-  return path === '/' ? '/' + name : path + '/' + name;
+function download(path: string) {
+  const link = document.createElement('a');
+  link.href = '/files' + path.split('/').map(encodeURIComponent).join('/') + '?sandbox=1';
+  link.download = fileName(path);
+  link.click();
 }
 
-function FileBranch({path}: {path: string}) {
-  const [entries, setEntries] = useState<Entry[]>();
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    let active = true;
-    setFailed(false);
-    void rpc<{entries: Entry[]}>('files.list', {path}).then(
-      listing => { if (active) setEntries(listing.entries); },
-      () => { if (active) setFailed(true); },
-    );
-    return () => { active = false; };
-  }, [path, attempt]);
+const icons = {
+  directory: 'M3 6h7l2 2h9v12H3z',
+  file: 'M6 3h7l5 5v13H6z M13 3v5h5',
+  executable: 'M6 3h7l5 5v13H6z M13 3v5h5 M10 11l5 3-5 3z',
+  download: 'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
+  copy: 'M9 8h11v13H9z M15 8V3H4v13h5',
+  rename: 'M4 16v4h4L20 8l-4-4z M14 6l4 4',
+  delete: 'M4 6h16M9 6V3h6v3m3 0-1 14H7L6 6m4 4v6m4-6v6',
+  refresh: 'M20 5v5h-5m5 0A8 8 0 1 0 19 17',
+  mkdir: 'M3 6h7l2 2h9v12H3z M9 14h6m-3-3v6',
+  upload: 'M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4',
+  terminal: 'M3 5h18v14H3z M6 9l3 3-3 3m6 0h5',
+};
 
-  if (failed) return <p role="status">Could not list this folder. <button onClick={() => setAttempt(value => value + 1)}>Retry</button></p>;
-  if (!entries) return <p role="status">Loading files…</p>;
-  if (!entries.length) return <p>No files.</p>;
-  return <ul>{entries.map(entry => <FileEntry key={entry.name} path={contentsPath(path, entry.name)} entry={entry}/>)}</ul>;
+function Icon({name}: {name: keyof typeof icons}) {
+  return <svg className="file-tree-icon" viewBox="0 0 24 24" aria-hidden="true"><path d={icons[name]}/></svg>;
 }
 
-function FileEntry({path, entry}: {path: string; entry: Entry}) {
-  const [branches, setBranches] = useContext(FileExpansion)!;
-  const expanded = branches.has(path);
-  const [visited, setVisited] = useState(expanded);
-  if (entry.type === 'file') {
-    const url = '/files' + path.split('/').map(encodeURIComponent).join('/');
-    return <li><a href={url} download>{entry.name}</a></li>;
+function MenuButton({icon, children, run, danger, quick}: {
+  icon?: keyof typeof icons; children: ReactNode; run: () => void; danger?: boolean; quick?: boolean;
+}) {
+  return <button type="button" role="menuitem" tabIndex={-1} onClick={run}
+    className={[danger && 'tree-danger', quick && 'files-menu-quick-button'].filter(Boolean).join(' ')}>
+    {icon && <Icon name={icon}/>}<span>{children}</span>
+  </button>;
+}
+
+function FileMenu({menu, selection, close, prompt, refresh, upload, run, transfer, copyPath}: {
+  menu: Menu; selection: string[]; close: (restoreFocus: boolean) => void; prompt: (prompt: Prompt) => void;
+  refresh: (path: string) => void; upload: (path: string) => void; run?: (request: FilesTerminalRequest) => void;
+  transfer: (operation: 'copy' | 'move', paths: string[], directory: string) => void; copyPath: (path: string) => void;
+}) {
+  const {path, entry, x, y} = menu;
+  const directory = entry.type === 'directory';
+  const root = path === '/';
+  const group = selection.length > 1 && selection.includes(path);
+  const destination = directory && canTransferTo(selection, path);
+  const doAction = (action: () => void, restoreFocus = true) => () => {close(restoreFocus); action();};
+  return <TreeMenu id="files-tree-menu" x={x} y={y} label={'Actions for ' + entry.name} close={close}>
+    {group ? <>
+      <p className="files-menu-selection">{selection.length} selected items</p>
+      <MenuButton icon="delete" danger run={doAction(() => prompt({action: 'delete', paths: selection}), false)}>Delete items…</MenuButton>
+    </> : <>
+      <div className="files-menu-quick" role="group" aria-label="Quick actions">
+        {directory ? <>
+          <MenuButton quick icon="refresh" run={doAction(() => refresh(path))}>Refresh</MenuButton>
+          <MenuButton quick icon="mkdir" run={doAction(() => prompt({action: 'mkdir', path}), false)}>New folder…</MenuButton>
+          <MenuButton quick icon="upload" run={doAction(() => upload(path))}>Upload…</MenuButton>
+        </> : <>
+          <MenuButton quick icon="download" run={doAction(() => download(path))}>Download</MenuButton>
+          <MenuButton quick icon="copy" run={doAction(() => copyPath(path))}>Copy path</MenuButton>
+          <MenuButton quick icon="rename" run={doAction(() => prompt({action: 'rename', path}), false)}>Rename…</MenuButton>
+          <MenuButton quick icon="delete" danger run={doAction(() => prompt({action: 'delete', paths: [path]}), false)}>Delete…</MenuButton>
+        </>}
+      </div>
+      {run && <div className="files-menu-section" role="group" aria-label="Terminal actions">
+        {directory ? <MenuButton icon="terminal" run={doAction(() => run({action: 'shell', path}), false)}>Open shell here</MenuButton> : <>
+          {entry.executable && <MenuButton icon="terminal" run={doAction(() => run({action: 'run', path}), false)}>Run</MenuButton>}
+          <MenuButton icon="terminal" run={doAction(() => run({action: 'edit', path}), false)}>Edit</MenuButton>
+        </>}
+      </div>}
+      {directory && !root && <div className="files-menu-section" role="group" aria-label="Folder actions">
+        <MenuButton icon="rename" run={doAction(() => prompt({action: 'rename', path}), false)}>Rename…</MenuButton>
+        <MenuButton icon="delete" danger run={doAction(() => prompt({action: 'delete', paths: [path]}), false)}>Delete…</MenuButton>
+      </div>}
+      {destination && <div className="files-menu-selection files-menu-section" role="group" aria-label="Selected items">
+        <p title={selection.length === 1 ? selection[0] : undefined}>{selection.length === 1 ? fileName(selection[0]) : `${selection.length} selected items`}</p>
+        <MenuButton run={doAction(() => transfer('copy', selection, path), false)}>Copy here</MenuButton>
+        <MenuButton run={doAction(() => transfer('move', selection, path), false)}>Move here</MenuButton>
+      </div>}
+    </>}
+  </TreeMenu>;
+}
+
+function FilePrompt({prompt, close, submit}: {prompt: Prompt; close: () => void; submit: (name: string) => void}) {
+  const [error, setError] = useState('');
+  const deleting = prompt.action === 'delete';
+  const renaming = prompt.action === 'rename';
+  const title = deleting ? (prompt.paths.length > 1 ? `Delete ${prompt.paths.length} items?` : `Delete ${fileName(prompt.paths[0])}?`)
+    : renaming ? `Rename ${fileName(prompt.path)}` : 'New folder';
+  function confirm(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = field(event.currentTarget, 'name');
+    if (!deleting && (!name.trim() || name === '.' || name === '..' || name.includes('/'))) {
+      setError('Enter a name without slashes.');
+      return;
+    }
+    submit(name);
   }
+  return <Dialog id="files-prompt" labelledBy="files-prompt-title" close={close}>
+    <h2 id="files-prompt-title">{title}</h2>
+    <form onSubmit={confirm}>
+      {deleting ? <p>This permanently deletes the selected items and their contents.</p>
+        : <label>Name <input name="name" required defaultValue={renaming ? fileName(prompt.path) : ''} autoFocus onChange={() => setError('')}/></label>}
+      {error && <p role="alert">{error}</p>}
+      <div className="app-actions">
+        <button type="button" className="secondary" onClick={close} autoFocus={deleting}>Cancel</button>
+        <button className={deleting ? 'files-replace' : undefined} type="submit">{deleting ? 'Delete' : renaming ? 'Rename' : 'Create'}</button>
+      </div>
+    </form>
+  </Dialog>;
+}
+
+type Tree = {
+  branches: Set<string>;
+  listings: ReadonlyMap<string, Listing>;
+  selection: string[];
+  hover?: Hover;
+  choose: (event: MouseEvent<HTMLButtonElement>, path: string, entry: Entry) => void;
+  toggleSelection: (path: string) => void;
+  toggleBranch: (path: string) => void;
+  load: (path: string) => void;
+  openMenu: (path: string, entry: Entry, row: HTMLDivElement, point?: {x: number; y: number}) => void;
+  startDrag: (event: DragEvent<HTMLDivElement>, path: string, entry: Entry) => void;
+  endDrag: () => void;
+  dragOver: (event: DragEvent<HTMLDivElement>, path: string, entry: Entry) => void;
+  leaveDrag: (event: DragEvent<HTMLDivElement>, path: string) => void;
+  drop: (event: DragEvent<HTMLDivElement>, path: string, entry: Entry) => void;
+};
+const FilesContext = createContext<Tree | null>(null);
+
+function FileRow({path, entry}: {path: string; entry: Entry}) {
+  const tree = useContext(FilesContext)!;
+  const contextHandlers = useTreeContextMenu();
+  const directory = entry.type === 'directory';
+  const root = path === '/';
+  const expanded = directory && tree.branches.has(path);
+  const selected = tree.selection.includes(path);
+  const siblings = tree.selection.length > 0 && fileParent(tree.selection[0]) === fileParent(path);
+  const drop = tree.hover?.path === path ? tree.hover : undefined;
   return <li>
-    <button type="button" aria-expanded={expanded} onClick={() => {setVisited(true); setBranches(previous => treeBranch(previous, path));}}>
-      <span aria-hidden="true">{expanded ? '▾' : '▸'}</span> {entry.name}
-    </button>
-    {visited && <div hidden={!expanded}><FileBranch path={path}/></div>}
+    <div className="tree-row tree-entry" data-file-path={path} data-selected={selected} data-executable={entry.executable || undefined}
+      data-drop-state={drop ? 'allowed' : undefined}
+      draggable={!root} onDragStart={event => tree.startDrag(event, path, entry)} onDragEnd={tree.endDrag}
+      onDragOver={event => tree.dragOver(event, path, entry)} onDragLeave={event => tree.leaveDrag(event, path)}
+      onDrop={event => tree.drop(event, path, entry)} {...contextHandlers((row, point) => tree.openMenu(path, entry, row, point))}>
+      {directory ? <button className="tree-entry-disclosure" type="button" aria-expanded={expanded}
+        aria-label={(expanded ? 'Collapse ' : 'Expand ') + entry.name} onClick={() => tree.toggleBranch(path)}>
+        <span aria-hidden="true">{expanded ? '▾' : '▸'}</span><Icon name="directory"/>
+      </button> : <span className="tree-entry-disclosure" aria-hidden="true"><Icon name={entry.executable ? 'executable' : 'file'}/></span>}
+      <button className="tree-entry-name" type="button" aria-pressed={!root ? selected : undefined}
+        title={path} onClick={event => tree.choose(event, path, entry)}><span className="tree-entry-label">{entry.name}</span></button>
+      {!root && siblings && <label className="tree-entry-actions files-selection-toggle">
+        <input type="checkbox" aria-label={'Select ' + entry.name} checked={selected} onChange={() => tree.toggleSelection(path)}/>
+      </label>}
+      {drop && <span className="tree-drop-preview">{drop.input ? 'Use as stdin' : drop.effect === 'move' ? 'Move here' : 'Copy here'}</span>}
+    </div>
+    {expanded && <FileBranch path={path}/>}
   </li>;
 }
 
-export function FilesTree({user}: {user: string | null}) {
-  const expansion = useTreeExpansion(user, 'files');
-  return <FileExpansion.Provider value={expansion}>
-    <div className="files-tree" aria-label="Files"><FileBranch path="/"/></div>
-  </FileExpansion.Provider>;
+function FileBranch({path}: {path: string}) {
+  const {load, listings} = useContext(FilesContext)!;
+  useEffect(() => load(path), [load, path]);
+  const listing = listings.get(path);
+  if (listing?.error) return <p className="files-branch-message" role="status">Could not list this folder. <button type="button" onClick={() => load(path)}>Retry</button></p>;
+  if (!listing?.entries) return <p className="files-branch-message" role="status">Loading files…</p>;
+  if (!listing.entries.length) return <p className="files-branch-message">No files.</p>;
+  return <ul className="tree-entry-list">{listing.entries.map(entry => <FileRow key={entry.name} path={fileChild(path, entry.name)} entry={entry}/>)}</ul>;
+}
+
+function localFiles(data: DataTransfer) {
+  const items = [...data.items].filter(item => item.kind === 'file');
+  return items.length ? items.flatMap(item => {
+    const file = item.webkitGetAsEntry?.()?.isDirectory ? null : item.getAsFile();
+    return file ? [file] : [];
+  }) : [...data.files];
+}
+
+export function FilesTree(props: {user: string | null; onTerminal?: (request: FilesTerminalRequest) => void}) {
+  return <FilesSidebar key={props.user} {...props}/>;
+}
+
+function FilesSidebar({user, onTerminal}: {user: string | null; onTerminal?: (request: FilesTerminalRequest) => void}) {
+  const [branches, setBranches] = useTreeExpansion(user, 'files');
+  const [listings, setListings] = useState(new Map<string, Listing>());
+  const [selection, setSelection] = useState<string[]>([]);
+  const [menu, setMenu] = useState<Menu>();
+  const [prompt, setPrompt] = useState<Prompt>();
+  const [notice, setNotice] = useState('');
+  const [hover, setHover] = useState<Hover>();
+  const mounted = useMounted();
+  const loads = useRef(new Map<string, symbol>());
+  const drag = useRef<Transfer | undefined>(undefined);
+  const uploadInput = useRef<HTMLInputElement>(null);
+  const uploadPath = useRef('/');
+
+  const load = useCallback((path: string) => {
+    const attempt = Symbol(path);
+    loads.current.set(path, attempt);
+    setListings(previous => {
+      if (!previous.get(path)?.error) return previous;
+      const next = new Map(previous);
+      next.delete(path);
+      return next;
+    });
+    const accept = (listing: Listing) => {
+      if (!mounted.current || loads.current.get(path) !== attempt) return;
+      loads.current.delete(path);
+      setListings(previous => new Map(previous).set(path, listing));
+      if (listing.entries) {
+        const available = new Set(listing.entries.map(entry => fileChild(path, entry.name)));
+        setSelection(previous => fileParent(previous[0] ?? '/') === path ? previous.filter(item => available.has(item)) : previous);
+      }
+    };
+    void rpc<{entries: Entry[]}>('files.list', {path, sandbox: true}).then(
+      listing => accept({entries: listing.entries}), reason => accept({error: errorMessage(reason)}),
+    );
+  }, [mounted]);
+
+  const operations = useFilesOperation(paths => {for (const path of new Set(paths)) load(path);});
+
+  function closeMenu(restoreFocus: boolean) {
+    if (restoreFocus) menu?.row.querySelector<HTMLButtonElement>('.tree-entry-name')?.focus({preventScroll: true});
+    setMenu(undefined);
+  }
+
+  function openMenu(path: string, entry: Entry, row: HTMLDivElement, point?: {x: number; y: number}) {
+    const fallback = row.getBoundingClientRect();
+    setMenu({path, entry, row, x: point?.x ?? fallback.left, y: point?.y ?? fallback.bottom});
+  }
+
+  function select(event: MouseEvent<HTMLButtonElement>, path: string, entry: Entry) {
+    if (event.ctrlKey && entry.type === 'file') {
+      download(path);
+      return;
+    }
+    if (path === '/') setSelection([]);
+    else setSelection(previous => chooseFile(previous, path, event.shiftKey ? 'add' : 'select'));
+  }
+
+  function transfer(operation: 'copy' | 'move', paths: string[], directory: string) {
+    if (!canTransferTo(paths, directory)) return;
+    operations.start({command: {operation, paths, directory}, refresh: [directory, ...(operation === 'move' ? paths.map(fileParent) : [])]});
+  }
+
+  function upload(directory: string, files: File[]) {
+    if (!files.length) return;
+    operations.start({command: {operation: 'upload', directory, uploads: files.map(({name, size}) => ({name, size}))}, files, refresh: [directory]});
+  }
+
+  function chooseUploads(path: string) {
+    uploadPath.current = path;
+    uploadInput.current?.click();
+  }
+
+  function submitPrompt(name: string) {
+    if (!prompt) return;
+    setPrompt(undefined);
+    switch (prompt.action) {
+      case 'mkdir':
+        operations.start({command: {operation: 'mkdir', directory: prompt.path, name}, refresh: [prompt.path]});
+        break;
+      case 'rename':
+        if (name !== fileName(prompt.path)) operations.start({command: {operation: 'rename', paths: [prompt.path], name}, refresh: [fileParent(prompt.path)]});
+        break;
+      case 'delete':
+        operations.start({command: {operation: 'delete', paths: prompt.paths}, refresh: prompt.paths.map(fileParent)});
+    }
+  }
+
+  function startDrag(event: DragEvent<HTMLDivElement>, path: string, entry: Entry) {
+    if (path === '/') return;
+    setMenu(undefined);
+    const source = {type: entry.type, paths: fileDragPaths(selection, path)};
+    drag.current = source;
+    event.dataTransfer.effectAllowed = 'copyMove';
+    event.dataTransfer.setData(filesTreeDragType, JSON.stringify(source));
+    event.dataTransfer.setData('text/plain', path);
+  }
+
+  function endDrag() {
+    drag.current = undefined;
+    setHover(undefined);
+  }
+
+  function dragOver(event: DragEvent<HTMLDivElement>, path: string, entry: Entry) {
+    const source = drag.current;
+    const external = event.dataTransfer.types.includes('Files');
+    const executable = !!entry.executable && !!onTerminal && entry.type === 'file';
+    const input = executable && (source ? !!fileInputFor(path, source.paths, source.type) : external && event.dataTransfer.items.length <= 1);
+    const directory = entry.type === 'directory' && (source ? canTransferTo(source.paths, path) : external);
+    if (!input && !directory) return;
+    event.preventDefault();
+    const effect = directory && source && !event.ctrlKey ? 'move' : 'copy';
+    event.dataTransfer.dropEffect = effect;
+    setHover(previous => previous?.path === path && previous.effect === effect && previous.input === input ? previous : {path, effect, input});
+  }
+
+  function drop(event: DragEvent<HTMLDivElement>, path: string, entry: Entry) {
+    const source = drag.current;
+    const external = event.dataTransfer.types.includes('Files');
+    if (!source && !external) return;
+    event.preventDefault();
+    const files = external ? localFiles(event.dataTransfer) : [];
+    endDrag();
+    if (entry.type === 'directory') {
+      if (source) transfer(event.ctrlKey ? 'copy' : 'move', source.paths, path);
+      else upload(path, files);
+    } else if (entry.executable) {
+      const stdin = source ? fileInputFor(path, source.paths, source.type) : files.length === 1 ? files[0] : undefined;
+      if (stdin) onTerminal?.({action: 'run', path, stdin});
+    }
+  }
+
+  async function copyPath(path: string) {
+    try { await navigator.clipboard.writeText(path); setNotice('Path copied.'); }
+    catch (reason) { setNotice(errorMessage(reason)); }
+  }
+
+  const tree: Tree = {
+    branches, listings, selection, hover, choose: select, openMenu, load, startDrag, endDrag, dragOver, drop,
+    toggleSelection: path => setSelection(previous => chooseFile(previous, path, 'toggle')),
+    toggleBranch: path => setBranches(previous => treeBranch(previous, path)),
+    leaveDrag: (event, path) => {
+      if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) {
+        setHover(previous => previous?.path === path ? undefined : previous);
+      }
+    },
+  };
+  return <FilesContext.Provider value={tree}>
+    <div className="files-tree" aria-label="Files">
+      {notice && <p className="tree-notice" role="status" onClick={() => setNotice('')}>{notice}</p>}
+      <ul className="tree-entry-list tree-entry-root"><FileRow path="/" entry={{name: '/', type: 'directory'}}/></ul>
+      <input ref={uploadInput} type="file" hidden multiple onChange={event => {
+        upload(uploadPath.current, [...(event.currentTarget.files ?? [])]);
+        event.currentTarget.value = '';
+      }}/>
+      {menu && <FileMenu menu={menu} selection={selection} close={closeMenu} prompt={setPrompt} refresh={load} upload={chooseUploads}
+        run={onTerminal} transfer={transfer} copyPath={path => void copyPath(path)}/>}
+      {prompt && <FilePrompt prompt={prompt} close={() => setPrompt(undefined)} submit={submitPrompt}/>}
+      {operations.dialog}
+    </div>
+  </FilesContext.Provider>;
 }

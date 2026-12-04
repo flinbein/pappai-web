@@ -133,10 +133,16 @@
     } else {
       await click('#nav-files');
       assert(active()===first,'changing sidebar tab leaves terminal open');
-      await wait(() => el('.files-tree button'),'file tree');
-      el('.files-tree button').click();
-      const file = await wait(() => el('.files-tree a[download]'),'download file');
-      assert(file.getAttribute('href')==='/files/workspace/test%20file.txt','file links use the download route');
+      await click('[data-file-path="/"] .tree-entry-disclosure');
+      await click('[data-file-path="/workspace"] .tree-entry-disclosure');
+      await wait(() => el('[data-file-path="/workspace/test file.txt"] .tree-entry-name'),'download file');
+      const linkClick = HTMLAnchorElement.prototype.click;
+      let downloaded;
+      try {
+        HTMLAnchorElement.prototype.click = function() { downloaded = this.getAttribute('href'); };
+        el('[data-file-path="/workspace/test file.txt"] .tree-entry-name').dispatchEvent(new MouseEvent('click', {ctrlKey:true,bubbles:true}));
+      } finally { HTMLAnchorElement.prototype.click = linkClick; }
+      assert(downloaded==='/files/workspace/test%20file.txt?sandbox=1','Ctrl+click uses the sandbox download route');
       await click('#nav-workspace');
       assert(active()===first,'selecting Workspace tab leaves terminal open');
       await click('[data-node="profile-demo"]');

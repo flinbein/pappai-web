@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Files tree browser test</title>
+<div id="root"></div><output></output><img hidden src="/test-pending" alt="">
+<script type="module">
+  import {createElement} from 'react';
+  import {createRoot} from 'react-dom/client';
+  import {startPanelConnection, stopPanelConnection} from '../src/panel/api';
+  import {FilesTree} from '../src/panel/files-tree';
+  import '../src/panel/style.css';
+
+  const working = [
+    {name: 'program', type: 'file', executable: true},
+    {name: 'one.txt', type: 'file'},
+    {name: 'two.txt', type: 'file'},
+  ];
+  const calls = [];
+  const terminals = [];
+  const attempt = {id: 'transfer', state: 'conflict', completed: 0, total: 2, skipped: 0,
+    conflict: {path: '/target/one.txt', choices: ['skip', 'replace', 'keepBoth']}};
+  class Socket {
+    readyState = 0;
+    constructor() { queueMicrotask(() => { this.readyState = 1; this.onopen(); }); }
+    send(message) {
+      const {id, method, params} = JSON.parse(message);
+      calls.push({method, params});
+      let result;
+      if (method === 'files.list') {
+        if (params.sandbox !== true) throw Error('File tree must use the sandbox filesystem');
+        const entries = params.path === '/workspace' ? working : params.path === '/' ? [
+          {name: 'target', type: 'directory'}, {name: 'workspace', type: 'directory'},
+        ] : [];
+        result = {path: params.path, entries};
+      } else if (method === 'files.start' || method === 'files.status') {
+        result = attempt;
+      } else if (method === 'files.resolve') {
+        Object.assign(attempt, {state: 'done', completed: 2, conflict: undefined});
+        result = attempt;
+      }
+      queueMicrotask(() => this.onmessage({data: JSON.stringify({jsonrpc: '2.0', id, result: result ?? {}})}));
+    }
+    close() { this.readyState = 3; }
+  }
+  window.WebSocket = Socket;
+  const el = selector => document.querySelector(selector);
+  const row = path => el(`[data-file-path="${path}"]`);
+  const assert = (condition, message) => {if (!condition) throw Error(message);};
+  const pause = () => new Promise(resolve => setTimeout(resolve, 20));
+  async function wait(fn) {
+    for (let attempt = 0; attempt < 150; attempt++) {
+      const value = fn();
+      if (value) return value;
+      await pause();
+    }
+    throw Error('Timed out waiting for ' + fn.toString());
+  }
+  const click = (node, keys) => node.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, ...keys}));
+  const context = path => row(path).dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true}));
+  const action = label => wait(() => [...document.querySelectorAll('#files-tree-menu [role=menuitem]')].find(item => item.textContent === label));
+  const drag = (target, type, dataTransfer) => target.dispatchEvent(new DragEvent(type, {bubbles: true, cancelable: true, dataTransfer}));
+  const root = createRoot(el('#root'));
+  startPanelConnection('files-browser-test', () => undefined);
+  sessionStorage.removeItem('pappai.tree.["files-browser-test","files"]');
+
+  try {
+    root.render(createElement(FilesTree, {user: 'files-browser-test', onTerminal: request => terminals.push(request)}));
+    const rootRow = await wait(() => row('/'));
+    assert(!row('/workspace'), 'Files should start collapsed');
+    click(rootRow.querySelector('.tree-entry-disclosure'));
+    click((await wait(() => row('/workspace'))).querySelector('.tree-entry-disclosure'));
+    const executable = await wait(() => row('/workspace/program'));
+    assert(executable.dataset.executable === 'true', 'Executable flag should be visible');
+    context('/workspace/program');
+    click(await action('Run'));
+    await wait(() => terminals.length === 1);
+    assert(terminals[0].action === 'run' && terminals[0].path === '/workspace/program' && !terminals[0].stdin, 'Run command');
+
+    const one = row('/workspace/one.txt');
+    const two = row('/workspace/two.txt');
+    const data = new DataTransfer();
+    drag(one, 'dragstart', data);
+    assert(data.getData('text/plain') === '/workspace/one.txt', 'Drag should publish the full path');
+    drag(executable, 'dragover', data);
+    drag(executable, 'drop', data);
+    await wait(() => terminals.length === 2);
+    assert(terminals[1].stdin === '/workspace/one.txt', 'Dropping a tree file should fill Server file stdin');
+    const external = new DataTransfer();
+    external.items.add(new File(['hello'], 'input.txt'));
+    drag(executable, 'drop', external);
+    await wait(() => terminals.length === 3);
+    assert(terminals[2].stdin.name === 'input.txt', 'Dropping a local file should fill Local file stdin');
+
+    click(one.querySelector('.tree-entry-name'));
+    await wait(() => one.querySelector('input:checked'));
+    click(two.querySelector('.tree-entry-name'), {shiftKey: true});
+    await wait(() => two.querySelector('input:checked'));
+    context('/workspace/one.txt');
+    await action('Delete items…');
+    assert(!el('#files-tree-menu').textContent.includes('Download'), 'Selection menu shows group actions');
+    context('/target');
+    click(await action('Copy here'));
+    const conflict = await wait(() => el('#files-operation-dialog .files-conflict-choice input'));
+    click(conflict);
+    click(await wait(() => [...document.querySelectorAll('#files-operation-dialog button')].find(button => button.textContent === 'Keep both')));
+    await wait(() => calls.find(call => call.method === 'files.resolve'));
+    const copy = calls.find(call => call.method === 'files.start').params;
+    assert(copy.operation === 'copy' && copy.directory === '/target' && copy.paths.join(' ') === '/workspace/one.txt /workspace/two.txt', 'Group copy command');
+    const resolve = calls.find(call => call.method === 'files.resolve').params;
+    assert(resolve.choice === 'keepBoth' && resolve.applyToRemaining, 'Conflict answer should include checkbox');
+    el('output').textContent = 'pass';
+  } catch (error) {
+    el('output').textContent = 'FAIL ' + (error.stack || error.message);
+  } finally {
+    root.unmount();
+    stopPanelConnection();
+    el('img').remove();
+    await fetch('/test-finished', {cache: 'no-store'});
+  }
+</script>
+</html>

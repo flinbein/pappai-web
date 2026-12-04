@@ -1,6 +1,13 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {canTransferTo, chooseFile, fileDragPaths, fileInputFor} from '../src/panel/files-tree-state.ts';
+import {canTransferTo, chooseFile, fileDragPaths, fileInputFor, isHiddenFilePath} from '../src/panel/files-tree-state.ts';
+
+test('only tmp and workspace are shown at the root and dot entries hide their descendants', () => {
+  for (const path of ['/', '/tmp', '/workspace', '/workspace/file.txt', '/tmp/workspace', '/workspace/report.pdf'])
+    assert.equal(isHiddenFilePath(path), false, path);
+  for (const path of ['/etc', '/var/tmp', '/workspace-other', '/.env', '/workspace/.git', '/workspace/.git/config', '/tmp/out/.cache'])
+    assert.equal(isHiddenFilePath(path), true, path);
+});
 
 test('adding or removing a file applies only to its directory', () => {
   const initial = ['/workspace/a'];

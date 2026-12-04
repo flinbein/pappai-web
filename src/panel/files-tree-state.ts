@@ -12,6 +12,12 @@ export function fileChild(parent: string, name: string) {
   return (parent === '/' ? '' : parent) + '/' + name;
 }
 
+export function isHiddenFilePath(path: string) {
+  if (path === '/') return false;
+  const [root, ...parts] = path.slice(1).split('/');
+  return (root !== 'tmp' && root !== 'workspace') || parts.some(name => name.startsWith('.'));
+}
+
 export function chooseFile(selection: string[], path: string, mode: 'select' | 'add' | 'toggle') {
   if (mode === 'select' || !selection.length) return [path];
   if (fileParent(selection[0]) !== fileParent(path)) return selection;

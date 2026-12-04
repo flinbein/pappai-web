@@ -3,10 +3,11 @@ import type {DragEvent, FormEvent, MouseEvent, ReactNode} from 'react';
 import {errorMessage, rpc} from './api';
 import {Dialog, field, useMounted} from './controls';
 import {useFilesOperation} from './files-operation';
-import {canTransferTo, chooseFile, fileChild, fileDragPaths, fileInputFor, fileName, fileParent} from './files-tree-state';
+import {canTransferTo, chooseFile, fileChild, fileDragPaths, fileInputFor, fileName, fileParent, isHiddenFilePath} from './files-tree-state';
 import type {FileKind} from './files-tree-state';
 import {treeBranch, useTreeExpansion} from './tree-expansion';
 import {TreeMenu, useTreeContextMenu} from './tree-menu';
+import {TreeHiddenToggle} from './tree-controls';
 import './tree-entry.css';
 import './files-tree.css';
 
@@ -133,6 +134,8 @@ type Tree = {
   branches: Set<string>;
   listings: ReadonlyMap<string, Listing>;
   selection: string[];
+  showHidden: boolean;
+  toggleHidden: () => void;
   hover?: Hover;
   choose: (event: MouseEvent<HTMLButtonElement>, path: string, entry: Entry) => void;
   toggleSelection: (path: string) => void;
@@ -171,6 +174,7 @@ function FileRow({path, entry}: {path: string; entry: Entry}) {
       {!root && siblings && <label className="tree-entry-actions files-selection-toggle">
         <input type="checkbox" aria-label={'Select ' + entry.name} checked={selected} onChange={() => tree.toggleSelection(path)}/>
       </label>}
+      {root && <TreeHiddenToggle pressed={tree.showHidden} label="Show hidden files" toggle={tree.toggleHidden}/>}
       {drop && <span className="tree-drop-preview">{drop.input ? 'Use as stdin' : drop.effect === 'move' ? 'Move here' : 'Copy here'}</span>}
     </div>
     {expanded && <FileBranch path={path}/>}
@@ -178,13 +182,14 @@ function FileRow({path, entry}: {path: string; entry: Entry}) {
 }
 
 function FileBranch({path}: {path: string}) {
-  const {load, listings} = useContext(FilesContext)!;
+  const {load, listings, showHidden} = useContext(FilesContext)!;
   useEffect(() => load(path), [load, path]);
   const listing = listings.get(path);
   if (listing?.error) return <p className="files-branch-message" role="status">Could not list this folder. <button type="button" onClick={() => load(path)}>Retry</button></p>;
   if (!listing?.entries) return <p className="files-branch-message" role="status">Loading files…</p>;
-  if (!listing.entries.length) return <p className="files-branch-message">No files.</p>;
-  return <ul className="tree-entry-list">{listing.entries.map(entry => <FileRow key={entry.name} path={fileChild(path, entry.name)} entry={entry}/>)}</ul>;
+  const visible = listing.entries.filter(entry => showHidden || !isHiddenFilePath(fileChild(path, entry.name)));
+  if (!visible.length) return <p className="files-branch-message">{listing.entries.length ? 'No visible files.' : 'No files.'}</p>;
+  return <ul className="tree-entry-list">{visible.map(entry => <FileRow key={entry.name} path={fileChild(path, entry.name)} entry={entry}/>)}</ul>;
 }
 
 function localFiles(data: DataTransfer) {
@@ -203,6 +208,7 @@ function FilesSidebar({user, onTerminal}: {user: string | null; onTerminal?: (re
   const [branches, setBranches] = useTreeExpansion(user, 'files');
   const [listings, setListings] = useState(new Map<string, Listing>());
   const [selection, setSelection] = useState<string[]>([]);
+  const [showHidden, setShowHidden] = useState(false);
   const [menu, setMenu] = useState<Menu>();
   const [prompt, setPrompt] = useState<Prompt>();
   const [notice, setNotice] = useState('');
@@ -338,7 +344,11 @@ function FilesSidebar({user, onTerminal}: {user: string | null; onTerminal?: (re
   }
 
   const tree: Tree = {
-    branches, listings, selection, hover, choose: select, openMenu, load, startDrag, endDrag, dragOver, drop,
+    branches, listings, selection, hover, showHidden, choose: select, openMenu, load, startDrag, endDrag, dragOver, drop,
+    toggleHidden: () => {
+      if (showHidden) setSelection(previous => previous.filter(path => !isHiddenFilePath(path)));
+      setShowHidden(!showHidden);
+    },
     toggleSelection: path => setSelection(previous => chooseFile(previous, path, 'toggle')),
     toggleBranch: path => setBranches(previous => treeBranch(previous, path)),
     leaveDrag: (event, path) => {

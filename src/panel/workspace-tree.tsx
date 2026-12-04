@@ -4,7 +4,7 @@ import { call, errorMessage, statusLabel } from './api';
 import type { DirectoryNode } from './api';
 import { useMounted } from './controls';
 import type { Feedback } from './controls';
-import { commandRequest, deleteWarnings, NodeTreeMenu, transferLabels, treeActionChecks, TreeActionDialog, TreeActionIcon } from './tree-controls';
+import { commandRequest, deleteWarnings, NodeTreeMenu, transferLabels, treeActionChecks, TreeActionDialog, TreeHiddenToggle } from './tree-controls';
 import type { AllowedTreeAction, LifecycleCommand, NodeDialogAction } from './tree-controls';
 import {useTreeContextMenu} from './tree-menu';
 import './tree-entry.css';
@@ -282,10 +282,8 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
           <span className="tree-entry-label">{node.name}</span>
         </button>
         {nodeStatus && <span id={statusId} className="tree-sr">{nodeStatus}</span>}
-        {node.type === 'workspace' && <button className="tree-hidden-toggle" type="button" aria-pressed={revealHidden}
-          title="Show hidden nodes" aria-label="Show hidden nodes" onClick={() => setRevealHidden(value => !value)}>
-          <TreeActionIcon name={revealHidden ? 'hide' : 'show'} />
-        </button>}
+        {node.type === 'workspace' && <TreeHiddenToggle pressed={revealHidden} label="Show hidden nodes"
+          toggle={() => setRevealHidden(value => !value)}/>}
         {hint && <span className="tree-drop-preview">{transferLabels[hint.mode].action}{hint.state === 'denied' ? ' unavailable' : ''}</span>}
       </div>
       {/* Keep the native drag source connected if its ancestor is folded during the drag. */}

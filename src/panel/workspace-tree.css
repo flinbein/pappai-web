@@ -3,6 +3,3 @@
 #nodes .tree-disclosure-placeholder { justify-content:flex-end; }
 #nodes .tree-entry-name { padding-inline:.25rem; }
 #nodes .tree-entry[data-hidden] > :is(.tree-entry-disclosure,.tree-entry-name) { opacity:.58; }
-#nodes .tree-hidden-toggle { color:var(--muted); background:transparent; min-width:1.9rem; min-height:2rem;
-  flex:none; display:grid; place-content:center; padding:.2rem; }
-#nodes .tree-hidden-toggle:is(:hover,[aria-pressed=true]) { color:var(--ink); background:var(--light); }

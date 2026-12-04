@@ -14,6 +14,8 @@
     {name: 'program', type: 'file', executable: true},
     {name: 'one.txt', type: 'file'},
     {name: 'two.txt', type: 'file'},
+    {name: '.env', type: 'file'},
+    {name: '.config', type: 'directory'},
   ];
   const calls = [];
   const terminals = [];
@@ -29,7 +31,7 @@
       if (method === 'files.list') {
         if (params.sandbox !== true) throw Error('File tree must use the sandbox filesystem');
         const entries = params.path === '/workspace' ? working : params.path === '/' ? [
-          {name: 'target', type: 'directory'}, {name: 'workspace', type: 'directory'},
+          {name: 'target', type: 'directory'}, {name: 'workspace', type: 'directory'}, {name: 'tmp', type: 'directory'},
         ] : [];
         result = {path: params.path, entries};
       } else if (method === 'files.start' || method === 'files.status') {
@@ -68,8 +70,22 @@
     const rootRow = await wait(() => row('/'));
     assert(!row('/workspace'), 'Files should start collapsed');
     click(rootRow.querySelector('.tree-entry-disclosure'));
+    await wait(() => row('/tmp'));
+    assert(!row('/target'), 'Other root directories should be hidden');
     click((await wait(() => row('/workspace'))).querySelector('.tree-entry-disclosure'));
     const executable = await wait(() => row('/workspace/program'));
+    const showHidden = rootRow.querySelector('[aria-label="Show hidden files"]');
+    assert(!row('/workspace/.env') && !row('/workspace/.config'), 'Dot files and directories should start hidden');
+    click(showHidden);
+    const dotFile = await wait(() => row('/workspace/.env'));
+    assert(row('/workspace/.config') && row('/target') && showHidden.getAttribute('aria-pressed') === 'true',
+      'Show hidden should reveal root entries and dot entries together');
+    click(dotFile.querySelector('.tree-entry-name'));
+    await wait(() => dotFile.querySelector('input:checked'));
+    click(showHidden);
+    await wait(() => !row('/workspace/.env') && !row('/target') && !executable.querySelector('input[type=checkbox]'));
+    click(showHidden);
+    await wait(() => row('/target'));
     assert(executable.dataset.executable === 'true', 'Executable flag should be visible');
     context('/workspace/program');
     click(await action('Run'));

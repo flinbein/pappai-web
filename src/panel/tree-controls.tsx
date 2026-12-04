@@ -68,6 +68,13 @@ export function TreeActionIcon({name}: {name: keyof typeof icons}) {
   return <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icons[name]} /></svg>;
 }
 
+export function TreeHiddenToggle({pressed, label, toggle}: {pressed:boolean;label:string;toggle():void}) {
+  return <button className="tree-hidden-toggle tree-entry-action" type="button" aria-pressed={pressed}
+    title={label} aria-label={label} onClick={toggle}>
+    <TreeActionIcon name={pressed ? 'hide' : 'show'}/>
+  </button>;
+}
+
 function QuickAction({label, icon, handle, disabled, danger}: {
   label: string; icon: keyof typeof icons; handle: () => void; disabled?: boolean; danger?: boolean;
 }) {

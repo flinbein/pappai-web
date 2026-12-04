@@ -11,6 +11,8 @@
 .tree-entry .tree-entry-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-entry .tree-entry-actions { display: flex; flex: none; align-items: center; }
 .tree-entry .tree-entry-action { flex: none; justify-content: center; min-width: 1.8rem; padding: 0 .25rem; }
+.tree-entry .tree-hidden-toggle { color: var(--muted); min-width: 1.9rem; }
+.tree-entry .tree-hidden-toggle:is(:hover,[aria-pressed=true]) { color: var(--ink); background: var(--light); }
 .tree-entry :is(button.tree-entry-disclosure, button.tree-entry-name, button.tree-entry-action):hover { background: var(--light); }
 .tree-entry svg { width: .9rem; height: .9rem; flex: none; }
 @media (pointer: coarse) {

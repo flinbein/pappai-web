@@ -233,7 +233,13 @@
     assert(sockets[4].readyState===1,'hiding leaves the terminal connected');
     await click('#terminal-tab-5');
     await wait(() => active(),'terminal reopens');
+    sockets[4].emit({started:true,program:'sh'});
+    await wait(() => selection(5)?.dataset.state==='online','terminal is running');
     const beforeClose = confirms;
+    const escapeTerminal = () => el('.terminal-frame:not([hidden]) .xterm-helper-textarea')
+      .dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));
+    escapeTerminal();
+    assert(!panel.hidden && sockets[4].readyState===1,'Escape leaves a live terminal open');
     el('.terminal-drawer-header [aria-label="Close terminal"]').dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}));
     assert(confirms===beforeClose,'Shift+click skips the close confirmation');
     assert(motion ? panel.hasAttribute('data-exiting') : panel.hidden,'close animation follows motion preference');
@@ -245,6 +251,13 @@
     // Keep the two connecting shells and remove only the finished one.
     inactive.click();
     await wait(() => !el('#terminal-tab-2') && el('#terminal-tab-3') && el('#terminal-tab-4'),'inactive terminal removed');
+    await click('#terminal-tab-4');
+    sockets[3].emit({exitCode:0});
+    await wait(() => active() && selection(4)?.dataset.state==='closed','finished terminal is still visible');
+    const beforeEscape = confirms;
+    escapeTerminal();
+    await wait(() => !el('#terminal-tab-4') && panel.hidden,'Escape closes a finished terminal');
+    assert(confirms===beforeEscape,'Escape closes without confirmation');
     if (!mobile) {
       deferEnv=false;
       await click('#nav-files');

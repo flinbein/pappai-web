@@ -18,6 +18,11 @@ export interface Modifiers {
 export const noModifiers: Modifiers = {ctrl: false, alt: false, shift: false};
 const tildeKeys = new Map(Object.entries({Insert:'2', Delete:'3', PageUp:'5', PageDown:'6'}));
 
+export function isUnmodifiedEscape(event:KeyboardEvent) {
+  return event.key === 'Escape' && !event.repeat && !event.isComposing && !event.defaultPrevented &&
+    !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
+}
+
 export function isSpecialKey(key: string) {
   return cursorKeys.has(key) || functionCodes.has(key) || tildeKeys.has(key) || key === 'Escape' || key === 'Tab';
 }

@@ -1,5 +1,6 @@
 import {openTerminal, defaultFontSize, type TerminalSession} from './session';
 import {themeStyle, themes} from './themes';
+import {isUnmodifiedEscape} from './keys';
 import type {TerminalEvent, TerminalRequest} from './protocol';
 
 type PictureInPicture = {requestWindow(options: {width: number; height: number}): Promise<Window>};
@@ -37,6 +38,7 @@ export async function openTerminalPictureInPicture(id: number, connect: () => Me
   let epoch: number | undefined;
   let requestedEpoch: number | undefined;
   let owner = false;
+  let stopped = false;
   let closed = false;
   const post = (message: TerminalRequest) => connection.postMessage(message);
   let closingFromApp = false;
@@ -60,6 +62,13 @@ export async function openTerminalPictureInPicture(id: number, connect: () => Me
   window.addEventListener('pagehide', close, {once:true});
   pip.addEventListener('pagehide', cleanup, {once:true});
   pip.addEventListener('resize', () => terminal?.resize());
+  screen.addEventListener('keydown', event => {
+    if (!stopped || !isUnmodifiedEscape(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    post({type:'terminal.remove',ids:[id]});
+    close();
+  },{capture:true});
   connection.onmessage = ({data}: MessageEvent<TerminalEvent | {type:'panel.expired'}>) => {
     if (data.type === 'panel.expired') { close(); return; }
     if (data.type !== 'terminal.registry') return;
@@ -67,6 +76,7 @@ export async function openTerminalPictureInPicture(id: number, connect: () => Me
     const entry = data.entries.find(item => item.id === id);
     if (!entry || entry.state === 'failed' || entry.outputPrompt) { close(); return; }
     const live = entry.state === 'online' || entry.state === 'connecting';
+    stopped = !live;
     if (live && !entry.owner && (owner || (requestedEpoch !== undefined && entry.epoch > requestedEpoch + 1))) { close(); return; }
     if (requestedEpoch === undefined && live) {
       requestedEpoch = entry.epoch;

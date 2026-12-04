@@ -13,6 +13,7 @@ import type {TerminalEntry, TerminalEvent, TerminalRequest, TerminalState} from 
 import {call, errorMessage, type DirectoryNode} from '../panel/api';
 import type {CliAction,TerminalStart} from './launch-input';
 import {fileTerminalCommand, type FileTerminalRequest} from './file-terminal';
+import {isUnmodifiedEscape} from './keys';
 import {TreeMenu, useTreeContextMenu} from '../panel/tree-menu';
 import '../panel/tree-entry.css';
 
@@ -386,6 +387,7 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
   useLayoutEffect(() => {
     const controller = swipe.current;
     const fallback = frame.current?.querySelector<HTMLElement>('.terminal-failed-frame:not([hidden]), #terminal-launch:not([hidden])');
+    if (active?.state === 'failed' && drawerOpen && !launchVisible) fallback?.focus({preventScroll:true});
     if (!controller || !fallback) return;
     const bindings = new AbortController();
     bindPanelSwipe(fallback,controller,bindings.signal);
@@ -520,7 +522,15 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
   const showFullscreen = sessionShown && document.fullscreenEnabled && active.state !== 'failed';
   const actionCount = 1 + Number(sessionShown) + Number(showFullscreen) +
     Number(sessionShown && pipSupported && active.state !== 'failed' && !active.outputPrompt);
-  const drawerView = drawer && createPortal(<div ref={frame} className="terminal-workspace drawer-terminal" hidden={!drawerOpen}>
+  const drawerView = drawer && createPortal(<div ref={frame} className="terminal-workspace drawer-terminal" hidden={!drawerOpen}
+    onKeyDownCapture={event => {
+      if (!drawerOpen || !active || launchVisible || live(active) || exiting.current || !isUnmodifiedEscape(event.nativeEvent) ||
+          document.fullscreenElement ||
+          event.target instanceof Element && event.target.closest('.terminal-copy-mode')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      remove(active,true);
+    }}>
     <header className="terminal-drawer-header" style={{
       ...themeStyle(launchVisible ? launchTheme : active?.theme ?? launchTheme),
       '--terminal-actions-width':actionCount*2+'rem',
@@ -548,7 +558,7 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
       {tabs.map(tab => {
         const visible = drawerOpen && !launchVisible && selected === tab.id;
         if (tab.state === 'failed') return <div key={tab.id} className="terminal-frame terminal-failed-frame"
-          style={themeStyle(tab.theme)} inert={!visible} hidden={!visible} id={'terminal-panel-' + tab.id}>
+          style={themeStyle(tab.theme)} inert={!visible} hidden={!visible} tabIndex={-1} id={'terminal-panel-' + tab.id}>
           <pre className="terminal-launch-error" role="alert">{tab.detail}</pre></div>;
         return <TerminalView key={tab.id} id={tab.id} command={tab.command} port={port} owner={tab.owner} epoch={tab.epoch}
           position={0} sandbox={tab.sandbox} theme={tab.theme} redirected={tab.redirected} outputPrompt={tab.outputPrompt}

@@ -276,8 +276,12 @@ export function TerminalView({id, command, port, owner, epoch, position, visible
           event.stopPropagation();
           if (!online || readOnly) return;
           const text = terminalDropText(event.dataTransfer.getData('text/plain'));
-          if (text) session.current?.paste(text);
-          else report('This filename contains characters that cannot be pasted into a terminal.');
+          if (!text) {
+            report('This filename contains characters that cannot be pasted into a terminal.');
+            return;
+          }
+          session.current?.paste(text);
+          session.current?.term.focus();
         }}>
         <div ref={host} className="terminal-host" inert={readOnly}/>
       </div>

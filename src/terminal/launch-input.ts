@@ -15,7 +15,7 @@ export interface CliAction {
   input?: unknown;
 }
 export type Stdio = {stdin:'keyboard'|'file'|'server';stdout:'screen'|'download'|'server';inputPath?:string;outputPath?:string};
-export type TerminalStart = ({argv: string[]; env: Record<string, string>; cwd?:string} | {cli: {node: string; method: string; input: unknown; mode?: "pipe" | "terminal"; stdin?: "keyboard" | "file"; stdout?: "screen" | "download"}})
+export type TerminalStart = ({argv: string[]; env: Record<string, string>; cwd?:string; fileView?:'sandbox'} | {cli: {node: string; method: string; input: unknown; mode?: "pipe" | "terminal"; stdin?: "keyboard" | "file"; stdout?: "screen" | "download"}})
   & {stdio?:Stdio;upload?:File;destination?:FileSystemFileHandle};
 
 

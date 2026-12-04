@@ -9,6 +9,9 @@ import {initialSchemaText, SchemaInput, type MethodInputDraft} from '../panel/sc
 import {draftKey, useSessionDraft} from '../panel/session-drafts';
 
 const defaultShell = '/bin/sh';
+const defaultCwd = '/workspace';
+const absoluteDirectory = (path:string) => path === '/' ||
+  path.startsWith('/') && !path.endsWith('/') && !/\0|\/\/|(?:^|\/)\.{1,2}(?:\/|$)/.test(path);
 
 interface Props {
   action?: CliAction;
@@ -25,7 +28,9 @@ interface Props {
 
 export function LaunchForm({action, preset, idPrefix = '', startLabel, visible, user, theme, chooseTheme, canRunAsAdministrator, start}: Props) {
   const [commandDraft, setCommand] = useState(() => preset && joinWords(preset.argv));
-  const [cwd, setCwd] = useState(() => preset?.cwd ?? '');
+  const [cwdDraft, setCwd] = useState<string>();
+  const [home, setHome] = useState<string>();
+  const cwd = cwdDraft ?? preset?.cwd ?? home ?? defaultCwd;
   const [userShell, setUserShell] = useState<string>();
   const shellUser = action ? null : user;
   const command = commandDraft ?? (action ? '' : userShell ?? defaultShell);
@@ -36,7 +41,9 @@ export function LaunchForm({action, preset, idPrefix = '', startLabel, visible, 
       if (!active) return;
       const shell = result?.env?.SHELL;
       setUserShell(typeof shell === 'string' && shell.trim() && !shell.includes('\0') ? joinWords([shell]) : undefined);
-    }, () => { if (active) setUserShell(undefined); });
+      const directory = result?.env?.HOME;
+      setHome(typeof directory === 'string' && absoluteDirectory(directory) ? directory : undefined);
+    }, () => { if (active) {setUserShell(undefined); setHome(undefined);} });
     return () => { active = false; };
   }, [shellUser, visible]);
   const [structured, setStructured] = useState(false);
@@ -63,7 +70,7 @@ export function LaunchForm({action, preset, idPrefix = '', startLabel, visible, 
   const showArgs = !stream && !fixedInput && !forbidsField(schema, 'args');
   const showEnv = !!action && !stream && !fixedInput && !forbidsField(schema, 'env');
   const issues: Issue[] = [];
-  if (cwd && cwd !== '/' && (!cwd.startsWith('/') || cwd.endsWith('/') || /\0|\/\/|(?:^|\/)\.{1,2}(?:\/|$)/.test(cwd)))
+  if (!action && cwd && !absoluteDirectory(cwd))
     issues.push({path:'#/cwd',message:'Enter an absolute working directory.'});
   if (supportsPipes) {
     for (const [mode,path,label] of [[stdio.stdin,stdio.inputPath,'input'],[stdio.stdout,stdio.outputPath,'output']] as const)
@@ -114,7 +121,8 @@ export function LaunchForm({action, preset, idPrefix = '', startLabel, visible, 
       ...(stdio.stdin==='file' && {upload})} : {};
     const command:TerminalStart=action ? {cli:{node:action.node,method:action.method,input:methodInput,
       ...(stream && {mode:pipe?'pipe':'terminal'})},...routing} :
-      {argv:administrator && commandDraft===undefined?[defaultShell]:words,env:variables,...(cwd && {cwd}),...routing};
+      {argv:administrator && commandDraft===undefined?[defaultShell]:words,env:variables,...(cwd && {cwd}),
+        ...(administrator && preset && {fileView:'sandbox'}),...routing};
     start(command,!action && !administrator);
   }}>
     {action && <header className="cli-launch-context"><h2>{action.method}</h2><code>{action.node}</code></header>}
@@ -147,8 +155,6 @@ export function LaunchForm({action, preset, idPrefix = '', startLabel, visible, 
         setStructured(!structured);
       }}>{structured ? 'Compact input' : 'Edit as rows'}</button>}
     </fieldset>}
-    {preset && <label>Working directory<input aria-invalid={invalid('#/cwd')} value={cwd} spellCheck={false}
-      onChange={event => setCwd(event.target.value)}/></label>}
     {showEnv && <details className="launch-environment"><summary aria-invalid={invalid('#/env') || invalid('#/env-row')}>Environment</summary>
       <div className="launch-rows">{env.map(({key, value}, index) => {
         const bad = invalid('#/env/' + pointerKey(key)) || invalid('#/env-row/' + index);
@@ -161,16 +167,20 @@ export function LaunchForm({action, preset, idPrefix = '', startLabel, visible, 
         </div>;
       })}<button type="button" onClick={() => {setEnvTouched(true); setEnv([...env,{key:'',value:''}]);}}>Add variable</button></div>
     </details>}
+    {!action && <details className="terminal-stdio launch-cwd"><summary>cwd</summary>
+      <label>Working directory<input aria-invalid={invalid('#/cwd')} value={cwd} spellCheck={false}
+        onChange={event => setCwd(event.target.value)}/></label>
+    </details>}
     {supportsPipes && <StdioFields stdio={stdio} change={setStdio} upload={upload} changeUpload={setUpload} initiallyOpen={!!preset?.stdin}/>}
-    <details className="launch-themes">
-      <summary>Theme: {theme}</summary>
+    <details className="terminal-stdio launch-themes">
+      <summary>theme: {theme}</summary>
       <ThemeChoices value={theme} choose={chooseTheme}/>
     </details>
     {issues.length > 0 && <ul className="launch-issues" role="status">{issues.map((issue,i) => <li key={i}>{issue.message}</li>)}</ul>}
     <div className={action ? "app-actions" : "terminal-launch-actions"}>
       <button id={idPrefix + 'start-terminal'} type="submit" disabled={issues.length > 0}>{startLabel}</button>
       {!action && canRunAsAdministrator && <button id="start-admin-terminal" type="submit" disabled={issues.length > 0}
-        title="Saved user environment variables are not applied. Uses /bin/sh unless you edit the command.">Run as administrator</button>}
+        title={preset ? 'Run the specified command with administrator rights.' : 'Saved user environment variables are not applied. Uses /bin/sh unless you edit the command.'}>Run as administrator</button>}
     </div>
   </form>;
 }

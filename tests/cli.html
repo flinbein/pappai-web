@@ -39,13 +39,13 @@
       if (msg.method === 'call' && msg.params.method === '$.user.env.list') {
         assert(msg.params.node === 'test','read the signed-in USER environment');
         const reply = () => this.emit({jsonrpc:'2.0',id:msg.id,...(denyEnv ?
-          {error:{code:-32000,message:'Permission denied'}} : {result:{env:shell === undefined ? {} : {SHELL:shell}}})});
+          {error:{code:-32000,message:'Permission denied'}} : {result:{env:shell === undefined ? {} : {SHELL:shell,HOME:'/workspace/home'}}})});
         if (deferEnv) replyToEnv = reply;
         else queueMicrotask(reply);
         return;
       }
       const result = msg.method === 'files.list' ? {path:msg.params.path,entries:msg.params.path==='/' ?
-        [{name:'workspace',type:'directory'}] : [{name:'test file.txt',type:'file'}]} : msg.method === 'discover' ? [workspace,profile,twin] : msg.method === 'help' && [profile.id,twin.id].includes(msg.params.node) ? catalog : {};
+        [{name:'workspace',type:'directory'}] : [{name:'test file.txt',type:'file',executable:true}]} : msg.method === 'discover' ? [workspace,profile,twin] : msg.method === 'help' && [profile.id,twin.id].includes(msg.params.node) ? catalog : {};
       queueMicrotask(() => this.emit({jsonrpc:'2.0', id:msg.id, result}));
     }
     emit(msg) {this.onmessage?.({data:JSON.stringify(msg)});}
@@ -121,7 +121,14 @@
     assert(JSON.stringify(sockets[0].request.cli)===JSON.stringify({node:profile.id,method:'inspect',input:{args:['valid'],env:{LANG:'en'}}}),'CLI frame');
     sockets[0].emit({started:true,program:'tool'});
     const first = await wait(active,'first xterm');
+    await wait(() => selection(1)?.dataset.state==='online','first terminal accepts input');
     assert(location.pathname===path && history.state.key===historyKey,'launch preserves route');
+    assert(el('#nav-workspace').getAttribute('aria-pressed')==='true','launch preserves sidebar tab');
+    const textDrag = new DataTransfer();
+    textDrag.setData('application/x-pappai-node','profile-demo');
+    textDrag.setData('text/plain','profile-demo');
+    el('.terminal-frame:not([hidden]) .terminal-screen').dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:textDrag}));
+    assert(first.contains(document.activeElement),'dropping text focuses the active terminal');
     if (mobile) {
       assert(el('[aria-label="Show terminal list"]') && !el('.terminal-pip-button'),'mobile controls');
       swipe(1);
@@ -160,9 +167,11 @@
       await click('[aria-label="Show terminal list"]');
       await wait(() => !active(),'header opens terminal list');
     }
+    await click('#nav-terminal');
     await click('#new-terminal');
     const shellForm='#terminal-launch ';
     await wait(() => el(shellForm+'#terminal-command')?.value==='/bin/sh','default when reading USER environment is denied');
+    assert(el(shellForm+'.launch-cwd input')?.value==='/workspace','CWD defaults to /workspace');
     assert(!el(shellForm+'#terminal-arguments-mode') && el(shellForm+'#start-admin-terminal'),'shell launcher');
     const preview=el('#terminal-launch');
     const originalBackground=getComputedStyle(preview).backgroundColor;
@@ -185,6 +194,9 @@
     await wait(() => selection(2)?.dataset.state==='nonzero' && indicator.dataset.state==='nonzero','nonzero exit');
     assert(status.getAnimations().length===(motion ? 1 : 0),'status pulse follows motion preference');
     if (mobile) await click('[aria-label="Show terminal list"]');
+    el('[data-cli-group]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+    (await wait(() => all('#terminal-group-menu button').find(button => button.textContent==='New command'),'new command group action')).click();
+    await wait(() => !active() && location.pathname===path,'new command opens its form and hides the terminal');
     await click('[data-close-terminal="1"]');
     assert(confirms===1 && sockets[0].readyState===1,'cancel individual close');
     await click('[data-close-group]');
@@ -205,6 +217,7 @@
     await wait(() => el(shellForm+'#terminal-command')?.value==="'/workspace/custom shell'",'configured shell');
     await launch(4,shellForm+'#start-terminal');
     assert(sockets[3].sandbox && sockets[3].request.argv.length===1 && sockets[3].request.argv[0]===shell,'SHELL is one executable path');
+    assert(sockets[3].request.cwd==='/workspace/home','new terminal uses HOME as CWD');
     if (mobile) await click('[aria-label="Show terminal list"]');
     deferEnv=true;
     await click('#new-terminal');
@@ -220,9 +233,32 @@
     assert(sockets[4].readyState===1,'hiding leaves the terminal connected');
     await click('#terminal-tab-5');
     await wait(() => active(),'terminal reopens');
-    await click('.terminal-drawer-header [aria-label="Close terminal"]');
+    const beforeClose = confirms;
+    el('.terminal-drawer-header [aria-label="Close terminal"]').dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}));
+    assert(confirms===beforeClose,'Shift+click skips the close confirmation');
     assert(motion ? panel.hasAttribute('data-exiting') : panel.hidden,'close animation follows motion preference');
     await wait(() => panel.hidden && sockets[4].readyState===3,'close animation removes the terminal');
+    const root = el('.terminal-tree-toolbar .tree-entry-name');
+    assert(root.textContent.includes('Terminals (3)'),'root counts all remaining terminals');
+    root.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+    const inactive = await wait(() => all('#terminal-group-menu button').find(button => button.textContent==='Close inactive'),'inactive group action');
+    // Keep the two connecting shells and remove only the finished one.
+    inactive.click();
+    await wait(() => !el('#terminal-tab-2') && el('#terminal-tab-3') && el('#terminal-tab-4'),'inactive terminal removed');
+    if (!mobile) {
+      deferEnv=false;
+      await click('#nav-files');
+      el('[data-file-path="/workspace/test file.txt"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+      (await wait(() => all('#files-tree-menu button').find(button => button.textContent==='Run'),'Run in Files menu')).click();
+      await wait(() => el(shellForm+'#start-admin-terminal'),'file launcher offers administrator mode');
+      assert(el('#nav-files').getAttribute('aria-pressed')==='true','file launch form preserves Files tab');
+      assert(el(shellForm+'.launch-cwd input').value==='/workspace','file launch uses the parent working directory');
+      await click(shellForm+'#start-admin-terminal');
+      await wait(() => sockets[5]?.request,'file administrator launch');
+      assert(!sockets[5].sandbox && sockets[5].request.fileView==='sandbox' && sockets[5].request.argv[0]==='/workspace/test file.txt',
+        'file launch preserves the selected path in administrator mode');
+      assert(el('#nav-files').getAttribute('aria-pressed')==='true','launching the file preserves Files tab');
+    }
     document.querySelector('output').textContent='pass';
   } catch(error) {document.querySelector('output').textContent=error.stack;}
   finally {await nativeFetch('/test-finished');}

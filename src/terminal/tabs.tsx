@@ -37,6 +37,7 @@ type TerminalTab = {
 export type TerminalUpdate = Partial<Pick<TerminalTab, 'program' | 'title' | 'state' | 'detail' | 'outputPrompt'>>;
 function groupId(action: CliAction) { return JSON.stringify([action.node, action.method]); }
 function live(tab: TerminalTab) { return tab.state === 'online' || tab.state === 'connecting'; }
+const rootGroup = 'terminals-root';
 
 function groupStatus(tabs: TerminalTab[]): TerminalState {
   for (const state of ['online', 'connecting', 'failed', 'nonzero'] as const) {
@@ -76,6 +77,7 @@ interface Props {
   fileRequest?: FileTerminalRequest;
   onFileRequestHandled():void;
   onNavigateToTerminal(): void;
+  onNewCommand(node:string,method:string):void;
   onShowTree(): void;
   onHide(): void;
   feedback(message: string): void;
@@ -91,7 +93,7 @@ function readSaved(key: string): SavedTerminal | undefined {
 }
 
 export default function TerminalTabs({nodes, user, sidebar, drawer, drawerRequested, narrow, cliVisible, legacy, slot, fileRequest, onFileRequestHandled,
-  canChooseSandbox, onNavigateToTerminal, onShowTree, onHide, feedback, routeKey, navigationIntent}: Props) {
+  canChooseSandbox, onNavigateToTerminal, onNewCommand, onShowTree, onHide, feedback, routeKey, navigationIntent}: Props) {
   const port = activeTerminalPort();
   const storageKey = 'pappai.terminal.drawer.' + user;
   const [pageId] = useState(() => crypto.randomUUID());
@@ -105,7 +107,7 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
   const [formVersion, setFormVersion] = useState(0);
   const [preset, setPreset] = useState<{argv:string[];cwd?:string;stdin?:File|string}>();
   const [pipId, setPipId] = useState<number>();
-  const [sidebarMenu, setSidebarMenu] = useState<{id:number;x:number;y:number;row:HTMLElement}>();
+  const [sidebarMenu, setSidebarMenu] = useState<({id:number;group?:never}|{id?:never;group:string})&{x:number;y:number;row:HTMLElement}>();
   const contextHandlers = useTreeContextMenu();
   const pip = useRef<{id:number; close():void} | null>(null);
   const pipRequest = useRef(0);
@@ -259,7 +261,8 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
     else finish();
   }
 
-  const remove = (tab: TerminalTab) => removeTabs([tab],'Close this terminal and end its running process?');
+  const remove = (tab: TerminalTab, skipConfirmation: boolean) =>
+    removeTabs([tab],skipConfirmation ? undefined : 'Close this terminal and end its running process?');
 
   useLayoutEffect(() => {
     if (!worker || restored) return;
@@ -408,13 +411,37 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
   }
 
   function closeSidebarMenu(restoreFocus: boolean) {
-    if (restoreFocus) sidebarMenu?.row.querySelector<HTMLButtonElement>('.terminal-tab')?.focus({preventScroll:true});
+    if (restoreFocus) sidebarMenu?.row.querySelector<HTMLButtonElement>('.tree-entry-name')?.focus({preventScroll:true});
     setSidebarMenu(undefined);
   }
 
   const menuTab = tabs.find(tab => tab.id === sidebarMenu?.id);
   const canFullscreen = document.fullscreenEnabled && menuTab?.state !== 'failed';
   const canPiP = pipSupported && menuTab?.state !== 'failed' && !menuTab?.outputPrompt;
+  const menuGroup = sidebarMenu?.group;
+  const rootMenu = menuGroup === rootGroup;
+  const groupItems = rootMenu ? tabs : menuGroup ? groups.get(menuGroup) : undefined;
+  const inactive = groupItems?.filter(tab => !live(tab)) ?? [];
+  const groupCommand = rootMenu ? undefined : groupItems?.[0]?.cli;
+  const groupMenu = sidebarMenu && groupItems && createPortal(
+    <TreeMenu id="terminal-group-menu" x={sidebarMenu.x} y={sidebarMenu.y}
+      label={rootMenu ? 'Terminals' : groupLabel(groupItems[0])} close={closeSidebarMenu}>
+      {groupItems.length > 0 && <button type="button" role="menuitem" tabIndex={-1}
+        onClick={() => {
+          closeSidebarMenu(true);
+          removeTabs(groupItems,'Close all terminals in this group and end their running processes?');
+        }}>Close all</button>}
+      {inactive.length > 0 && <button type="button" role="menuitem" tabIndex={-1}
+        onClick={() => {closeSidebarMenu(true); removeTabs(inactive);}}>Close inactive</button>}
+      {rootMenu && <button type="button" role="menuitem" tabIndex={-1}
+        onClick={() => {closeSidebarMenu(false); showLaunch();}}>New terminal</button>}
+      {groupCommand && nodes.some(node => node.id === groupCommand.node) && <button type="button" role="menuitem" tabIndex={-1}
+        onClick={() => {
+          closeSidebarMenu(false);
+          hide();
+          onNewCommand(groupCommand.node,groupCommand.method);
+        }}>New command</button>}
+    </TreeMenu>,document.body);
   const terminalMenu = sidebarMenu && menuTab && (canFullscreen || canPiP) && createPortal(
     <TreeMenu id="terminal-tree-menu" x={sidebarMenu.x} y={sidebarMenu.y} label={menuTab.title || menuTab.program}
       close={closeSidebarMenu}>
@@ -445,23 +472,35 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
       </button>
       {!inSidebar && pipButton(tab)}
       <button type="button" className="terminal-tab-close" data-close-terminal={tab.id}
-        aria-label={'Close terminal ' + title} title="Close terminal" onClick={() => remove(tab)}>×</button>
+        aria-label={'Close terminal ' + title} title="Close terminal" onClick={event => remove(tab,event.shiftKey)}>×</button>
     </li>;
   }
 
+  function groupContext(group:string) {
+    return contextHandlers((row,point) => {
+      const bounds = row.getBoundingClientRect();
+      setSidebarMenu({group,row,x:point?.x ?? bounds.left,y:point?.y ?? bounds.bottom});
+    });
+  }
+  const rootOpen = !expanded.has(rootGroup);
   const tree = sidebar && createPortal(<>
-    <div className="terminal-tree-toolbar"><button id="new-terminal" type="button" aria-label="New terminal" title="New terminal"
-      onClick={showLaunch}>+ <span>New terminal</span></button></div>
-    <ul className="terminal-tree tree-entry-list tree-entry-root" aria-label="Terminals">
+    <div className="terminal-tree-toolbar terminal-tree-group-header tree-entry" {...groupContext(rootGroup)}>
+      <button type="button" className="tree-entry-name" aria-expanded={rootOpen} aria-haspopup="menu"
+        onClick={() => setExpanded(previous => treeBranch(previous,rootGroup))}>
+        <span aria-hidden="true">{rootOpen ? '▾' : '▸'}</span><span>Terminals{tabs.length > 0 && ' (' + tabs.length + ')'}</span>
+      </button>
+      <button id="new-terminal" type="button" aria-label="New terminal" title="New terminal" onClick={showLaunch}>+</button>
+    </div>
+    <ul className="terminal-tree tree-entry-list tree-entry-root" aria-label="Terminals" hidden={!rootOpen}>
       {tabs.filter(tab => !tab.group).map(tab => row(tab,true))}
       {[...groups].map(([group,items]) => {
         const open = expanded.has(group);
         const label = groupLabel(items[0]);
         return <li className="terminal-tree-group" key={group}>
-          <div className="terminal-tree-group-header tree-entry"><button type="button" className="cli-group-toggle tree-entry-name" data-cli-group={group} aria-expanded={open}
+          <div className="terminal-tree-group-header tree-entry" {...groupContext(group)}><button type="button" className="cli-group-toggle tree-entry-name" data-cli-group={group} aria-expanded={open} aria-haspopup="menu"
             data-state={groupStatus(items)} title={label} onClick={() => setExpanded(previous => treeBranch(previous, group))}><span className="terminal-group-caret" aria-hidden="true">{open ? '▾' : '▸'}</span><span>{label}</span></button>
           <button type="button" className="terminal-tab-close" data-close-group={group} aria-label={'Close group ' + label} title="Close group"
-            onClick={() => removeTabs(items,'Close all terminals in ' + label + ' and end their running processes?')}>×</button></div>
+            onClick={event => removeTabs(items,event.shiftKey ? undefined : 'Close all terminals in ' + label + ' and end their running processes?')}>×</button></div>
           <ul className="tree-entry-list" hidden={!open}>{items.map(tab => row(tab,true))}</ul>
         </li>;
       })}
@@ -501,7 +540,7 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
         {active && !launchVisible && <>{pipButton(active)}
           {showFullscreen && <button type="button" aria-label="Enter fullscreen" title="Enter fullscreen"
             onClick={() => frame.current?.querySelector<HTMLButtonElement>('.terminal-frame:not([hidden]) [data-control="fullscreen"]')?.click()}>⛶</button>}
-          <button type="button" aria-label="Close terminal" title="Close terminal" onClick={() => remove(active)}>×</button>
+          <button type="button" aria-label="Close terminal" title="Close terminal" onClick={event => remove(active,event.shiftKey)}>×</button>
         </>}
       </div>
     </header>
@@ -518,9 +557,9 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
       })}
       {launchVisible && <div id="terminal-launch" style={themeStyle(launchTheme)} hidden={!drawerOpen}>
         <LaunchForm key={formVersion} preset={preset} startLabel="Run" visible={drawerOpen && launchVisible} theme={launchTheme}
-          chooseTheme={chooseTheme} user={user} canRunAsAdministrator={canChooseSandbox && !preset} start={launch}/>
+          chooseTheme={chooseTheme} user={user} canRunAsAdministrator={canChooseSandbox} start={launch}/>
       </div>}
     </div>
   </div>,drawer);
-  return <>{tree}{terminalMenu}{cliForm}{drawerView}</>;
+  return <>{tree}{terminalMenu}{groupMenu}{cliForm}{drawerView}</>;
 }

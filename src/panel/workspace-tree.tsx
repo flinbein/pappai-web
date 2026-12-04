@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, ReactNode } from 'react';
-import { Link } from 'react-router';
 import { call, errorMessage, statusLabel } from './api';
 import type { DirectoryNode } from './api';
 import { useMounted } from './controls';
@@ -71,10 +70,10 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
   const [menu, setMenu] = useState<MenuPosition | null>(null);
   const [dialog, setDialog] = useState<{source: DirectoryNode; action: NodeDialogAction} | null>(null);
   const [preview, setPreview] = useState<DragPreview>();
-  const [dragSource, setDragSource] = useState<string>();
+  const [dragSource, setDragSource] = useState<{id:string;membership?:string}>();
   const draggingAncestors = useMemo(() => {
     const ancestors = new Set<string>();
-    let parent = index.get(dragSource ?? '')?.parentId;
+    let parent = dragSource?.membership ?? index.get(dragSource?.id ?? '')?.parentId;
     while (parent && !ancestors.has(parent)) {
       ancestors.add(parent);
       parent = index.get(parent)?.parentId;
@@ -176,20 +175,20 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
     setDragSource(undefined);
     setPreview(undefined);
   }
-  function startDrag(event: DragEvent, source: DirectoryNode) {
+  function startDrag(event: DragEvent, source: DirectoryNode, membership?:string) {
     if (operation.current) { event.preventDefault(); return; }
     closeMenu(false);
     event.dataTransfer.effectAllowed = 'all';
     event.dataTransfer.setData(nodeDragType, source.id);
     event.dataTransfer.setData('text/plain', source.id);
     drag.current = {source: source.id, requests: new Map()};
-    setDragSource(source.id);
+    setDragSource({id:source.id,membership});
   }
   function hoverTarget(event: DragEvent, target: DirectoryNode) {
     const session = drag.current;
     const source = session && index.get(session.source);
     if (!session || !source || !event.dataTransfer.types.includes(nodeDragType)) return;
-    if (event.target instanceof Element && event.target.closest('.tree-entry-disclosure')) hoverBranch(target);
+    if (event.target instanceof Element && event.target.closest('button.tree-entry-disclosure')) hoverBranch(target);
     else cancelBranchHover();
     const mode = transferMode(event);
     const request = transferRequest(mode, source, target, index);
@@ -240,22 +239,23 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
     });
   }
 
-  function row(node: DirectoryNode): ReactNode {
+  function row(node: DirectoryNode, membership?: string): ReactNode {
     if (!revealHidden && hidden.has(node.id)) return null;
-    const branch = children.get(node.id)?.filter(child => revealHidden || !hidden.has(child.id));
-    const targetId = targets.get(node.id);
+    const branch = membership ? undefined : children.get(node.id)?.filter(child => revealHidden || !hidden.has(child.id));
+    const targetId = membership ? undefined : targets.get(node.id);
     const target = targetId ? index.get(targetId) : undefined;
     const expanded = !folded.has(node.id);
     const canToggle = !!branch?.length || !!target;
     const icon = <span aria-hidden="true" className={'node-symbol type-' + node.type} data-state={node.status} />;
     const draggable = !busy;
     const hint = preview?.id === node.id ? preview : undefined;
-    const selectedMenu = menu?.id === node.id;
+    const selectedMenu = menu?.id === node.id && (trigger.current?.dataset.alias ?? undefined) === membership;
     const nodeStatus = node.status && statusLabel[node.status];
+    const statusId = 'tree-status-' + (membership ? membership + '-' : '') + node.id;
     return <li key={node.id}>
-      <div className="tree-row tree-entry" draggable={draggable} data-hidden={hidden.has(node.id) || undefined}
+      <div className="tree-row tree-entry" draggable={draggable} data-membership-target={membership} data-hidden={hidden.has(node.id) || undefined}
         data-selected={selected === node.id || undefined}
-        data-drop-state={hint?.state} onDragStart={event => startDrag(event, node)} onDragEnd={endDrag}
+        data-drop-state={hint?.state} onDragStart={event => startDrag(event, node, membership)} onDragEnd={endDrag}
         onDragOver={event => hoverTarget(event, node)} onDragLeave={event => leaveTarget(event, node)} onDrop={event => drop(event, node)}
         {...contextHandlers((row, point) => {
           const button = row.querySelector<HTMLButtonElement>('.tree-node');
@@ -265,14 +265,23 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
           aria-label={(expanded ? 'Collapse ' : 'Expand ') + node.name} onClick={() => toggle(node.id)}>
           <span aria-hidden="true">{expanded ? '▾' : '▸'}</span>{icon}
         </button> : <span aria-hidden="true" className="tree-entry-disclosure tree-disclosure-placeholder">{icon}</span>}
-        <button className="tree-node tree-entry-name" data-node={node.id}
+        <button className="tree-node tree-entry-name" data-node={node.id} data-alias={membership}
           title={[node.type.toUpperCase(), nodeStatus, node.id].filter(Boolean).join(' · ')}
-          aria-current={selected === node.id || undefined} aria-describedby={nodeStatus ? 'tree-status-' + node.id : undefined}
+          aria-current={selected === node.id || undefined} aria-describedby={nodeStatus ? statusId : undefined}
           aria-haspopup="menu" aria-expanded={selectedMenu} aria-controls={selectedMenu ? 'node-tree-menu' : undefined}
-          onClick={() => choose(node.id)}>
+          onClick={() => {
+            if (membership) {
+              let parent = node.parentId;
+              while (parent) {
+                expand(parent);
+                parent = index.get(parent)?.parentId ?? null;
+              }
+            }
+            choose(node.id);
+          }}>
           <span className="tree-entry-label">{node.name}</span>
         </button>
-        {nodeStatus && <span id={'tree-status-' + node.id} className="tree-sr">{nodeStatus}</span>}
+        {nodeStatus && <span id={statusId} className="tree-sr">{nodeStatus}</span>}
         {node.type === 'workspace' && <button className="tree-hidden-toggle" type="button" aria-pressed={revealHidden}
           title="Show hidden nodes" aria-label="Show hidden nodes" onClick={() => setRevealHidden(value => !value)}>
           <TreeActionIcon name={revealHidden ? 'hide' : 'show'} />
@@ -281,28 +290,14 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
       </div>
       {/* Keep the native drag source connected if its ancestor is folded during the drag. */}
       {!!branch?.length && (expanded || draggingAncestors.has(node.id)) &&
-        <ul className="tree-entry-list" hidden={!expanded}>{branch.map(row)}</ul>}
-      {target && (revealHidden || !hidden.has(target.id)) && expanded && <ul className="tree-entry-list"><li>
-        <Link className="tree-target-link" to={'/nodes/' + encodeURIComponent(target.id)}
-          draggable={false} aria-label={'Open target ' + target.name} onClick={event => {
-            if (event.button !== 0 || event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
-            event.preventDefault();
-            let parent = target.parentId;
-            while (parent) {
-              expand(parent);
-              parent = index.get(parent)?.parentId ?? null;
-            }
-            choose(target.id);
-          }}>
-          <span aria-hidden="true" className={'node-symbol type-' + target.type} data-state={target.status} />
-          {target.name}
-        </Link>
-      </li></ul>}
+        <ul className="tree-entry-list" hidden={!expanded}>{branch.map(child => row(child))}</ul>}
+      {target && (revealHidden || !hidden.has(target.id)) && (expanded || draggingAncestors.has(node.id)) &&
+        <ul className="tree-entry-list" hidden={!expanded}>{row(target,node.id)}</ul>}
     </li>;
   }
   return <>
     <p className="tree-notice" role="status">{notice || (busy && !dialog ? 'Working…' : '')}</p>
-    <ul id="nodes" className="tree-entry-list tree-entry-root" aria-label="Nodes">{children.get(null)?.map(row)}</ul>
+    <ul id="nodes" className="tree-entry-list tree-entry-root" aria-label="Nodes">{children.get(null)?.map(node => row(node))}</ul>
     <p id="tree-empty" hidden={nodes.length > 0}>No nodes available.</p>
     {menu && menuNode && <NodeTreeMenu
       key={menu.id} node={menuNode} source={source} x={menu.x} y={menu.y} hidden={hidden.has(menuNode.id)}

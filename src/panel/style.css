@@ -199,9 +199,6 @@ dialog::backdrop { background: #142b3b70; }
   .schema-group summary {padding-top:.6rem;padding-right:3rem}
 }
 
-.tree-target-link { display:flex; align-items:baseline; gap:.55rem; min-width:0; color:var(--ink); text-decoration:none;
-  padding:.4rem; border-radius:.35rem; overflow-wrap:anywhere; }
-.tree-target-link:hover { background:var(--light); }
 .sidebar-tabs { display:flex; flex:none; border-bottom:1px solid var(--line); padding:.25rem; gap:.15rem; }
 .sidebar-tabs button {
   display:flex; align-items:center; justify-content:center; flex:1; min-width:0; gap:.25rem;

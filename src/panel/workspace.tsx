@@ -234,9 +234,16 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
     cliVisible={nodeRoute && (!narrow || pane === 'action')} legacy={terminalRoute} feedback={feedback} navigationIntent={navigationIntent}
     onNavigateToTerminal={() => {
       if (narrow && pane === 'tree' && returnPane.current?.key === location.key) showPane(returnPane.current.pane);
-      setSidebarTab('terminals');
       setTerminalTree(false);
       setDrawerRequested(true);
+    }}
+    onNewCommand={(node,method) => {
+      navigationIntent.current++;
+      setDrawerRequested(false);
+      setTerminalTree(false);
+      const path = nodePath(node) + '/features/' + encodeURIComponent(method);
+      if (location.pathname === path) showPane('action');
+      else void navigate(path);
     }}
     onShowTree={() => {setSidebarTab('terminals'); setTerminalTree(true); navigationIntent.current++; setDrawerRequested(false);}}
     onHide={() => {navigationIntent.current++; setDrawerRequested(false);}}>

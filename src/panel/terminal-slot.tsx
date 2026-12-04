@@ -22,6 +22,7 @@ export function TerminalProvider({children, ...props}: {
   fileRequest?: FileTerminalRequest;
   onFileRequestHandled():void;
   onNavigateToTerminal(): void;
+  onNewCommand(node:string,method:string):void;
   onShowTree(): void;
   onHide(): void;
   feedback(message: string): void;

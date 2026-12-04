@@ -15,6 +15,7 @@ interface Watch {
   scheduling: boolean;
   bytes: number;
   pending: Map<number, number>;
+  imageSeq?: number;
 }
 interface Session {
   pipeKeyboard?:boolean;
@@ -25,6 +26,7 @@ interface Session {
   command: TerminalStart;
   requestSandbox: boolean;
   model: Terminal;
+  imageOutput: {seen: boolean};
   serializer: SerializeAddon;
   files?: ReturnType<typeof fileTransfers>;
   retiredTransfers: Set<ReturnType<typeof fileTransfers>>;
@@ -39,6 +41,20 @@ const validSize = (n?: number): n is number => n !== undefined && Number.isInteg
 const open = (s: Session) => s.socket.readyState === 1;
 const live = (s: Session) => s.entry.state === 'connecting' || s.entry.state === 'online';
 const maxFrames = 32, maxBytes = 131072;
+const maxImageFrames = 8192, maxImageBytes = 32 * 1024 * 1024;
+
+function trackImageOutput(model: Terminal) {
+  const image = {seen:false};
+  const mark = () => { image.seen = true; return false; };
+  // The pinned parser exposes streaming hooks before the full sequence is available.
+  const {_parser} = (model as unknown as {_core:{_inputHandler:{_parser:{
+    registerOscHandler(id:number, handler:{start:typeof mark; put:typeof mark; end:typeof mark}):void;
+    registerDcsHandler(id:{final:string}, handler:{hook:typeof mark; put:typeof mark; unhook:typeof mark}):void;
+  }}}})._core._inputHandler;
+  _parser.registerOscHandler(1337,{start:mark,put:mark,end:mark});
+  _parser.registerDcsHandler({final:'q'},{hook:mark,put:mark,unhook:mark});
+  return image;
+}
 
 // xterm 6's serializer omits scroll margins, cursor visibility, mouse encoding
 // and partial parser state. These fields belong to the pinned headless build.
@@ -162,6 +178,8 @@ export class TerminalHub {
     });
   }
   private publish(s: Session, content: Content) {
+    const image = content.type === 'terminal.output' && s.imageOutput.seen;
+    if (image) s.imageOutput.seen = false;
     if (s.restoring) return;
     for (const [port, watch] of s.watches) {
       if (!watch.ready) continue;
@@ -172,11 +190,17 @@ export class TerminalHub {
         if (!screenState(s.model).partial) this.snapshot(s, port, watch);
         continue;
       }
-      if (watch.pending.size >= maxFrames || watch.bytes >= maxBytes) {
+      // Text snapshots omit images. Let a viewer consume the pending image
+      // sequence before falling back to the ordinary backlog limit.
+      const imagePending = image || (watch.imageSeq !== undefined && watch.pending.has(watch.imageSeq));
+      if (watch.pending.size >= (imagePending ? maxImageFrames : maxFrames) ||
+          watch.bytes >= (imagePending ? maxImageBytes : maxBytes)) {
         this.snapshot(s, port, watch);
         continue;
       }
-      this.sendFrame(port, watch, {...content, id:s.entry.id, epoch:s.entry.epoch, seq:this.nextSeq++});
+      const seq = this.nextSeq++;
+      if (image) watch.imageSeq = seq;
+      this.sendFrame(port, watch, {...content, id:s.entry.id, epoch:s.entry.epoch, seq});
     }
   }
   private ack(s: Session, port: Port, seq: number) {
@@ -343,7 +367,7 @@ export class TerminalHub {
     const redirected=redirects(command),keyboard=terminalKeyboard(command);
     const stdin = command.stdio?.stdin ?? ('cli' in command ? command.cli.stdin : undefined);
     const s: Session = {command,requestSandbox:m.sandbox,retiredTransfers:new Set(),keyboard,
-      pipeKeyboard:keyboard && (redirected || 'cli' in command && command.cli.mode==='pipe'),owner:port,socket,model,serializer,watches:new Map(),
+      pipeKeyboard:keyboard && (redirected || 'cli' in command && command.cli.mode==='pipe'),owner:port,socket,model,imageOutput:trackImageOutput(model),serializer,watches:new Map(),
       entry:{id, cli, program, nodeName:m.nodeName, sandbox:m.sandbox, theme:m.theme, title:'', state:'connecting', detail:'starting', epoch:1,
         redirected,canRunAgain:stdin!=='file' || !!command.upload}};
     this.sessions.set(id, s);

@@ -231,6 +231,33 @@ test('headless parser ACKs each transport frame once while a frozen viewer catch
   await until(() => frozen.frames('output').some(m => decode(m.data) === 'line 100'));
 });
 
+test('a live viewer receives complete inline images larger than the text backlog', async t => {
+  const {owner, page, launch} = setup(t);
+  const viewer = page(false);
+  const socket = launch();
+  socket.start();
+  owner.send('watch');
+  viewer.send('watch');
+  const initial = await until(() => viewer.frames('snapshot')[0]);
+  viewer.send('ack', {seq:initial.seq});
+
+  const chunks = [
+    '\x1b]1337;File=inline=1;size=2025269:',
+    ...Array(329).fill('A'.repeat(8192)),
+    '\x07',
+    '\r\nnext prompt',
+  ];
+  for (const chunk of chunks) socket.output(chunk);
+  await until(() => socket.controls.filter(control => control.rendered).length === chunks.length);
+
+  const output = viewer.frames('output').map(frame => decode(frame.data));
+  assert.equal(output.length, chunks.length);
+  assert.equal(output[0], chunks[0]);
+  assert.equal(output.at(-2), '\x07');
+  assert.equal(output.at(-1), '\r\nnext prompt');
+  assert.equal(viewer.frames('snapshot').length, 1);
+});
+
 test('watching between fragments of UTF-8 and VT sequences preserves the completed screen', async t => {
   const {launch, page} = setup(t);
   const socket = launch();

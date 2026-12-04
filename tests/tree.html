@@ -218,17 +218,22 @@
     await wait(() => document.activeElement?.matches('[role=menuitem]'),'menu focus');
     document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
     await wait(() => document.activeElement === teamButton,'focus after closing the menu');
-    const touch = (element, type, x) => element.dispatchEvent(new PointerEvent(type, {
-      bubbles:true, cancelable:true, pointerId:23, pointerType:'touch', isPrimary:true, clientX:x, clientY:60,
-    }));
-    touch(teamButton, 'pointerdown', 40);
-    touch(teamButton, 'pointermove', 70);
-    touch(teamButton, 'pointerup', 40);
+    const touch = (element, type, x, y = 60) => {
+      const finger = new Touch({identifier:23,target:element,clientX:x,clientY:y});
+      return element.dispatchEvent(new TouchEvent(type,{
+        bubbles:true,cancelable:true,changedTouches:[finger],
+        touches:type==='touchend'||type==='touchcancel'?[]:[finger],
+      }));
+    };
+    touch(teamButton, 'touchstart', 40);
+    assert(!row('target').draggable,'the native draggable must be disabled during a touch press');
+    assert(touch(teamButton, 'touchmove', 70),'movement before the hold threshold blocked scrolling');
+    touch(teamButton, 'touchend', 40);
     assert(!el('#node-tree-menu'),'touch movement opened the context menu');
-    touch(teamButton, 'pointerdown', 40);
+    touch(teamButton, 'touchstart', 40);
     await new Promise(resolve => setTimeout(resolve, 550));
     assert(!el('#node-tree-menu'),'touch hold opened the menu before release');
-    touch(teamButton, 'pointerup', 40);
+    touch(teamButton, 'touchend', 40);
     await menuItem('Create user');
     assert(!location.pathname.includes('/create/'),'creation left the tree before submission');
     (await wait(() => el('#node-tree-dialog input[type=email]'),'user email')).value = 'new-user@example.test';
@@ -237,6 +242,20 @@
     const created = calls.find(call => call.method === '$.children.createUser');
     assert(created.node === 'target' && created.data.name === 'new-user@example.test' && created.data.email === created.data.name,
       'contextual USER creation did not use email twice');
+    const input = document.createElement('input');
+    input.style.cssText = 'position:fixed;top:10px;right:10px;z-index:10000';
+    document.body.append(input);
+    const box = input.getBoundingClientRect();
+    const x = box.left + box.width/2, y = box.top + box.height/2;
+    touch(teamButton,'touchstart',40);
+    await new Promise(resolve => setTimeout(resolve,550));
+    assert(!el('#node-tree-menu'),'touch hold opened the menu without moving or releasing');
+    assert(!touch(teamButton,'touchmove',x,y),'moving after the hold did not consume the gesture');
+    touch(teamButton,'touchend',x,y);
+    assert(input.value === 'target','touch drag to a text field did not insert the ID');
+    assert(!el('#node-tree-menu'),'touch drag opened the context menu');
+    assert(row('target').draggable,'desktop dragging was not restored after touch');
+    input.remove();
     await click('[href$="recovery-email"]');
     const email = await wait(() => el('#recovery-email input:enabled'),'recovery email field');
     const setInputValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;

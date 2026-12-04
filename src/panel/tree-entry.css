@@ -1,6 +1,7 @@
 .tree-entry-list { margin: 0; padding-inline-start: .85rem; list-style: none; }
 .tree-entry-list.tree-entry-root { padding-inline-start: 0; }
 .tree-entry { position: relative; display: flex; align-items: center; min-height: 2rem; border-radius: .4rem; }
+.tree-entry { -webkit-touch-callout: none; }
 .tree-entry.tree-entry[data-selected=true] { background: #d6e8e3; color: #124d44; }
 .tree-entry .tree-entry-disclosure,
 .tree-entry .tree-entry-name,
@@ -14,4 +15,7 @@
 .tree-entry svg { width: .9rem; height: .9rem; flex: none; }
 @media (pointer: coarse) {
   .tree-entry, .tree-entry .tree-entry-disclosure, .tree-entry .tree-entry-name, .tree-entry .tree-entry-action { min-height: 2.55rem; }
+}
+@media (any-pointer: coarse) {
+  .tree-entry { user-select: none; }
 }

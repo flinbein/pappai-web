@@ -1,42 +1,37 @@
 import {useEffect, useLayoutEffect, useRef} from 'react';
 import type {HTMLAttributes, KeyboardEvent, ReactNode} from 'react';
+import {trackTreeTouch} from './tree-touch';
 import './tree-menu.css';
 
 type Point = {x: number; y: number};
 const holdDelay = 500;
-const holdRadius = 10;
 const menuItems = '[role=menuitem]:not(:disabled):not([aria-disabled=true])';
 
 export function useTreeContextMenu() {
-  const press = useRef<{id: number; time: number; x: number; y: number; row: HTMLElement} | null>(null);
+  const press = useRef<ReturnType<typeof trackTreeTouch> | null>(null);
   const touchUntil = useRef(0);
   const suppressClick = useRef<{until: number; row: HTMLElement} | null>(null);
+  useEffect(() => () => press.current?.(), []);
   return <T extends HTMLElement = HTMLDivElement>(open: (row: T, point?: Point) => void): HTMLAttributes<T> => ({
-    onPointerDown(event) {
-      if (event.pointerType !== 'touch') return;
+    onTouchStart(event) {
+      const start = event.nativeEvent.changedTouches[0];
+      if (event.touches.length !== 1 || !start) return;
       touchUntil.current = performance.now() + holdDelay;
-      if (!event.isPrimary) { press.current = null; return; }
-      press.current = {id: event.pointerId, time: performance.now(), x: event.clientX, y: event.clientY, row: event.currentTarget};
-    },
-    onPointerMove(event) {
-      const start = press.current;
-      if (start?.id === event.pointerId && Math.hypot(event.clientX - start.x, event.clientY - start.y) > holdRadius) {
+      press.current?.();
+      const row = event.currentTarget;
+      press.current = trackTreeTouch(row,start,holdDelay,touch => {
         press.current = null;
+        touchUntil.current = performance.now() + holdDelay;
+        if (!touch || !row.isConnected) return;
+        suppressClick.current = {until:touchUntil.current,row};
+        open(row,{x:touch.clientX,y:touch.clientY});
+      });
+    },
+    onDragStartCapture(event) {
+      if (press.current && event.nativeEvent.isTrusted) {
+        event.preventDefault();
+        event.stopPropagation();
       }
-    },
-    onPointerCancel(event) {
-      if (press.current?.id === event.pointerId) press.current = null;
-    },
-    onPointerUp(event) {
-      if (event.pointerType !== 'touch') return;
-      const start = press.current;
-      press.current = null;
-      touchUntil.current = performance.now() + holdDelay;
-      if (start?.id !== event.pointerId || start.row !== event.currentTarget || performance.now() - start.time < holdDelay ||
-          Math.hypot(event.clientX - start.x, event.clientY - start.y) > holdRadius) return;
-      event.preventDefault();
-      suppressClick.current = {until: touchUntil.current, row: event.currentTarget};
-      open(event.currentTarget, {x: event.clientX, y: event.clientY});
     },
     onClickCapture(event) {
       const suppressed = suppressClick.current;

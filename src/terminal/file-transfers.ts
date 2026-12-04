@@ -22,6 +22,7 @@ export function terminalKeyboard(command:TerminalStart) {
 export function fileTransfers(command: TerminalStart, report: (message:string) => void, saveInBrowser: (url:string) => void) {
   const upload = new AbortController();
   const download = new AbortController();
+  const pending = new Set<Promise<void>>();
   let inputStarted = false, outputStarted = false;
   function url(path: unknown, direction: string) {
     if (typeof path !== 'string' || !/^\/api\/streams\/[a-zA-Z0-9-]+\/(stdin|stdout)$/.test(path) || !path.endsWith('/' + direction))
@@ -48,8 +49,11 @@ export function fileTransfers(command: TerminalStart, report: (message:string) =
   }
   return {
     receive(info: Record<string,unknown>) {
-      void transfer(info).catch(error => { if (error?.name !== 'AbortError') report(String(error)); });
+      const current = transfer(info).catch(error => { if (error?.name !== 'AbortError') report(String(error)); })
+        .finally(() => pending.delete(current));
+      pending.add(current);
     },
+    async settled() { await Promise.all([...pending]); },
     abort() { upload.abort(); download.abort(); },
   };
 }

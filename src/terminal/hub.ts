@@ -2,6 +2,7 @@ import {fileTransfers,launchPayload,redirects,terminalKeyboard} from './file-tra
 import headless, {type ITerminalAddon, type Terminal} from '@xterm/headless';
 import {SerializeAddon} from '@xterm/addon-serialize';
 import type {TerminalEntry, TerminalEvent, TerminalRequest, TerminalState} from './protocol';
+import type {TerminalStart} from './launch-input';
 
 type Port = {postMessage(message: TerminalEvent): void};
 type Launch = Extract<TerminalRequest, {type: 'terminal.launch'}>;
@@ -21,9 +22,13 @@ interface Session {
   entry: Omit<TerminalEntry, 'owner'>;
   owner?: Port;
   socket: WebSocket;
+  command: TerminalStart;
+  requestSandbox: boolean;
   model: Terminal;
   serializer: SerializeAddon;
-  files: ReturnType<typeof fileTransfers>;
+  files?: ReturnType<typeof fileTransfers>;
+  retiredTransfers: Set<ReturnType<typeof fileTransfers>>;
+  restoring?: boolean;
   watches: Map<Port, Watch>;
   release?: Uint8Array<ArrayBuffer>;
   startSize?: {cols: number; rows: number};
@@ -140,13 +145,14 @@ export class TerminalHub {
   }
   private snapshot(s: Session, port: Port, watch: Watch) {
     watch.ready = false;
-    if (watch.scheduling || watch.pending.size) return;
+    if (s.restoring || watch.scheduling || watch.pending.size) return;
     watch.scheduling = true;
     // The write callback is a boundary in the canonical parser's input queue.
     // Output before it is in the snapshot; output after it will be forwarded.
     s.model.write('', () => {
       if (s.watches.get(port) !== watch) return;
       watch.scheduling = false;
+      if (s.restoring) return;
       const {modes, partial} = screenState(s.model);
       this.sendFrame(port, watch, {type:'terminal.snapshot', id:s.entry.id, epoch:s.entry.epoch, seq:this.nextSeq++,
         owner:s.owner === port, cols:s.model.cols, rows:s.model.rows, data:s.serializer.serialize() + modes});
@@ -156,6 +162,7 @@ export class TerminalHub {
     });
   }
   private publish(s: Session, content: Content) {
+    if (s.restoring) return;
     for (const [port, watch] of s.watches) {
       if (!watch.ready) continue;
       // A Unicode character or VT sequence can span WebSocket frames. A new
@@ -248,6 +255,9 @@ export class TerminalHub {
       case 'terminal.stop':
         if (s.entry.redirected && s.entry.state==='online' && open(s)) s.socket.send(JSON.stringify({stop:true}));
         return;
+      case 'terminal.runAgain':
+        this.runAgain(s,port);
+        return;
     }
     if (s.owner !== port || s.entry.epoch !== m.epoch || s.watches.get(port)?.epoch !== m.epoch || !live(s)) return;
     if (m.type === 'terminal.size') this.size(s, port, m.cols, m.rows);
@@ -261,12 +271,63 @@ export class TerminalHub {
     const s = this.sessions.get(id);
     if (!s) return;
     this.sessions.delete(id);
-    s.files.abort();
+    s.files?.abort();
+    for (const files of s.retiredTransfers) files.abort();
+    s.retiredTransfers.clear();
     s.watches.clear();
     s.owner = undefined;
-    s.socket.onopen = s.socket.onmessage = s.socket.onclose = s.socket.onerror = null;
-    s.socket.close();
+    this.closeSocket(s.socket);
     s.model.dispose();
+  }
+  private closeSocket(socket:WebSocket) {
+    socket.onopen = socket.onmessage = socket.onclose = socket.onerror = null;
+    socket.close();
+  }
+
+  private runAgain(s:Session, port:Port) {
+    if (live(s) || !s.entry.canRunAgain) return;
+    this.closeSocket(s.socket);
+    if (s.files) {
+      const previous = s.files;
+      s.retiredTransfers.add(previous);
+      void previous.settled().finally(() => s.retiredTransfers.delete(previous));
+      s.files = undefined;
+    }
+    s.restoring = true;
+    s.startSize = undefined;
+    s.release = undefined;
+    Object.assign(s.entry,{state:'connecting',detail:'starting',title:'',outputPrompt:undefined,run:(s.entry.run ?? 1)+1});
+    this.transfer(s,port);
+    s.model.write('', () => {
+      if (this.sessions.get(s.entry.id) !== s) return;
+      const history = s.serializer.serialize({excludeModes:true,excludeAltBuffer:true});
+      const buffer = s.model.buffer.active;
+      const alternate = buffer.type==='alternate'
+        ? Array.from({length:s.model.rows},(_,i) => buffer.getLine(i)?.translateToString(true) ?? '').join('\r\n').trimEnd()
+        : '';
+      const normal = s.model.buffer.normal;
+      let end = s.model.rows;
+      while (end > 1 && !normal.getLine(normal.baseY+end-1)?.translateToString(true)) end--;
+      s.model.reset();
+      s.model.write(history + '\x1b[0m\x1b[' + end + ';1H\r\n' +
+        (alternate ? alternate + '\r\n' : '') + '--- Run again ---\r\n', () => {
+        if (this.sessions.get(s.entry.id) !== s) return;
+        // Move the completed run and separator above the viewport. The new
+        // program starts on a blank screen and can clear it normally.
+        const usedRows=s.model.buffer.active.cursorY;
+        s.model.write('\x1b['+s.model.rows+';1H'+'\r\n'.repeat(usedRows)+'\x1b[H',() => {
+          if (this.sessions.get(s.entry.id) !== s) return;
+          s.restoring = false;
+          for (const [viewer, watch] of s.watches) this.snapshot(s,viewer,watch);
+          try { this.bindRun(s,this.connect(this.browserSession,s.requestSandbox)); }
+          catch {
+            Object.assign(s.entry,{state:'failed',detail:'Could not connect to the terminal'});
+            this.report(s,s.entry.detail);
+            this.changed();
+          }
+        });
+      });
+    });
   }
   private launch(port: Port, m: Launch) {
     const {command} = m;
@@ -276,26 +337,38 @@ export class TerminalHub {
     // SerializeAddon uses buffer/parser APIs shared by browser and headless.
     model.loadAddon(serializer as unknown as ITerminalAddon);
     const socket = this.connect(this.browserSession, m.sandbox);
-    socket.binaryType = 'arraybuffer';
     const id = this.nextId++;
     const cli = 'cli' in command ? {node:command.cli.node, method:command.cli.method} : undefined;
     const program = 'argv' in command ? command.argv[0]?.split('/').pop() || '' : command.cli.method;
-    const report=(message:string)=>{
-      const bytes=encoder.encode('\r\n'+message+'\r\n');
-      model.write(bytes,()=>this.publish(s,{type:'terminal.output',data:bytes}));
-    };
-    const files = fileTransfers(command,report,url => (s.owner ?? this.ports.keys().next().value)?.postMessage({type:'terminal.download', url}));
     const redirected=redirects(command),keyboard=terminalKeyboard(command);
-    const s: Session = {files,keyboard,pipeKeyboard:keyboard && (redirected || 'cli' in command && command.cli.mode==='pipe'),owner:port,socket,model,serializer,watches:new Map(),
-      entry:{id, cli, program, nodeName:m.nodeName, sandbox:m.sandbox, theme:m.theme, title:'', state:'connecting', detail:'starting', epoch:1,redirected}};
+    const stdin = command.stdio?.stdin ?? ('cli' in command ? command.cli.stdin : undefined);
+    const s: Session = {command,requestSandbox:m.sandbox,retiredTransfers:new Set(),keyboard,
+      pipeKeyboard:keyboard && (redirected || 'cli' in command && command.cli.mode==='pipe'),owner:port,socket,model,serializer,watches:new Map(),
+      entry:{id, cli, program, nodeName:m.nodeName, sandbox:m.sandbox, theme:m.theme, title:'', state:'connecting', detail:'starting', epoch:1,
+        redirected,canRunAgain:stdin!=='file' || !!command.upload}};
     this.sessions.set(id, s);
     this.changed();
     port.postMessage({type:'terminal.created', id, requestId:m.requestId});
-    model.onData(data => { if (s.keyboard && open(s) && s.entry.state==='online') socket.send(encoder.encode(data)); });
+    model.onData(data => { if (s.keyboard && open(s) && s.entry.state==='online') s.socket.send(encoder.encode(data)); });
     model.onTitleChange(title => {
       const value = title.trim().slice(0, 256);
       if (s.entry.title !== value) { s.entry.title = value; this.changed(); }
     });
+    this.bindRun(s,socket);
+  }
+
+  private report(s:Session,message:string) {
+    if (this.sessions.get(s.entry.id) !== s) return;
+    const bytes=encoder.encode('\r\n'+message+'\r\n');
+    s.model.write(bytes,()=>this.publish(s,{type:'terminal.output',data:bytes}));
+  }
+
+  private bindRun(s:Session,socket:WebSocket) {
+    const {command,model}=s;
+    s.socket=socket;
+    socket.binaryType = 'arraybuffer';
+    const files = s.files = fileTransfers(command,message => this.report(s,message),
+      url => (s.owner ?? this.ports.keys().next().value)?.postMessage({type:'terminal.download', url}));
     socket.onopen = () => {
       s.startSize = {cols:model.cols, rows:model.rows};
       socket.send(JSON.stringify({...launchPayload(command), ...s.startSize}));
@@ -307,6 +380,7 @@ export class TerminalHub {
       s.release = undefined;
       const hide = encoder.encode('\x1b[?25l');
       model.write(hide, () => this.publish(s, {type:'terminal.output', data:hide}));
+      if (state==='failed' && s.entry.run) this.report(s,detail);
       this.changed();
     };
     socket.onmessage = ({data}: MessageEvent<unknown>) => {
@@ -321,7 +395,7 @@ export class TerminalHub {
       if (typeof data !== 'string') return;
       const info = JSON.parse(data);
       files.receive(info);
-      if (typeof info.ioError==='string') report(info.ioError);
+      if (typeof info.ioError==='string') this.report(s,info.ioError);
       if (typeof info.confirmOutput==='string' && s.entry.state==='connecting') {
         s.entry.outputPrompt=info.confirmOutput;
         this.changed();

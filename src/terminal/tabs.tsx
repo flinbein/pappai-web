@@ -1,4 +1,4 @@
-import {browserDownload,redirects} from './file-transfers';
+import {browserDownload} from './file-transfers';
 import {type CSSProperties, type RefObject, useCallback, useLayoutEffect, useRef, useState} from 'react';
 import {createPortal, flushSync} from 'react-dom';
 import {TerminalView} from './view';
@@ -13,7 +13,8 @@ import type {TerminalEntry, TerminalEvent, TerminalRequest, TerminalState} from 
 import {call, errorMessage, type DirectoryNode} from '../panel/api';
 import type {CliAction,TerminalStart} from './launch-input';
 import {fileTerminalCommand, type FileTerminalRequest} from './file-terminal';
-import {isUnmodifiedEscape} from './keys';
+import {isRunAgainShortcut,isUnmodifiedEscape} from './keys';
+import {TerminalHub} from './hub';
 import {TreeMenu, useTreeContextMenu} from '../panel/tree-menu';
 import '../panel/tree-entry.css';
 
@@ -21,7 +22,6 @@ export type {TerminalState} from './protocol';
 type TerminalTab = {
   theme: ThemeName;
   id: number;
-  command?: TerminalStart;
   cli?: {node: string; method: string};
   epoch?: number;
   owner?: boolean;
@@ -34,10 +34,14 @@ type TerminalTab = {
   detail: string;
   outputPrompt?:string;
   redirected?:boolean;
+  canRunAgain?:boolean;
+  run?:number;
 };
 export type TerminalUpdate = Partial<Pick<TerminalTab, 'program' | 'title' | 'state' | 'detail' | 'outputPrompt'>>;
 function groupId(action: CliAction) { return JSON.stringify([action.node, action.method]); }
 function live(tab: TerminalTab) { return tab.state === 'online' || tab.state === 'connecting'; }
+function canRunAgain(tab:TerminalTab) { return !!tab.canRunAgain && !live(tab); }
+function showsLaunchError(tab:TerminalTab) { return tab.state==='failed' && !tab.run; }
 const rootGroup = 'terminals-root';
 
 function groupStatus(tabs: TerminalTab[]): TerminalState {
@@ -95,10 +99,30 @@ function readSaved(key: string): SavedTerminal | undefined {
 
 export default function TerminalTabs({nodes, user, sidebar, drawer, drawerRequested, narrow, cliVisible, legacy, slot, fileRequest, onFileRequestHandled,
   canChooseSandbox, onNavigateToTerminal, onNewCommand, onShowTree, onHide, feedback, routeKey, navigationIntent}: Props) {
-  const port = activeTerminalPort();
+  const sharedPort = activeTerminalPort();
+  const [localPort,setLocalPort] = useState<MessagePort>();
+  const port = sharedPort ?? localPort;
+  useLayoutEffect(() => {
+    if (sharedPort) return;
+    const channel = new MessageChannel();
+    const hub = new TerminalHub();
+    channel.port2.onmessage=({data}:MessageEvent<TerminalRequest>) => hub.receive(channel.port2,data);
+    hub.attach(channel.port2);
+    channel.port1.onmessage=({data}:MessageEvent<TerminalEvent>) => {
+      if (data.type==='terminal.registry') channel.port1.postMessage({type:'terminal.registryAck',seq:data.seq});
+    };
+    const dispose = () => {
+      hub.dispose();
+      channel.port1.close();
+      channel.port2.close();
+    };
+    window.addEventListener('pagehide',dispose,{once:true});
+    setLocalPort(channel.port1);
+    return () => {window.removeEventListener('pagehide',dispose); dispose();};
+  },[sharedPort]);
   const storageKey = 'pappai.terminal.drawer.' + user;
   const [pageId] = useState(() => crypto.randomUUID());
-  const [worker, setWorker] = useState<string | undefined>(port ? undefined : pageId);
+  const [worker, setWorker] = useState<string>();
   const [tabs, setTabs] = useState<TerminalTab[]>([]);
   const [selected, setSelected] = useState<number>();
   const [restored, setRestored] = useState(false);
@@ -116,10 +140,11 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
   const exiting = useRef<Animation | null>(null);
   const launches = useRef(new Map<string,{routeKey: string; navigation: number; interaction: number}>());
   const interaction = useRef(0);
-  const nextId = useRef(1);
   const active = tabs.find(tab => tab.id === selected);
   const drawerOpen = drawerRequested && (launchVisible || !!active);
-  const pipSupported = !!port && !narrow && canOpenTerminalPictureInPicture();
+  const pipSupported = !!sharedPort && !narrow && canOpenTerminalPictureInPicture();
+  const mac = navigator.platform.startsWith('Mac');
+  const runAgainHint = mac ? '⌘+Enter' : 'Ctrl+Enter';
 
   function post(message: TerminalRequest) { port?.postMessage(message); }
 
@@ -185,6 +210,12 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
     onNavigateToTerminal();
   }
 
+  function runAgain(tab:TerminalTab) {
+    if (!canRunAgain(tab)) return;
+    chooseTab(tab);
+    post({type:'terminal.runAgain',id:tab.id});
+  }
+
   function chooseTheme(theme: ThemeName, id?: number) {
     setLaunchTheme(theme);
     rememberTheme(theme);
@@ -205,20 +236,13 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
   }
 
   function launch(command: TerminalStart, sandbox: boolean) {
+    if (!port) return;
     interaction.current++;
     const group = 'cli' in command ? groupId(command.cli) : undefined;
-    const program = 'cli' in command ? command.cli.method : command.argv[0].split('/').pop() || command.argv[0];
     const nodeName = 'cli' in command ? nodes.find(node => node.id === command.cli.node)?.name : undefined;
-    if (port) {
-      const requestId = crypto.randomUUID();
-      launches.current.set(requestId,{routeKey,navigation:navigationIntent.current,interaction:interaction.current});
-      post({type:'terminal.launch',requestId,command,sandbox,theme:launchTheme,nodeName});
-    } else {
-      const id = nextId.current++;
-      setTabs(previous => [...previous, {id, command, cli:'cli' in command ? command.cli : undefined, group, nodeName, sandbox,
-        program, title:'', state:'connecting', detail:'starting', theme:launchTheme, redirected:redirects(command)}]);
-      finishLaunch(id);
-    }
+    const requestId = crypto.randomUUID();
+    launches.current.set(requestId,{routeKey,navigation:navigationIntent.current,interaction:interaction.current});
+    post({type:'terminal.launch',requestId,command,sandbox,theme:launchTheme,nodeName});
     expand(group);
   }
 
@@ -251,8 +275,7 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
     const intent = interaction.current;
     function finish() {
       if (pip.current && ids.has(pip.current.id)) closePictureInPicture();
-      if (port) post({type:'terminal.remove',ids:[...ids]});
-      else setTabs(previous => previous.filter(item => !ids.has(item.id)));
+      post({type:'terminal.remove',ids:[...ids]});
       if (wasSelected && intent === interaction.current) {
         setSelected(undefined);
         hide();
@@ -418,8 +441,9 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
   }
 
   const menuTab = tabs.find(tab => tab.id === sidebarMenu?.id);
-  const canFullscreen = document.fullscreenEnabled && menuTab?.state !== 'failed';
-  const canPiP = pipSupported && menuTab?.state !== 'failed' && !menuTab?.outputPrompt;
+  const canFullscreen = !!menuTab && document.fullscreenEnabled && !showsLaunchError(menuTab);
+  const canPiP = !!menuTab && pipSupported && !showsLaunchError(menuTab) && !menuTab.outputPrompt;
+  const menuCanRunAgain = !!menuTab && canRunAgain(menuTab);
   const menuGroup = sidebarMenu?.group;
   const rootMenu = menuGroup === rootGroup;
   const groupItems = rootMenu ? tabs : menuGroup ? groups.get(menuGroup) : undefined;
@@ -444,10 +468,12 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
           onNewCommand(groupCommand.node,groupCommand.method);
         }}>New command</button>}
     </TreeMenu>,document.body);
-  const terminalMenu = sidebarMenu && menuTab && (canFullscreen || canPiP) && createPortal(
+  const terminalMenu = sidebarMenu && menuTab && (canFullscreen || canPiP || menuCanRunAgain) && createPortal(
     <TreeMenu id="terminal-tree-menu" x={sidebarMenu.x} y={sidebarMenu.y} label={menuTab.title || menuTab.program}
       close={closeSidebarMenu}>
       <div className="tree-quick-actions">
+        {menuCanRunAgain && <button type="button" role="menuitem" tabIndex={-1} aria-label="Run again" title="Run again"
+          onClick={() => {closeSidebarMenu(false); runAgain(menuTab);}}>↻</button>}
         {canPiP && <button type="button" role="menuitem" tabIndex={-1} aria-label="Picture-in-Picture" title="Picture-in-Picture"
           onClick={() => {closeSidebarMenu(false); void showPictureInPicture(menuTab);}}>⧉</button>}
         {canFullscreen && <button type="button" role="menuitem" tabIndex={-1} aria-label="Fullscreen" title="Fullscreen"
@@ -460,15 +486,15 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
 
   function row(tab: TerminalTab, inSidebar: boolean) {
     const title = tab.title || tab.program;
+    const hasMenu = canRunAgain(tab) || !showsLaunchError(tab) && (document.fullscreenEnabled || pipSupported && !tab.outputPrompt);
     return <li key={tab.id} className="terminal-tree-row tree-entry" data-selected={drawerOpen && !launchVisible && selected === tab.id}
-      {...(inSidebar && contextHandlers((row,point) => {
-        if (tab.state === 'failed' || !document.fullscreenEnabled && (!pipSupported || tab.outputPrompt)) return;
+      {...(hasMenu && contextHandlers((row,point) => {
         const bounds = row.getBoundingClientRect();
         setSidebarMenu({id:tab.id,row,x:point?.x ?? bounds.left,y:point?.y ?? bounds.bottom});
       }))}>
       <button id={inSidebar ? 'terminal-tab-' + tab.id : undefined} type="button" className="terminal-tab tree-entry-name" data-terminal={tab.id}
         data-state={tab.state} title={title} aria-current={drawerOpen && !launchVisible && selected === tab.id || undefined}
-        aria-haspopup={inSidebar && tab.state !== 'failed' && (document.fullscreenEnabled || pipSupported && !tab.outputPrompt) ? 'menu' : undefined}
+        aria-haspopup={hasMenu ? 'menu' : undefined}
         onClick={() => chooseTab(tab)}>
         <TerminalStatusIcon state={tab.state} label={tab.detail}/><span className="terminal-tab-title tree-entry-label">{title}</span>
       </button>
@@ -519,17 +545,20 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
   </div>,slot.element,slot.entryKey);
 
   const sessionShown = !!active && !launchVisible;
-  const showFullscreen = sessionShown && document.fullscreenEnabled && active.state !== 'failed';
-  const actionCount = 1 + Number(sessionShown) + Number(showFullscreen) +
+  const showFullscreen = sessionShown && document.fullscreenEnabled && !showsLaunchError(active);
+  const showRunAgain = sessionShown && canRunAgain(active);
+  const actionCount = 1 + Number(sessionShown) + Number(showFullscreen) + Number(showRunAgain) +
     Number(sessionShown && pipSupported && active.state !== 'failed' && !active.outputPrompt);
   const drawerView = drawer && createPortal(<div ref={frame} className="terminal-workspace drawer-terminal" hidden={!drawerOpen}
     onKeyDownCapture={event => {
-      if (!drawerOpen || !active || launchVisible || live(active) || exiting.current || !isUnmodifiedEscape(event.nativeEvent) ||
-          document.fullscreenElement ||
+      if (!drawerOpen || !active || launchVisible || live(active) || exiting.current ||
           event.target instanceof Element && event.target.closest('.terminal-copy-mode')) return;
+      const repeat = canRunAgain(active) && isRunAgainShortcut(event.nativeEvent,mac);
+      if (!repeat && (document.fullscreenElement || !isUnmodifiedEscape(event.nativeEvent))) return;
       event.preventDefault();
       event.stopPropagation();
-      remove(active,true);
+      if (repeat) runAgain(active);
+      else remove(active,true);
     }}>
     <header className="terminal-drawer-header" style={{
       ...themeStyle(launchVisible ? launchTheme : active?.theme ?? launchTheme),
@@ -550,6 +579,8 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
         {active && !launchVisible && <>{pipButton(active)}
           {showFullscreen && <button type="button" aria-label="Enter fullscreen" title="Enter fullscreen"
             onClick={() => frame.current?.querySelector<HTMLButtonElement>('.terminal-frame:not([hidden]) [data-control="fullscreen"]')?.click()}>⛶</button>}
+          {showRunAgain && <button type="button" aria-label="Run again" title={'Run again · '+runAgainHint}
+            aria-keyshortcuts={mac ? 'Meta+Enter' : 'Control+Enter'} onClick={() => runAgain(active)}>↻</button>}
           <button type="button" aria-label="Close terminal" title="Close terminal" onClick={event => remove(active,event.shiftKey)}>×</button>
         </>}
       </div>
@@ -557,10 +588,10 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
     <div className="drawer-terminal-content">
       {tabs.map(tab => {
         const visible = drawerOpen && !launchVisible && selected === tab.id;
-        if (tab.state === 'failed') return <div key={tab.id} className="terminal-frame terminal-failed-frame"
+        if (showsLaunchError(tab)) return <div key={tab.id} className="terminal-frame terminal-failed-frame"
           style={themeStyle(tab.theme)} inert={!visible} hidden={!visible} tabIndex={-1} id={'terminal-panel-' + tab.id}>
           <pre className="terminal-launch-error" role="alert">{tab.detail}</pre></div>;
-        return <TerminalView key={tab.id} id={tab.id} command={tab.command} port={port} owner={tab.owner} epoch={tab.epoch}
+        return <TerminalView key={tab.id} id={tab.id} port={port} owner={tab.owner} epoch={tab.epoch}
           position={0} sandbox={tab.sandbox} theme={tab.theme} redirected={tab.redirected} outputPrompt={tab.outputPrompt}
           cancelLaunch={() => removeTabs([tab])} onThemeChange={theme => chooseTheme(theme,tab.id)} connection={tab.state}
           visible={visible} update={update} carousel={swipe}/>;

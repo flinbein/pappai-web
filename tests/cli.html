@@ -242,10 +242,10 @@
     assert(!panel.hidden && sockets[4].readyState===1,'Escape leaves a live terminal open');
     el('.terminal-drawer-header [aria-label="Close terminal"]').dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}));
     assert(confirms===beforeClose,'Shift+click skips the close confirmation');
-    assert(motion ? panel.hasAttribute('data-exiting') : panel.hidden,'close animation follows motion preference');
+    assert(panel.hasAttribute('data-exiting')===motion,'close animation follows motion preference');
     await wait(() => panel.hidden && sockets[4].readyState===3,'close animation removes the terminal');
     const root = el('.terminal-tree-toolbar .tree-entry-name');
-    assert(root.textContent.includes('Terminals (3)'),'root counts all remaining terminals');
+    await wait(() => root.textContent.includes('Terminals (3)'),'root counts all remaining terminals');
     root.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
     const inactive = await wait(() => all('#terminal-group-menu button').find(button => button.textContent==='Close inactive'),'inactive group action');
     // Keep the two connecting shells and remove only the finished one.
@@ -272,6 +272,34 @@
         'file launch preserves the selected path in administrator mode');
       assert(el('#nav-files').getAttribute('aria-pressed')==='true','launching the file preserves Files tab');
     }
+    await click('#nav-terminal');
+    await click('#terminal-tab-3');
+    const original = sockets[2];
+    original.emit({started:true,program:'sh',sandboxed:false});
+    original.onmessage({data:new TextEncoder().encode('previous output\r\n').buffer});
+    original.emit({exitCode:0});
+    original.close();
+    const runAgainButton = '.terminal-drawer-header [aria-label="Run again"]';
+    await wait(() => el(runAgainButton) && active()?.textContent.includes('previous output'),'Run again appears with previous output');
+    const browserRuns = sockets.length;
+    el('.terminal-frame:not([hidden]) .xterm-helper-textarea').dispatchEvent(new KeyboardEvent('keydown',{
+      key:'Enter',bubbles:true,cancelable:true,...(navigator.platform.startsWith('Mac')?{metaKey:true}:{ctrlKey:true}),
+    }));
+    await wait(() => sockets[browserRuns]?.request,'Run again keyboard shortcut starts the same terminal');
+    const repeated = sockets[browserRuns];
+    assert(!repeated.sandbox && JSON.stringify(repeated.request.argv) === JSON.stringify(original.request.argv) &&
+      repeated.request.cwd === original.request.cwd,'Run again preserves the original launch');
+    assert(selection(3) && !el(runAgainButton),'Run again leaves the same tab selected and hides during execution');
+    repeated.emit({started:true,program:'sh',sandboxed:false});
+    repeated.onmessage({data:new TextEncoder().encode('fresh output').buffer});
+    await wait(() => selection(3) && active()?.textContent.includes('fresh output'),'fresh output appears in the same terminal');
+    repeated.emit({exitCode:0});
+    repeated.close();
+    await wait(() => el(runAgainButton),'Run again reappears after repeat exits');
+    el('#terminal-tab-3').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+    const runAgainMenu = await wait(() => el('#terminal-tree-menu [aria-label="Run again"]'),'Run again in the tree menu');
+    runAgainMenu.click();
+    await wait(() => sockets[browserRuns+1]?.request,'context menu starts the same terminal again');
     document.querySelector('output').textContent='pass';
   } catch(error) {document.querySelector('output').textContent=error.stack;}
   finally {await nativeFetch('/test-finished');}

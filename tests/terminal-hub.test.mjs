@@ -156,6 +156,63 @@ test('registry preserves CLI grouping, failure details and independent terminal 
   assert.equal(sockets.length, 2);
 });
 
+test('Run again opens a fresh connection in the same tab and preserves previous output', async t => {
+  const {launch, owner, page, sockets} = setup(t);
+  const observer = page();
+  const recipe = {argv:['/bin/sh','private argument'],env:{TOKEN:'private'},cwd:'/workspace',
+    stdio:{stdin:'server',inputPath:'/tmp/input',stdout:'server',outputPath:'/tmp/output'}};
+  const first = launch(recipe);
+  first.start();
+  owner.send('runAgain');
+  assert.equal(sockets.length,1,'an active run cannot be started a second time');
+  first.output('previous output\r\n\x1b[?1049halternate screen');
+  first.onmessage({data:JSON.stringify({exitCode:0})});
+  first.close();
+  const finished = await until(() => observer.frames('registry').at(-1).entries[0]?.state === 'closed' &&
+    observer.frames('registry').at(-1).entries[0]);
+  assert.equal(finished.canRunAgain,true);
+  observer.send('runAgain');
+  owner.send('runAgain');
+  const second = await until(() => sockets[1]);
+  assert.equal(sockets.length,2,'two rapid requests open only one connection');
+  second.readyState = 1;
+  second.onopen();
+  assert.deepEqual(second.controls[0],{...recipe,cols:90,rows:22});
+  second.onmessage({data:JSON.stringify({confirmOutput:'/tmp/output'})});
+  await until(() => observer.frames('registry').at(-1).entries[0]?.outputPrompt === '/tmp/output');
+  assert.equal(second.controls.some(control => 'outputChoice' in control),false);
+  observer.send('outputChoice',{choice:'append'});
+  second.onmessage({data:JSON.stringify({started:true,program:'/bin/sh',sandboxed:true})});
+  second.output('\x1b[2J\x1b[Hnew output');
+  observer.send('watch');
+  const snapshot = await until(() => observer.frames('snapshot').find(frame=>frame.data.includes('new output')));
+  assert.equal(snapshot.id,finished.id);
+  assert.ok(snapshot.epoch>finished.epoch);
+  assert.match(snapshot.data,/previous output[\s\S]*alternate screen[\s\S]*Run again[\s\S]*new output/);
+  assert.doesNotMatch(JSON.stringify(observer.frames('registry')),/private|TOKEN/);
+});
+
+test('Run again sends the same retained local input on a fresh transfer', async t => {
+  const {launch,owner,sockets} = setup(t);
+  const uploads = [];
+  t.mock.method(globalThis,'fetch',async (path,options) => {
+    uploads.push([path,await options.body.text()]);
+    return new Response(null,{status:204});
+  });
+  const first = launch({argv:['cat'],env:{},stdio:{stdin:'file',stdout:'screen'},upload:new File(['input bytes'],'input.txt')});
+  first.start();
+  first.onmessage({data:JSON.stringify({stdinUrl:'/api/streams/first/stdin'})});
+  await until(() => uploads.length===1);
+  first.onmessage({data:JSON.stringify({exitCode:0})});
+  first.close();
+  owner.send('runAgain');
+  const second=await until(() => sockets[1]);
+  second.start();
+  second.onmessage({data:JSON.stringify({stdinUrl:'/api/streams/second/stdin'})});
+  await until(() => uploads.length===2);
+  assert.deepEqual(uploads,[['/api/streams/first/stdin','input bytes'],['/api/streams/second/stdin','input bytes']]);
+});
+
 test('headless parser ACKs each transport frame once while a frozen viewer catches up from bounded state', async t => {
   const {launch, page} = setup(t);
   const socket = launch();

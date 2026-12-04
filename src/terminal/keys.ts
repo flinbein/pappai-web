@@ -23,6 +23,11 @@ export function isUnmodifiedEscape(event:KeyboardEvent) {
     !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
 }
 
+export function isRunAgainShortcut(event:KeyboardEvent, mac:boolean) {
+  return event.key==='Enter' && !event.repeat && !event.isComposing && !event.defaultPrevented &&
+    !event.altKey && !event.shiftKey && (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey);
+}
+
 export function isSpecialKey(key: string) {
   return cursorKeys.has(key) || functionCodes.has(key) || tildeKeys.has(key) || key === 'Escape' || key === 'Tab';
 }

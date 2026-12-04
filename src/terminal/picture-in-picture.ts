@@ -1,6 +1,6 @@
 import {openTerminal, defaultFontSize, type TerminalSession} from './session';
 import {themeStyle, themes} from './themes';
-import {isUnmodifiedEscape} from './keys';
+import {isRunAgainShortcut,isUnmodifiedEscape} from './keys';
 import type {TerminalEvent, TerminalRequest} from './protocol';
 
 type PictureInPicture = {requestWindow(options: {width: number; height: number}): Promise<Window>};
@@ -39,6 +39,7 @@ export async function openTerminalPictureInPicture(id: number, connect: () => Me
   let requestedEpoch: number | undefined;
   let owner = false;
   let stopped = false;
+  let canRunAgain = false;
   let closed = false;
   const post = (message: TerminalRequest) => connection.postMessage(message);
   let closingFromApp = false;
@@ -63,11 +64,16 @@ export async function openTerminalPictureInPicture(id: number, connect: () => Me
   pip.addEventListener('pagehide', cleanup, {once:true});
   pip.addEventListener('resize', () => terminal?.resize());
   screen.addEventListener('keydown', event => {
-    if (!stopped || !isUnmodifiedEscape(event)) return;
+    if (!stopped) return;
+    const repeat = canRunAgain && isRunAgainShortcut(event,navigator.platform.startsWith('Mac'));
+    if (!repeat && !isUnmodifiedEscape(event)) return;
     event.preventDefault();
     event.stopPropagation();
-    post({type:'terminal.remove',ids:[id]});
-    close();
+    if (repeat) post({type:'terminal.runAgain',id});
+    else {
+      post({type:'terminal.remove',ids:[id]});
+      close();
+    }
   },{capture:true});
   connection.onmessage = ({data}: MessageEvent<TerminalEvent | {type:'panel.expired'}>) => {
     if (data.type === 'panel.expired') { close(); return; }
@@ -77,6 +83,7 @@ export async function openTerminalPictureInPicture(id: number, connect: () => Me
     if (!entry || entry.state === 'failed' || entry.outputPrompt) { close(); return; }
     const live = entry.state === 'online' || entry.state === 'connecting';
     stopped = !live;
+    canRunAgain = !!entry.canRunAgain;
     if (live && !entry.owner && (owner || (requestedEpoch !== undefined && entry.epoch > requestedEpoch + 1))) { close(); return; }
     if (requestedEpoch === undefined && live) {
       requestedEpoch = entry.epoch;

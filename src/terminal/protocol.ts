@@ -18,6 +18,8 @@ export interface TerminalEntry {
   epoch: number;
   outputPrompt?:string;
   redirected?:boolean;
+  canRunAgain?:boolean;
+  run?:number;
 }
 
 interface Size {cols: number; rows: number}
@@ -36,6 +38,7 @@ export type TerminalRequest =
   | {type: 'terminal.theme'; id: number; theme: ThemeName}
   | {type: 'terminal.outputChoice'; id:number; choice:OutputChoice}
   | {type: 'terminal.stop'; id:number}
+  | {type: 'terminal.runAgain'; id:number}
   | {type: 'terminal.remove'; ids: number[]};
 
 export type TerminalEvent =

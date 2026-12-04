@@ -30,10 +30,9 @@ export async function openTerminalPictureInPicture(id: number, connect: () => Me
     doc.head.append(copy);
   }
   doc.body.className = 'terminal-pip';
-  const heading = doc.createElement('header');
   const screen = doc.createElement('div');
   screen.className = 'terminal-pip-screen';
-  doc.body.append(heading, screen);
+  doc.body.append(screen);
   let terminal: TerminalSession | undefined;
   let epoch: number | undefined;
   let requestedEpoch: number | undefined;
@@ -95,7 +94,7 @@ export async function openTerminalPictureInPicture(id: number, connect: () => Me
     for (const [key, value] of Object.entries(themeStyle(entry.theme))) {
       if (key.startsWith('--')) doc.body.style.setProperty(key,String(value));
     }
-    doc.title = heading.textContent = entry.title || entry.program;
+    doc.title = entry.title || entry.program;
     terminal.updateRunning?.(live);
   };
   connection.addEventListener('close', close, {once:true});

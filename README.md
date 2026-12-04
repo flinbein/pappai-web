@@ -44,9 +44,9 @@ The chat opens on the newest page. **Load older messages** preserves your place.
 
 ## CLI methods
 
-Select a CLI in **Documentation** or a PROFILE shortcut in **Actions**. Complete the form and select **Run**. Method terminals appear in the sidebar tree, grouped by node and method. The method form lists its existing sessions. The sidebar **+** always opens the shell launcher. Closing a running terminal or its group asks for confirmation.
+Select a CLI in **Documentation** or a PROFILE shortcut in **Actions**. Complete the form and select **Run**. Method terminals appear in the sidebar tree, grouped by node and method. The method form lists its existing sessions with controls to open them in Picture-in-Picture or close them. The sidebar **+** always opens the shell launcher. Closing a running terminal or its group asks for confirmation.
 
-Use **⧉** in the header or terminal tree on a desktop browser with Document Picture-in-Picture. The floating terminal uses the same session and keeps the workspace available. Reopening that terminal in the workspace or taking control from another browser window closes its PiP. Use the browser's return button to reopen the same session in the workspace when Chrome focuses the tab before closing PiP. Closing the floating window keeps the session available in the terminal tree. Open and folded branches of **Workspace**, **Files**, and **Terminals** are remembered on reload. Initially only the Workspace root is expanded.
+Use **⧉** in the header or terminal tree on a desktop browser with Document Picture-in-Picture. The floating terminal uses the full space inside the browser's PiP frame and keeps the workspace available. Reopening that terminal in the workspace or taking control from another browser window closes its PiP. Use the browser's return button to reopen the same session in the workspace when Chrome focuses the tab before closing PiP. Closing the floating window keeps the session available in the terminal tree. Open and folded branches of **Workspace**, **Files**, and **Terminals** are remembered on reload. Initially only the Workspace root is expanded.
 
 ## Runner installation
 

@@ -144,6 +144,10 @@
     }
     assert(location.pathname===path && history.state.key===historyKey && history.length===length,'revealing the node preserves URL and history');
     assert(el('[aria-label="Argument 0"]').value==='valid' && el('[aria-label="Environment value 1"]').value==='en','original form draft remains');
+    const methodRow = el(cli+'[data-terminal="1"]').closest('li');
+    assert(methodRow.querySelector('[data-close-terminal="1"]'),'method session offers a close button');
+    const group = el('.terminal-tree-group');
+    assert(getComputedStyle(group).borderInlineStartWidth==='0px', 'terminal groups omit the colored border');
     await click(cli+'[data-terminal="1"]');
     await wait(() => active()===first,'method list reopens the existing view');
     if (mobile) {

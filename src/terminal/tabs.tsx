@@ -33,11 +33,6 @@ type TerminalTab = {
 };
 export type TerminalUpdate = Partial<Pick<TerminalTab, 'program' | 'title' | 'state' | 'detail' | 'outputPrompt'>>;
 function groupId(action: CliAction) { return JSON.stringify([action.node, action.method]); }
-function groupStyle(id: string): CSSProperties {
-  let hash = 0;
-  for (const char of id) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0;
-  return {'--group-color': `hsl(${hash % 360} 68% 74%)`} as CSSProperties;
-}
 function live(tab: TerminalTab) { return tab.state === 'online' || tab.state === 'connecting'; }
 
 function groupStatus(tabs: TerminalTab[]): TerminalState {
@@ -377,16 +372,17 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
       onClick={() => void showPictureInPicture(tab)}>⧉</button>;
   }
 
-  function row(tab: TerminalTab, actions: boolean) {
+  function row(tab: TerminalTab, inSidebar: boolean) {
     const title = tab.title || tab.program;
     return <li key={tab.id} className="terminal-tree-row" data-selected={drawerOpen && !launchVisible && selected === tab.id}>
-      <button id={actions ? 'terminal-tab-' + tab.id : undefined} type="button" className="terminal-tab" data-terminal={tab.id}
+      <button id={inSidebar ? 'terminal-tab-' + tab.id : undefined} type="button" className="terminal-tab" data-terminal={tab.id}
         data-state={tab.state} title={title} aria-current={drawerOpen && !launchVisible && selected === tab.id || undefined}
         onClick={() => chooseTab(tab)}>
         <TerminalStatusIcon state={tab.state} label={tab.detail}/><span className="terminal-tab-title">{title}</span>
       </button>
-      {actions && <>{pipButton(tab)}<button type="button" className="terminal-tab-close" data-close-terminal={tab.id}
-        aria-label={'Close terminal ' + title} title="Close terminal" onClick={() => remove(tab)}>×</button></>}
+      {pipButton(tab)}
+      <button type="button" className="terminal-tab-close" data-close-terminal={tab.id}
+        aria-label={'Close terminal ' + title} title="Close terminal" onClick={() => remove(tab)}>×</button>
     </li>;
   }
 
@@ -398,10 +394,10 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
       {[...groups].map(([group,items]) => {
         const open = expanded.has(group);
         const label = groupLabel(items[0]);
-        return <li className="terminal-tree-group" key={group} style={groupStyle(group)}>
+        return <li className="terminal-tree-group" key={group}>
           <div className="terminal-tree-group-header"><button type="button" className="cli-group-toggle" data-cli-group={group} aria-expanded={open}
-            data-state={groupStatus(items)} title={label} onClick={() => setExpanded(previous => treeBranch(previous, group))}><span aria-hidden="true">{open ? '▾' : '▸'}</span><span>{label}</span></button>
-          <button type="button" data-close-group={group} aria-label={'Close group ' + label} title="Close group"
+            data-state={groupStatus(items)} title={label} onClick={() => setExpanded(previous => treeBranch(previous, group))}><span className="terminal-group-caret" aria-hidden="true">{open ? '▾' : '▸'}</span><span>{label}</span></button>
+          <button type="button" className="terminal-tab-close" data-close-group={group} aria-label={'Close group ' + label} title="Close group"
             onClick={() => removeTabs(items,'Close all terminals in ' + label + ' and end their running processes?')}>×</button></div>
           <ul hidden={!open}>{items.map(tab => row(tab,true))}</ul>
         </li>;

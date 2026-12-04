@@ -12,6 +12,7 @@ const defaultShell = '/bin/sh';
 
 interface Props {
   action?: CliAction;
+  preset?: {argv:string[];cwd?:string;stdin?:File|string};
   idPrefix?: string;
   startLabel: 'Start' | 'Run';
   visible: boolean;
@@ -22,8 +23,9 @@ interface Props {
   start(request: TerminalStart, sandbox: boolean): void;
 }
 
-export function LaunchForm({action, idPrefix = '', startLabel, visible, user, theme, chooseTheme, canRunAsAdministrator, start}: Props) {
-  const [commandDraft, setCommand] = useState<string>();
+export function LaunchForm({action, preset, idPrefix = '', startLabel, visible, user, theme, chooseTheme, canRunAsAdministrator, start}: Props) {
+  const [commandDraft, setCommand] = useState(() => preset && joinWords(preset.argv));
+  const [cwd, setCwd] = useState(() => preset?.cwd ?? '');
   const [userShell, setUserShell] = useState<string>();
   const shellUser = action ? null : user;
   const command = commandDraft ?? (action ? '' : userShell ?? defaultShell);
@@ -51,14 +53,18 @@ export function LaunchForm({action, idPrefix = '', startLabel, visible, user, th
   const [draft, setDraft] = useSessionDraft<MethodInputDraft>(inputDraftKey,
     action?.input === undefined ? undefined : {text:JSON.stringify(action.input, null, 2)});
   const [usePipe, setUsePipe] = useState(false);
-  const [upload, setUpload] = useState<File>();
-  const [stdio,setStdio]=useState<Stdio>({stdin:'keyboard',stdout:'screen'});
+  const [upload, setUpload] = useState<File | undefined>(typeof preset?.stdin === 'object' ? preset.stdin : undefined);
+  const [stdio,setStdio]=useState<Stdio>(() => typeof preset?.stdin === 'string'
+    ? {stdin:'server',inputPath:preset.stdin,stdout:'screen'}
+    : {stdin:preset?.stdin ? 'file' : 'keyboard',stdout:'screen'});
   const redirected=stdio.stdin!=='keyboard' || stdio.stdout!=='screen';
   const supportsPipes=!action || !!(stream && action.feature?.pipe);
   const pipe=stream && supportsPipes && (redirected || usePipe || !action.feature?.terminal);
   const showArgs = !stream && !fixedInput && !forbidsField(schema, 'args');
   const showEnv = !!action && !stream && !fixedInput && !forbidsField(schema, 'env');
   const issues: Issue[] = [];
+  if (cwd && cwd !== '/' && (!cwd.startsWith('/') || cwd.endsWith('/') || /\0|\/\/|(?:^|\/)\.{1,2}(?:\/|$)/.test(cwd)))
+    issues.push({path:'#/cwd',message:'Enter an absolute working directory.'});
   if (supportsPipes) {
     for (const [mode,path,label] of [[stdio.stdin,stdio.inputPath,'input'],[stdio.stdout,stdio.outputPath,'output']] as const)
       if (mode==='server' && (!path?.startsWith('/') || path.endsWith('/') || /\0|\/\/|(?:^|\/)\.{1,2}(?:\/|$)/.test(path)))
@@ -108,7 +114,7 @@ export function LaunchForm({action, idPrefix = '', startLabel, visible, user, th
       ...(stdio.stdin==='file' && {upload})} : {};
     const command:TerminalStart=action ? {cli:{node:action.node,method:action.method,input:methodInput,
       ...(stream && {mode:pipe?'pipe':'terminal'})},...routing} :
-      {argv:administrator && commandDraft===undefined?[defaultShell]:words,env:variables,...routing};
+      {argv:administrator && commandDraft===undefined?[defaultShell]:words,env:variables,...(cwd && {cwd}),...routing};
     start(command,!action && !administrator);
   }}>
     {action && <header className="cli-launch-context"><h2>{action.method}</h2><code>{action.node}</code></header>}
@@ -141,6 +147,8 @@ export function LaunchForm({action, idPrefix = '', startLabel, visible, user, th
         setStructured(!structured);
       }}>{structured ? 'Compact input' : 'Edit as rows'}</button>}
     </fieldset>}
+    {preset && <label>Working directory<input aria-invalid={invalid('#/cwd')} value={cwd} spellCheck={false}
+      onChange={event => setCwd(event.target.value)}/></label>}
     {showEnv && <details className="launch-environment"><summary aria-invalid={invalid('#/env') || invalid('#/env-row')}>Environment</summary>
       <div className="launch-rows">{env.map(({key, value}, index) => {
         const bad = invalid('#/env/' + pointerKey(key)) || invalid('#/env-row/' + index);
@@ -153,7 +161,7 @@ export function LaunchForm({action, idPrefix = '', startLabel, visible, user, th
         </div>;
       })}<button type="button" onClick={() => {setEnvTouched(true); setEnv([...env,{key:'',value:''}]);}}>Add variable</button></div>
     </details>}
-    {supportsPipes && <StdioFields stdio={stdio} change={setStdio} upload={upload} changeUpload={setUpload}/>}
+    {supportsPipes && <StdioFields stdio={stdio} change={setStdio} upload={upload} changeUpload={setUpload} initiallyOpen={!!preset?.stdin}/>}
     <details className="launch-themes">
       <summary>Theme: {theme}</summary>
       <ThemeChoices value={theme} choose={chooseTheme}/>

@@ -13,6 +13,7 @@ import { TerminalProvider } from './terminal-slot';
 import {FilesTree} from './files-tree';
 import {treeBranch, useTreeExpansion} from './tree-expansion';
 import {workspaceSelection} from '../terminal/drawer-state';
+import type {FileTerminalRequest} from '../terminal/file-terminal';
 import { usePappaiEvent } from './use-pappai-event';
 import { useEntryState } from './entry-state';
 import { WorkspaceTree } from './workspace-tree';
@@ -79,6 +80,7 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
   const terminalRoute = location.pathname === '/terminal';
   const [sidebarTab, setSidebarTab] = useState<'workspace' | 'files' | 'terminals'>(terminalRoute ? 'terminals' : 'workspace');
   const [filesVisited, setFilesVisited] = useState(false);
+  const [fileRequest, setFileRequest] = useState<FileTerminalRequest>();
   const [sidebar, setSidebar] = useState<HTMLDivElement | null>(null);
   const [drawer, setDrawer] = useState<HTMLElement | null>(null);
   const [drawerRequested, setDrawerRequested] = useState(true);
@@ -227,6 +229,7 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
   const nodeRoute = !!match || location.pathname === '/' || terminalRoute;
   const title = terminalRoute ? 'Terminal' : consoleRoute ? 'RPC console' : selectedNode?.name ?? selected;
   return <TerminalProvider nodes={nodes} user={session.user} canChooseSandbox={session.canChooseSandbox}
+    fileRequest={fileRequest} onFileRequestHandled={() => setFileRequest(undefined)}
     sidebar={sidebar} drawer={drawer} drawerRequested={drawerRequested} narrow={narrow}
     cliVisible={nodeRoute && (!narrow || pane === 'action')} legacy={terminalRoute} feedback={feedback} navigationIntent={navigationIntent}
     onNavigateToTerminal={() => {
@@ -262,7 +265,7 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
         refresh={refresh} feedback={feedback} toggle={id => setExpanded(previous => treeBranch(previous, id))}
         expand={id => setExpanded(previous => treeBranch(previous, id, true))} choose={chooseNode} />
       {creationNotice && <p role="status">{creationNotice}</p>}</div>
-      {filesVisited && <div className="tree-scroll" hidden={sidebarTab !== 'files'}><FilesTree user={session.user}/></div>}
+      {filesVisited && <div className="tree-scroll" hidden={sidebarTab !== 'files'}><FilesTree user={session.user} onTerminal={setFileRequest}/></div>}
       <div ref={setSidebar} className="tree-scroll terminal-tree-slot" hidden={sidebarTab !== 'terminals'}/>
       <details ref={menu} className="account-menu">
         <summary aria-label={'Account ' + account}><span className="avatar" aria-hidden="true">{account?.slice(0,1).toUpperCase()}</span>

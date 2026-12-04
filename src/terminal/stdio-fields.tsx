@@ -17,9 +17,9 @@ function RouteChoice<T extends string>({name,options,value,label,change}:{name:s
   </div>;
 }
 
-export function StdioFields({stdio,change,upload,changeUpload}:{stdio:Stdio;change(value:Stdio):void;upload?:File;changeUpload(file:File):void}) {
+export function StdioFields({stdio,change,upload,changeUpload,initiallyOpen}:{stdio:Stdio;change(value:Stdio):void;upload?:File;changeUpload(file:File):void;initiallyOpen?:boolean}) {
   const picker=useRef<HTMLInputElement>(null);
-  return <details className="terminal-stdio"><summary>stdio</summary>
+  return <details className="terminal-stdio" open={initiallyOpen}><summary>stdio</summary>
     <RouteChoice name="stdin" options={inputChoices} value={stdio.stdin}
       label={stdio.stdin==='file' && upload ? '▤ '+upload.name : stdio.stdin==='server' && stdio.inputPath ? '▤ '+stdio.inputPath : undefined}
       change={stdin=>{

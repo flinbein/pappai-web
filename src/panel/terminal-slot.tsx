@@ -2,6 +2,7 @@ import {createContext, lazy, Suspense, useContext, useLayoutEffect, useRef, useS
 import {useLocation} from 'react-router';
 import type {DirectoryNode} from './api';
 import type {CliAction} from '../terminal/launch-input';
+import type {FileTerminalRequest} from '../terminal/file-terminal';
 
 const TerminalTabs = lazy(() => import('../terminal/tabs'));
 type Slot = {element: HTMLElement; action: CliAction; entryKey: string};
@@ -18,6 +19,8 @@ export function TerminalProvider({children, ...props}: {
   cliVisible: boolean;
   legacy: boolean;
   canChooseSandbox: boolean;
+  fileRequest?: FileTerminalRequest;
+  onFileRequestHandled():void;
   onNavigateToTerminal(): void;
   onShowTree(): void;
   onHide(): void;

@@ -98,9 +98,10 @@ test('one PTY per launch, private launch fields, port and epoch fenced handoff a
   assert.equal(owner.frames('created')[0].requestId, 'launch');
   assert.doesNotMatch(JSON.stringify(mirror.messages), /secret|TOKEN|private/);
   const oldEpoch = first.epoch, epoch = oldEpoch + 1;
-  socket.output('\x1b[?1002h\x1b[?1006h\x1b[?25l\x1b]0;Editor\x07\x1b[6n');
+  socket.output('\x1b[?1002h\x1b[?1006h\x1b[?25l\x1b]0;Editor\x07\x1b[6n\x1b[c\x1b[1c');
   await until(() => mirror.frames('output')[0]);
-  assert.deepEqual(socket.inputs.map(decode), ['\x1b[1;1R']);
+  const replies = ['\x1b[1;1R','\x1b[?62;4;9;22c'];
+  assert.deepEqual(socket.inputs.map(decode), replies);
   mirror.send('input', {epoch:oldEpoch, data:encode('forbidden')});
   owner.send('input', {epoch:oldEpoch, data:encode('\x1b[<0;4;8M')});
   owner.send('input', {epoch:oldEpoch, data:encode('\x1b[<32;7;9M')});
@@ -112,7 +113,7 @@ test('one PTY per launch, private launch fields, port and epoch fenced handoff a
   assert.match(snapshot.data, /\x1b\[\?25l/);
   assert.equal(snapshot.owner, true);
   mirror.send('input', {epoch, data:encode('new')});
-  assert.deepEqual(socket.inputs.map(decode), ['\x1b[1;1R','\x1b[<0;4;8M','\x1b[<32;7;9M','\x1b[<0;7;9m','new']);
+  assert.deepEqual(socket.inputs.map(decode), [...replies,'\x1b[<0;4;8M','\x1b[<32;7;9M','\x1b[<0;7;9m','new']);
   await until(() => socket.controls.some(c => c.cols === 60));
   assert.equal(socket.controls.some(c => c.cols === 501), false);
   assert.equal(sockets.length, 1);

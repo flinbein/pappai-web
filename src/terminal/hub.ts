@@ -383,6 +383,13 @@ export class TerminalHub {
     this.changed();
     port.postMessage({type:'terminal.created', id, requestId:m.requestId});
     model.onData(data => { if (s.keyboard && open(s) && s.entry.state==='online') s.socket.send(encoder.encode(data)); });
+    if (s.keyboard && !s.pipeKeyboard) {
+      // The browser's ImageAddon renders SIXEL, but the worker owns the DA1 reply.
+      model.parser.registerCsiHandler({final:'c'}, params => {
+        if (params[0] === 0) model.input('\x1b[?62;4;9;22c', false);
+        return true;
+      });
+    }
     model.onTitleChange(title => {
       const value = title.trim().slice(0, 256);
       if (s.entry.title !== value) { s.entry.title = value; this.changed(); }

@@ -5,6 +5,8 @@ import {openInstallerSocket} from '../panel/installer-socket';
 import type {TerminalStart} from './launch-input';
 import type {OutputChoice} from './protocol';
 import {FitAddon} from '@xterm/addon-fit';
+import {ImageAddon} from '@xterm/addon-image';
+import {WebLinksAddon} from '@xterm/addon-web-links';
 import {Terminal} from '@xterm/xterm';
 import {encodeKey, escape, isSpecialKey, noModifiers, type Modifiers} from './keys';
 
@@ -30,6 +32,9 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: str
   const fit = new FitAddon();
   term.loadAddon(fit);
   term.open(screen);
+  // This release supports controllers whose workspace CSP blocks WebAssembly.
+  term.loadAddon(new ImageAddon({sixelSupport: false}));
+  term.loadAddon(new WebLinksAddon());
   const shared = typeof command === 'object' && 'port' in command ? bindSharedScreen(screen,term,fit,command) : undefined;
   function openSocket() {
     const port = activeTerminalPort();

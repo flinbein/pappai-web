@@ -144,6 +144,7 @@ html:has(.terminal-deck) { overscroll-behavior-x: none; }
 }
 .terminal-host, .terminal-host .xterm { height: 100%; }
 .terminal-screen .xterm-screen { touch-action: none; }
+.xterm .xterm-image-layer { pointer-events: none; }
 .terminal-view:has(.terminal-toolbar[hidden]) .terminal-screen { padding-bottom: var(--terminal-safe, env(safe-area-inset-bottom)); }
 .terminal-toolbar {
   z-index: 2;

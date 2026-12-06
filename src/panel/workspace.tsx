@@ -211,7 +211,7 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
   const synchronize = useCallback(() => {
     void readDirectory().catch(error => { if (mounted.current) feedback(errorMessage(error)); });
   }, [readDirectory, feedback, mounted]);
-  usePappaiEvent({ events: ['$.node.created', '$.permissions.changed', '$.effectivePermissions.invalidated', '$.lifecycle.statusChanged'] },
+  usePappaiEvent({ events: ['$.node.created', '$.node.deleted', '$.node.nameChanged', '$.permissions.changed', '$.effectivePermissions.invalidated', '$.lifecycle.statusChanged'] },
     event => {
       if (event.event === '$.effectivePermissions.invalidated' && event.from === session.user) {
         setPermissionRevision(revision => revision + 1);

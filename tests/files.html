@@ -78,6 +78,11 @@
     assert(!row('/workspace/.env') && !row('/workspace/.config'), 'Dot files and directories should start hidden');
     click(showHidden);
     const dotFile = await wait(() => row('/workspace/.env'));
+    const fileIcon = executable.querySelector('.file-tree-icon').getBoundingClientRect();
+    const folderIcon = row('/workspace/.config').querySelector('.file-tree-icon').getBoundingClientRect();
+    assert(fileIcon.left === folderIcon.left, 'File and folder icons share a column');
+    assert(executable.querySelector('.tree-entry-label').getBoundingClientRect().left - fileIcon.right >= 9,
+      'File labels have space after the icon');
     assert(row('/workspace/.config') && row('/target') && showHidden.getAttribute('aria-pressed') === 'true',
       'Show hidden should reveal root entries and dot entries together');
     click(dotFile.querySelector('.tree-entry-name'));

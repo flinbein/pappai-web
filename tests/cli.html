@@ -89,6 +89,18 @@
     if (location.search === '?reduced') assert(!motion, 'browser emulates reduced motion');
     history.replaceState(null,'','/nodes/profile-demo');
     await import('../src/panel/main.tsx');
+    if (!mobile) {
+      const splitter = await wait(() => el('.workspace-splitter'),'sidebar splitter');
+      const defaultWidth = splitter.parentElement.getBoundingClientRect().width;
+      splitter.dispatchEvent(new KeyboardEvent('keydown',{key:'Home',bubbles:true,cancelable:true}));
+      const restore = await wait(() => el('.workspace-path button'),'compact workspace path');
+      assert(localStorage.getItem('pappai.workspace.sidebarWidth') === '80','compact width is persisted');
+      assert(el('.sidebar-tabs').hidden,'the workspace path replaces the tabs');
+      await wait(() => el('.workspace-path [aria-current=page]')?.textContent === profile.name,'selected node in compact mode');
+      restore.click();
+      await wait(() => !el('.workspace-path'),'restored sidebar');
+      assert(splitter.parentElement.getBoundingClientRect().width === defaultWidth,'the Workspace icon restores the default width');
+    }
     await click('[data-cli-method=inspect]');
     const path = location.pathname, historyKey = history.state.key, length = history.length;
     const cli = '.terminal-cli-form ';
@@ -190,8 +202,15 @@
     const title = el('.terminal-drawer-header strong').getBoundingClientRect();
     assert(Math.abs((header.left+header.right-title.left-title.right)/2)<2,'terminal title is centered');
     const status=selection(2).querySelector('.terminal-tab-dot');
+    const shape = icon => {
+      const style = getComputedStyle(icon);
+      return [style.borderRadius,style.borderWidth,style.color,style.backgroundColor].join(' ');
+    };
+    const headerStatus = indicator.querySelector('.terminal-tab-dot');
+    assert(shape(status) === shape(headerStatus), 'Connecting indicators match in the tree and the header');
     sockets[1].emit({exitCode:5});
     await wait(() => selection(2)?.dataset.state==='nonzero' && indicator.dataset.state==='nonzero','nonzero exit');
+    assert(shape(status) === shape(headerStatus), 'Exit indicators match in the tree and the header');
     assert(status.getAnimations().length===(motion ? 1 : 0),'status pulse follows motion preference');
     if (mobile) await click('[aria-label="Show terminal list"]');
     el('[data-cli-group]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));

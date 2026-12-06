@@ -105,6 +105,14 @@
     await import('../src/panel/main.tsx');
     const branch = await wait(() => row('branch'),'branch row');
     assert(!row('app'),'nested branches start folded');
+    const branchIcon = branch.querySelector('.node-symbol').getBoundingClientRect();
+    const leafIcon = row('target').querySelector('.node-symbol').getBoundingClientRect();
+    assert(branchIcon.left === leafIcon.left, 'branch and leaf icons share a column');
+    const branchLabel = branch.querySelector('.tree-entry-label').getBoundingClientRect();
+    assert(branchLabel.left - branchIcon.right >= 9, 'the icon and label have space between them');
+    const selectedRoot = await wait(() => el('[data-node="~"][aria-current="true"]'),'selected root');
+    assert(getComputedStyle(selectedRoot).backgroundColor === 'rgba(0, 0, 0, 0)',
+      'selection background belongs to the row');
     branch.querySelector('button.disclosure').click();
     await wait(() => row('app'),'app row');
     const app = row('app');

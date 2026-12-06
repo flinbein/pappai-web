@@ -1,5 +1,6 @@
 import { Link, useLocation, useMatch, useNavigate } from 'react-router';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { CSSProperties } from 'react';
 import { errorMessage, formatJSON, rpc } from './api';
 import { initialSchemaText, readSchemaInput, SchemaInput } from './schema-input';
 import { rpcInputSchemas } from './schema-contracts';
@@ -17,6 +18,7 @@ import type {FileTerminalRequest} from '../terminal/file-terminal';
 import { usePappaiEvent } from './use-pappai-event';
 import { useEntryState } from './entry-state';
 import { WorkspaceTree } from './workspace-tree';
+import { compactSidebarWidth, readSidebarWidth, saveSidebarWidth, WorkspacePath, workspacePath, WorkspaceSplitter } from './workspace-sidebar';
 import { pruneMethodDrafts, pruneNodeDrafts } from './session-drafts';
 
 type Pane = 'tree' | 'node' | 'action';
@@ -79,6 +81,7 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
   }, [action, legacyFeature, selected, location, navigate]);
   const terminalRoute = location.pathname === '/terminal';
   const [sidebarTab, setSidebarTab] = useState<'workspace' | 'files' | 'terminals'>(terminalRoute ? 'terminals' : 'workspace');
+  const [sidebarWidth, setSidebarWidth] = useState(readSidebarWidth);
   const [filesVisited, setFilesVisited] = useState(false);
   const [fileRequest, setFileRequest] = useState<FileTerminalRequest>();
   const [sidebar, setSidebar] = useState<HTMLDivElement | null>(null);
@@ -88,6 +91,11 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
   const navigationIntent = useRef(0);
   const [view, patchView] = useEntryState();
   const narrow = useSyncExternalStore(subscribeWidth, () => narrowScreen.matches);
+  const compactSidebar = !narrow && sidebarWidth !== undefined && sidebarWidth < compactSidebarWidth;
+  function rememberSidebarWidth(width?: number) {
+    setSidebarWidth(width);
+    saveSidebarWidth(width);
+  }
   const defaultPane = action ? 'action' : location.pathname === '/' ? 'tree' : 'node';
   const pane = view.pane === 'tree' || view.pane === 'node' ||
     (view.pane === 'action' && action) ? view.pane : defaultPane;
@@ -224,6 +232,8 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
     void navigate(nodePath(id));
   }
   const selectedNode = nodes.find(node => node.id === selected);
+  const hasAction = Boolean(action && selectedNode);
+  const compactPath = compactSidebar ? workspacePath(nodes, selectedNode) : [];
   const account = nodes.find(node => node.id === session.user)?.name || session.user;
   const consoleRoute = location.pathname === '/rpc';
   const nodeRoute = !!match || location.pathname === '/' || terminalRoute;
@@ -247,7 +257,8 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
     }}
     onShowTree={() => {setSidebarTab('terminals'); setTerminalTree(true); navigationIntent.current++; setDrawerRequested(false);}}
     onHide={() => {navigationIntent.current++; setDrawerRequested(false);}}>
-    <RunnerInstallerProvider><div id="workspace" data-pane={narrow && terminalTree ? 'tree' : pane} data-action={Boolean(action && selectedNode)}>
+    <RunnerInstallerProvider><div id="workspace" data-pane={narrow && terminalTree ? 'tree' : pane} data-action={hasAction}
+      style={sidebarWidth === undefined ? undefined : {'--workspace-sidebar-width':sidebarWidth + 'px'} as CSSProperties}>
     <nav ref={breadcrumbs} className="breadcrumbs" aria-label="Workspace panes">
       <button aria-current={pane === 'tree' ? 'step' : undefined} onClick={() => {setTerminalTree(false); showPane('tree');}}>Workspace</button>
       {title && <><span aria-hidden="true">›</span><button aria-current={pane === 'node' ? 'step' : undefined}
@@ -255,26 +266,40 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
       {action && <><span aria-hidden="true">›</span><button aria-current={pane === 'action' ? 'step' : undefined}
         onClick={() => {setTerminalTree(false); showPane('action');}}>{actionName(action)}</button></>}
     </nav>
-    <aside className="directory" aria-label="Workspace navigation">
-      <nav className="sidebar-tabs" aria-label="Sidebar">
-        <button id="nav-workspace" aria-pressed={sidebarTab === 'workspace'} onClick={() => setSidebarTab('workspace')}>
+    <aside id="workspace-sidebar" className="directory" aria-label="Workspace navigation">
+      {compactSidebar && <WorkspacePath path={compactPath} restore={() => rememberSidebarWidth()} choose={node => {
+        rememberSidebarWidth();
+        setSidebarTab('workspace');
+        setExpanded(previous => {
+          const next = new Set(previous);
+          next.add('~');
+          for (const ancestor of compactPath) {
+            if (ancestor.id === node.id) break;
+            next.add(ancestor.id);
+          }
+          return next;
+        });
+        chooseNode(node.id);
+      }}/>}
+      <nav className="sidebar-tabs" aria-label="Sidebar" hidden={compactSidebar}>
+        <button id="nav-workspace" aria-label="Workspace" title="Workspace" aria-pressed={sidebarTab === 'workspace'} onClick={() => setSidebarTab('workspace')}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="6" height="6" rx="1"/><path d="M7 9v9h5m-5-5h5"/><rect x="12" y="10" width="7" height="5" rx="1"/><rect x="12" y="16" width="7" height="5" rx="1"/></svg><span>Workspace</span>
         </button>
-        <button id="nav-files" aria-pressed={sidebarTab === 'files'} onClick={() => {setFilesVisited(true); setSidebarTab('files');}}>
+        <button id="nav-files" aria-label="Files" title="Files" aria-pressed={sidebarTab === 'files'} onClick={() => {setFilesVisited(true); setSidebarTab('files');}}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v11H3z"/></svg><span>Files</span>
         </button>
-        <button id="nav-terminal" aria-pressed={sidebarTab === 'terminals'} onClick={() => setSidebarTab('terminals')}>
+        <button id="nav-terminal" aria-label="Terminals" title="Terminals" aria-pressed={sidebarTab === 'terminals'} onClick={() => setSidebarTab('terminals')}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m5 0h5"/></svg><span>Terminals</span>
         </button>
       </nav>
-      <div className="tree-scroll" hidden={sidebarTab !== 'workspace'}><WorkspaceTree nodes={nodes} selected={selected} folded={folded} locationKey={location.key}
+      <div className="tree-scroll" hidden={compactSidebar || sidebarTab !== 'workspace'}><WorkspaceTree nodes={nodes} selected={selected} folded={folded} locationKey={location.key}
         permissionRevision={permissionRevision} userId={session.user}
         refresh={refresh} feedback={feedback} toggle={id => setExpanded(previous => treeBranch(previous, id))}
         expand={id => setExpanded(previous => treeBranch(previous, id, true))} choose={chooseNode} />
       {creationNotice && <p role="status">{creationNotice}</p>}</div>
-      {filesVisited && <div className="tree-scroll" hidden={sidebarTab !== 'files'}><FilesTree user={session.user} onTerminal={setFileRequest}/></div>}
-      <div ref={setSidebar} className="tree-scroll terminal-tree-slot" hidden={sidebarTab !== 'terminals'}/>
-      <details ref={menu} className="account-menu">
+      {filesVisited && <div className="tree-scroll" hidden={compactSidebar || sidebarTab !== 'files'}><FilesTree user={session.user} onTerminal={setFileRequest}/></div>}
+      <div ref={setSidebar} className="tree-scroll terminal-tree-slot" hidden={compactSidebar || sidebarTab !== 'terminals'}/>
+      <details ref={menu} className="account-menu" hidden={compactSidebar}>
         <summary aria-label={'Account ' + account}><span className="avatar" aria-hidden="true">{account?.slice(0,1).toUpperCase()}</span>
           <strong>{account}</strong><span className="chevron" aria-hidden="true">⌃</span></summary>
         <div className="account-items">
@@ -282,6 +307,7 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
           <Action id="logout" feedback={feedback} run={signOut}>Sign out</Action>
         </div>
       </details>
+      {!narrow && <WorkspaceSplitter hasAction={hasAction} resize={setSidebarWidth} save={rememberSidebarWidth}/>}
     </aside>
     {nodeRoute && (selectedNode
       ? <NodePanel key={selectedNode.id} node={selectedNode} nodes={nodes} user={session.user!}

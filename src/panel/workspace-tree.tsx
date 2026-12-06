@@ -8,8 +8,8 @@ import { commandRequest, deleteWarnings, NodeTreeMenu, transferLabels, treeActio
 import type { AllowedTreeAction, LifecycleCommand, NodeDialogAction } from './tree-controls';
 import {useTreeContextMenu} from './tree-menu';
 import {TreeNodeIcon} from './tree-node-icon';
+import {TreeChevron} from './tree-chevron';
 import './tree-entry.css';
-import './workspace-tree.css';
 import { transferMode, transferRequest } from './tree-actions';
 import type { TransferMode, TreeRequest } from './tree-actions';
 import {useMembershipTargets} from './tree-membership';
@@ -264,8 +264,8 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
         })}>
         {canToggle ? <button className="disclosure tree-entry-disclosure" type="button" aria-expanded={expanded}
           aria-label={(expanded ? 'Collapse ' : 'Expand ') + node.name} onClick={() => toggle(node.id)}>
-          <span aria-hidden="true">{expanded ? '▾' : '▸'}</span>{icon}
-        </button> : <span aria-hidden="true" className="tree-entry-disclosure tree-disclosure-placeholder">{icon}</span>}
+          <TreeChevron/>{icon}
+        </button> : <span aria-hidden="true" className="tree-entry-disclosure">{icon}</span>}
         <button className="tree-node tree-entry-name" data-node={node.id} data-alias={membership}
           title={[node.type.toUpperCase(), nodeStatus, node.id].filter(Boolean).join(' · ')}
           aria-current={selected === node.id || undefined} aria-describedby={nodeStatus ? statusId : undefined}

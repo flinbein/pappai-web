@@ -16,6 +16,8 @@ import {fileTerminalCommand, type FileTerminalRequest} from './file-terminal';
 import {isRunAgainShortcut,isUnmodifiedEscape} from './keys';
 import {TerminalHub} from './hub';
 import {TreeMenu, useTreeContextMenu} from '../panel/tree-menu';
+import {TreeChevron} from '../panel/tree-chevron';
+import {TreeNodeIcon} from '../panel/tree-node-icon';
 import '../panel/tree-entry.css';
 
 export type {TerminalState} from './protocol';
@@ -496,10 +498,12 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
         data-state={tab.state} title={title} aria-current={drawerOpen && !launchVisible && selected === tab.id || undefined}
         aria-haspopup={hasMenu ? 'menu' : undefined}
         onClick={() => chooseTab(tab)}>
-        <TerminalStatusIcon state={tab.state} label={tab.detail}/><span className="terminal-tab-title tree-entry-label">{title}</span>
+        {inSidebar ? <span className="tree-entry-leading"><TerminalStatusIcon state={tab.state} label={tab.detail}/></span>
+          : <TerminalStatusIcon state={tab.state} label={tab.detail}/>}
+        <span className="terminal-tab-title tree-entry-label">{title}</span>
       </button>
       {!inSidebar && pipButton(tab)}
-      <button type="button" className="terminal-tab-close" data-close-terminal={tab.id}
+      <button type="button" className="terminal-tab-close tree-entry-action" data-close-terminal={tab.id}
         aria-label={'Close terminal ' + title} title="Close terminal" onClick={event => remove(tab,event.shiftKey)}>×</button>
     </li>;
   }
@@ -515,19 +519,25 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
     <div className="terminal-tree-toolbar terminal-tree-group-header tree-entry" {...groupContext(rootGroup)}>
       <button type="button" className="tree-entry-name" aria-expanded={rootOpen} aria-haspopup="menu"
         onClick={() => setExpanded(previous => treeBranch(previous,rootGroup))}>
-        <span aria-hidden="true">{rootOpen ? '▾' : '▸'}</span><span>Terminals{tabs.length > 0 && ' (' + tabs.length + ')'}</span>
+        <span className="tree-entry-leading" aria-hidden="true"><TreeChevron/><TreeNodeIcon type="app"/></span>
+        <span className="tree-entry-label">Terminals{tabs.length > 0 && ' (' + tabs.length + ')'}</span>
       </button>
-      <button id="new-terminal" type="button" aria-label="New terminal" title="New terminal" onClick={showLaunch}>+</button>
+      <button id="new-terminal" className="tree-entry-action" type="button" aria-label="New terminal" title="New terminal" onClick={showLaunch}>+</button>
     </div>
-    <ul className="terminal-tree tree-entry-list tree-entry-root" aria-label="Terminals" hidden={!rootOpen}>
+    <ul className="terminal-tree tree-entry-list" aria-label="Terminals" hidden={!rootOpen}>
       {tabs.filter(tab => !tab.group).map(tab => row(tab,true))}
       {[...groups].map(([group,items]) => {
         const open = expanded.has(group);
         const label = groupLabel(items[0]);
         return <li className="terminal-tree-group" key={group}>
           <div className="terminal-tree-group-header tree-entry" {...groupContext(group)}><button type="button" className="cli-group-toggle tree-entry-name" data-cli-group={group} aria-expanded={open} aria-haspopup="menu"
-            data-state={groupStatus(items)} title={label} onClick={() => setExpanded(previous => treeBranch(previous, group))}><span className="terminal-group-caret" aria-hidden="true">{open ? '▾' : '▸'}</span><span>{label}</span></button>
-          <button type="button" className="terminal-tab-close" data-close-group={group} aria-label={'Close group ' + label} title="Close group"
+            data-state={groupStatus(items)} title={label} onClick={() => setExpanded(previous => treeBranch(previous, group))}>
+            <span className="tree-entry-leading" aria-hidden="true"><TreeChevron/>
+              <svg className="node-symbol" viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v12H3z"/></svg>
+            </span>
+            <span className="tree-entry-label">{label}</span>
+          </button>
+          <button type="button" className="terminal-tab-close tree-entry-action" data-close-group={group} aria-label={'Close group ' + label} title="Close group"
             onClick={event => removeTabs(items,event.shiftKey ? undefined : 'Close all terminals in ' + label + ' and end their running processes?')}>×</button></div>
           <ul className="tree-entry-list" hidden={!open}>{items.map(tab => row(tab,true))}</ul>
         </li>;

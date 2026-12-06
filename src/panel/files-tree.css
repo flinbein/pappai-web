@@ -1,6 +1,6 @@
-.files-tree { margin: .4rem 0; font-size: .88rem; }
+.files-tree { margin: .4rem 0; }
 .file-tree-icon { width: 1rem; height: 1rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linejoin: round; stroke-linecap: round; }
-.tree-entry .file-tree-icon { color: #58736b; }
+.tree-entry .file-tree-icon { color: #36434c; }
 .tree-entry[data-executable=true] .file-tree-icon { color: #176f56; }
 .files-selection-toggle { min-width: 1.8rem; min-height: 2rem; justify-content: center; margin: 0; cursor: pointer; }
 .files-selection-toggle input, .files-conflict-choice input { width: auto; margin: 0; accent-color: #235853; }

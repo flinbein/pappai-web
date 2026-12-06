@@ -8,6 +8,7 @@ import type {FileKind} from './files-tree-state';
 import {treeBranch, useTreeExpansion} from './tree-expansion';
 import {TreeMenu, useTreeContextMenu} from './tree-menu';
 import {TreeHiddenToggle} from './tree-controls';
+import {TreeChevron} from './tree-chevron';
 import './tree-entry.css';
 import './files-tree.css';
 
@@ -167,7 +168,7 @@ function FileRow({path, entry}: {path: string; entry: Entry}) {
       onDrop={event => tree.drop(event, path, entry)} {...contextHandlers((row, point) => tree.openMenu(path, entry, row, point))}>
       {directory ? <button className="tree-entry-disclosure" type="button" aria-expanded={expanded}
         aria-label={(expanded ? 'Collapse ' : 'Expand ') + entry.name} onClick={() => tree.toggleBranch(path)}>
-        <span aria-hidden="true">{expanded ? '▾' : '▸'}</span><Icon name="directory"/>
+        <TreeChevron/><Icon name="directory"/>
       </button> : <span className="tree-entry-disclosure" aria-hidden="true"><Icon name={entry.executable ? 'executable' : 'file'}/></span>}
       <button className="tree-entry-name" type="button" aria-pressed={!root ? selected : undefined}
         title={path} onClick={event => tree.choose(event, path, entry)}><span className="tree-entry-label">{entry.name}</span></button>

@@ -7,6 +7,7 @@ import type { Feedback } from './controls';
 import { commandRequest, deleteWarnings, NodeTreeMenu, transferLabels, treeActionChecks, TreeActionDialog, TreeHiddenToggle } from './tree-controls';
 import type { AllowedTreeAction, LifecycleCommand, NodeDialogAction } from './tree-controls';
 import {useTreeContextMenu} from './tree-menu';
+import {TreeNodeIcon} from './tree-node-icon';
 import './tree-entry.css';
 import './workspace-tree.css';
 import { transferMode, transferRequest } from './tree-actions';
@@ -246,7 +247,7 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
     const target = targetId ? index.get(targetId) : undefined;
     const expanded = !folded.has(node.id);
     const canToggle = !!branch?.length || !!target;
-    const icon = <span aria-hidden="true" className={'node-symbol type-' + node.type} data-state={node.status} />;
+    const icon = <TreeNodeIcon type={node.type} status={node.status}/>;
     const draggable = !busy;
     const hint = preview?.id === node.id ? preview : undefined;
     const selectedMenu = menu?.id === node.id && (trigger.current?.dataset.alias ?? undefined) === membership;

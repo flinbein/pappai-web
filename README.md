@@ -34,6 +34,8 @@ Generated forms also follow local `$ref` links, such as `#/$defs/address`. This 
 
 Objects with `dependentRequired` or `not` can use the generated form. The input schema checks these constraints when you submit it.
 
+In the workspace tree, the icon shape identifies the node type. A green tile means Running, an amber tile means Stopping, a gray outline means Stopped, and a red outline means Error.
+
 ## Agent chat
 
 Selecting a node with compatible send and history methods opens its chat. Send a message using **Send message** or Ctrl+Enter (Cmd+Enter on macOS). When the agent accepts a message, the panel clears its draft. An accepted message with a message ID shows **Queued** in the sending pane until that ID appears in shared history. Agents that omit the ID show a brief **Queued** notice. Assistant replies support Markdown, including a **Copy code** button on code blocks. Links to paths under `/workspace` open through the authenticated file browser. Expand an event to read its payload. Use a fenced `mermaid` block in an agent reply to show a flowchart, state, sequence, class, ER, or XY diagram. If rendering fails, the chat shows the source and its copy button.

@@ -8,6 +8,7 @@
     {id:'~',parentId:null,type:'workspace',name:'Workspace'},
     {id:'branch',parentId:'~',type:'team',name:'Branch'},
     {id:'app',parentId:'branch',type:'app',name:'Assistant',status:'stopped'},
+    {id:'stopping-app',parentId:'branch',type:'app',name:'Stopping app',status:'stopping'},
     {id:'user',parentId:'branch',type:'user',name:'Manager',status:'working'},
     {id:'hidden-link',parentId:'branch',type:'membership',name:'Hidden link',status:'stopped'},
     {id:'target',parentId:'~',type:'team',name:'Allowed team'},
@@ -104,9 +105,17 @@
     await import('../src/panel/main.tsx');
     const branch = await wait(() => row('branch'),'branch row');
     assert(!row('app'),'nested branches start folded');
-    branch.querySelector('.disclosure .node-symbol').click();
+    branch.querySelector('button.disclosure').click();
     await wait(() => row('app'),'app row');
     const app = row('app');
+    const stoppedIcon = app.querySelector('svg.node-symbol[data-state=stopped]');
+    const stoppingIcon = row('stopping-app').querySelector('svg.node-symbol[data-state=stopping]');
+    const membershipIcon = row('hidden-link').querySelector('svg.node-symbol');
+    assert(stoppedIcon && stoppingIcon && membershipIcon, 'node types use SVG icons');
+    assert(stoppedIcon.firstElementChild.getAttribute('d') !== membershipIcon.firstElementChild.getAttribute('d'),
+      'APP and MEMBERSHIP use different pictograms');
+    assert(getComputedStyle(stoppedIcon).backgroundColor === 'rgba(0, 0, 0, 0)', 'stopped icon is unfilled');
+    assert(getComputedStyle(stoppingIcon).backgroundColor !== 'rgba(0, 0, 0, 0)', 'stopping icon is filled');
     const requestCount = requests.length;
     context('app');
     await wait(() => el('#node-tree-menu'),'instant menu');
@@ -115,6 +124,10 @@
     assert(!app.querySelector('.tree-more'),'obsolete menu trigger');
     await menuItem('Start');
     await wait(() => app.querySelector('[data-state=working]'),'running icon');
+    const runningFill = getComputedStyle(app.querySelector('.node-symbol')).backgroundColor;
+    assert(runningFill !== 'rgba(0, 0, 0, 0)', 'running icon is filled');
+    assert(runningFill !== getComputedStyle(stoppingIcon).backgroundColor,
+      'running and stopping use different fills');
     context('app');
     await menuItem('Restart');
     await wait(() => row('app')?.draggable,'restart finished');
@@ -167,7 +180,9 @@
     assert(location.pathname === '/nodes/app','membership creation changed selection');
     assert(calls.some(call => call.node === 'branch' && call.method === '$.children.createMembership' && call.data.target === 'app'),
       'drop did not use final modifiers');
-    assert(row('link-app').querySelector('.type-membership[data-state=stopped]'),'membership icon or status missing');
+    const newMembershipIcon = row('link-app').querySelector('svg.node-symbol[data-state=stopped] path');
+    assert(newMembershipIcon?.getAttribute('d') === membershipIcon.firstElementChild.getAttribute('d'),
+      'membership icon or status missing');
     assert(!row('hidden-link').querySelector('.disclosure'),'hidden target could be expanded');
 
     await click('[data-node=link-app]');

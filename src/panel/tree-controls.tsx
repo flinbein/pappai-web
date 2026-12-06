@@ -5,6 +5,7 @@ import type {Catalog, DirectoryNode} from './api';
 import {Dialog, field} from './controls';
 import {createMethods} from './create-node';
 import {TreeMenu} from './tree-menu';
+import {TreeNodeIcon} from './tree-node-icon';
 import {RpcError} from './transport';
 import type {TransferMode, TreeRequest} from './tree-actions';
 
@@ -114,7 +115,7 @@ export function NodeTreeMenu({node, source, x, y, hidden, transfers, close, open
         onClick={() => openDialog(action)}>Create {action}</button>)}
     </div>}
     {source && !!transfers.length && <div className="tree-menu-section" role="group" aria-label="Selected node">
-      <p className="tree-menu-source"><span aria-hidden="true" className={'node-symbol type-' + source.type} data-state={source.status} />
+      <p className="tree-menu-source"><TreeNodeIcon type={source.type} status={source.status}/>
         <span className="tree-entry-label">{source.name}</span></p>
       {transfers.map(mode => <button key={mode} type="button" role="menuitem" tabIndex={-1}
         onClick={() => transfer(mode)}>{transferLabels[mode].menu}</button>)}

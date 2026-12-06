@@ -109,8 +109,9 @@ export function FeatureReference({ feature }: { feature: Feature }) {
 
 export function Method({ user, id, name, feature, refresh }: MethodProps) {
   const [result, setResult] = useState('');
-  const [draft, setDraft] = useSessionDraft<MethodInputDraft>(draftKey(user, id, name));
   const schema=feature.schema?.input;
+  const storesDraft=!(schema && typeof schema==='object' && 'writeOnly' in schema && schema.writeOnly===true);
+  const [draft, setDraft] = useSessionDraft<MethodInputDraft>(storesDraft ? draftKey(user,id,name) : undefined);
   const mounted = useMounted();
   return <>
     <h2>{name}</h2>
@@ -120,6 +121,7 @@ export function Method({ user, id, name, feature, refresh }: MethodProps) {
       setResult('Running…');
       const value = await call(id, name, data, feature.version);
       setResult(formatJSON(value));
+      if (!storesDraft) setDraft(undefined);
       if (mounted.current && name.startsWith('$.')) await refresh();
     }}>
       <SchemaInput id="arguments" label="Method arguments" schema={schema} value={draft?.text}

@@ -96,7 +96,7 @@ function ConsolePage() {
       </section>
       : session.user
       ? <>
-        <div className="standalone-console-tools"><button type="button" className="secondary" onClick={async () => { await logout(); await reload(); }}>Sign out</button></div>
+        <div className="standalone-console-tools"><Action className="secondary" feedback={setNotice} run={async () => { await logout(); await reload(); }}>Sign out</Action></div>
         <DebugConsole initial={location.pathname === '/rpc' ? 'RPC' : 'Log'} refresh={async () => {}} feedback={setNotice}/>
       </>
       : <SignIn reload={reload} feedback={setNotice}/>)}

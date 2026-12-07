@@ -103,11 +103,10 @@ function LogPanel({rows,clear}:{rows:ConsoleRecord[];clear:()=>void}) {
       <div className="console-table" ref={viewport}>
         <table>
           <thead><tr>{['Time','Initiator','Operation type','Node','Info','Duration'].map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
-          <tbody>{shown.map(row=><tr key={row.id} data-selected={row.id===marked} onClick={()=>setMarked(row.id)}>
+          <tbody>{shown.map(row=><tr key={row.id} data-status={row.status} data-selected={row.id===marked} onClick={()=>setMarked(row.id)}>
             <td>{clock(row.time)}</td><td>{row.initiator}</td><td>{row.type}</td><td title={row.node}>{row.node ?? '—'}</td>
-            <td><button className="console-row-link" type="button" aria-pressed={row.id===marked}>
-              <span className={'console-status console-status-'+row.status}>{row.status}</span> {row.info ?? '—'}
-            </button></td><td>{row.type!=='event' && row.end!==undefined ? elapsed(row.end-row.time) : '—'}</td>
+            <td><button className="console-row-link" type="button" aria-pressed={row.id===marked}>{row.info ?? '—'}</button></td>
+            <td>{row.type!=='event' && row.end!==undefined ? elapsed(row.end-row.time) : '—'}</td>
           </tr>)}</tbody>
         </table>
         {!shown.length && <p className="console-hint">{rows.length ? 'No entries match the filters.' : 'Waiting for browser operations…'}</p>}

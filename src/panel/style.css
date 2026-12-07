@@ -26,6 +26,8 @@ pre:empty,p:empty { display: none; }
 details { margin: 1rem 0; }
 summary { color: var(--blue); font-weight: 600; cursor: pointer; }
 #signin { max-width: 30rem; margin: 8vh auto; padding: 1.5rem; }
+.standalone-console { max-width: 96rem; margin: 0 auto; padding: clamp(.8rem,2vw,1.5rem); }
+.standalone-console-tools { display:flex; justify-content:flex-end; margin-bottom:.5rem; }
 .app-actions,.node-heading,.tabs { display: flex; align-items: center; gap: .5rem; }
 .node-heading { justify-content: space-between; }
 .tree-node,.disclosure { background: transparent; color: var(--ink); }

@@ -28,12 +28,13 @@
 .debug-console th { position:sticky; top:0; background:var(--console-surface); color:var(--muted); }
 .debug-console th,.debug-console td { padding:.45rem .55rem; border-bottom:1px solid var(--line); white-space:nowrap; }
 .debug-console th:last-child,.debug-console td:last-child { padding-right:.8rem; }
-.debug-console tr[data-selected=true] { background:var(--light); }
+.debug-console tbody tr[data-status=pending] { background:color-mix(in srgb,#b8791c 12%,Canvas); }
+.debug-console tbody tr[data-status=active] { background:color-mix(in srgb,#116b61 12%,Canvas); }
+.debug-console tbody tr[data-status=done] { background:color-mix(in srgb,#287a45 10%,Canvas); }
+.debug-console tbody tr[data-status=error] { background:color-mix(in srgb,#a12a26 12%,Canvas); }
+.debug-console tbody tr[data-selected=true] { outline:2px solid var(--blue); outline-offset:-2px; }
 .console-row-link { padding:.1rem; text-align:left; color:var(--ink); border:0; background:transparent; font:inherit; }
 .console-row-link:hover { text-decoration:underline; background:transparent; }
-.console-status { display:inline-block; padding:.06rem .35rem; border-radius:.2rem; background:var(--console-surface); color:var(--muted); font-size:.75rem; }
-.console-status-active,.console-status-done { color:var(--blue); }
-.console-status-error { color:var(--error,#a12a26); }
 .console-details { padding:0 .35rem; }
 .console-details h2,.console-rpc h2 { font-size:1rem; margin:.2rem 0 .65rem; overflow-wrap:anywhere; }
 .console-details h3 { font-size:.87rem; margin:.8rem 0 .2rem; }

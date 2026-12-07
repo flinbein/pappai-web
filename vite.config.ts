@@ -25,7 +25,7 @@ export default defineConfig(({ command }) => ({
     license: true,
     target: 'chrome140',
     rolldownOptions: {
-      input: {main:'index.html', terminal:'terminal.html', 'shared-worker':'src/panel/shared-worker.ts'},
+      input: {main:'index.html', console:'console.html', terminal:'terminal.html', 'shared-worker':'src/panel/shared-worker.ts'},
       output: { entryFileNames: entry => entry.name === 'shared-worker' ? 'assets/shared-worker.js' : 'assets/[name]-[hash].js' },
     },
   },

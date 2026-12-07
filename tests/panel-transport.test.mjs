@@ -27,6 +27,31 @@ function setup(t, checkSession = async () => true) {
   return { client, sockets, get expired() { return expired; } };
 }
 
+test('diagnostic event reports all matching subscriptions and reports an orphaned delivery once', t => {
+  const socket = new Socket();
+  const events = [];
+  const connection = new PanelConnection(()=>socket,async()=>true,()=>{},0,{
+    connection(){},
+    event:eventReceived,
+  });
+  t.after(()=>connection.stop());
+  function eventReceived(event, deliveries) { events.push({event,deliveries}); }
+  socket.open();
+  const filter={events:'changed'};
+  for (const window of ['a','b']) {
+    let subscription;
+    connection.subscribe(filter,()=>{},undefined,undefined,undefined,{
+      registering(id){ subscription=id; },
+      delivery:()=>({window,initiator:window,subscription}),
+    });
+  }
+  const [a,b]=socket.sent.map(item=>item.params.subscriptions[0].id);
+  socket.event(a,b,a);
+  socket.event('discarded');
+  assert.deepEqual(events.map(item=>item.deliveries.map(delivery=>delivery.subscription)),[[a,b],[]]);
+  assert.deepEqual(events[0].event.subscriptionIds,[a,b,a]);
+});
+
 test('a failed delete retains the controller’s executor stop details', async t => {
   const { client, sockets: [socket] } = setup(t);
   socket.open();
@@ -103,6 +128,22 @@ test('reconnect restores mounted filters and rejects interrupted calls without r
   await Promise.resolve();
   next.event(add.params.subscriptions[0].id);
   assert.deepEqual(seen, ['ready', 'changed']);
+});
+
+test('unsubscribe errors can be traced and retried without reviving the local listener', async t => {
+  const {client,sockets:[socket]}=setup(t);
+  socket.open();
+  const unsubscribe=client.subscribe({events:'changed'},()=>assert.fail('stopped local listener received an event'));
+  const serverId=socket.sent[0].params.subscriptions[0].id;
+  socket.message({id:socket.sent[0].id,result:{}});
+  const first=new Promise(resolve=>unsubscribe(resolve));
+  socket.message({id:socket.sent[1].id,error:{code:-1,message:'rejected'}});
+  assert.equal((await first).message,'rejected');
+  socket.event(serverId);
+  const retry=new Promise(resolve=>unsubscribe(resolve));
+  assert.deepEqual(socket.sent[2].params,{ids:[serverId]});
+  socket.message({id:socket.sent[2].id,result:{}});
+  assert.equal(await retry,undefined);
 });
 
 test('disposing a listener while connecting leaves no subscription on the socket', t => {

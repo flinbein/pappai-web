@@ -3,6 +3,7 @@ import headless, {type ITerminalAddon, type Terminal} from '@xterm/headless';
 import {SerializeAddon} from '@xterm/addon-serialize';
 import type {Size, TerminalEntry, TerminalEvent, TerminalPixels, TerminalRequest, TerminalState} from './protocol';
 import type {TerminalStart} from './launch-input';
+import type {ConsoleRecord, ConsoleTerminal} from '../panel/console-log';
 
 type Port = {postMessage(message: TerminalEvent): void};
 type Launch = Extract<TerminalRequest, {type: 'terminal.launch'}>;
@@ -35,6 +36,7 @@ interface Session {
   release?: Uint8Array<ArrayBuffer>;
   startSize?: string;
   pixels?: TerminalPixels;
+  diagnostic: {time:number; initiator:string; status?: TerminalState};
 }
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -123,9 +125,13 @@ export class TerminalHub {
   private browserSession?: string;
   private connect: typeof terminalSocket;
 
-  constructor(browserSession?: string, connect = terminalSocket) {
+  private observe?: {identify(port:Port):string; record(row:ConsoleRecord):void; changed():void};
+
+  constructor(browserSession?: string, connect = terminalSocket,
+    observe?: TerminalHub['observe']) {
     this.browserSession = browserSession;
     this.connect = connect;
+    this.observe = observe;
   }
   attach(port: Port) {
     if (this.ports.has(port)) return;
@@ -151,8 +157,42 @@ export class TerminalHub {
     const entries = Array.from(this.sessions.values(), s => ({...s.entry, owner:s.owner === port}));
     port.postMessage({type:'terminal.registry', worker:this.worker, entries, seq:state.pending});
   }
+  private terminalInfo(s:Session) {
+    return 'cli' in s.command ? s.command.cli.method : s.command.argv.join(' ');
+  }
+
+  private terminalId(s:Session) {
+    return 'terminal-' + s.entry.id + '-' + (s.entry.run ?? 1);
+  }
+
+  consoleTerminals():ConsoleTerminal[] {
+    return Array.from(this.sessions.values()).filter(live).map(s=>({
+      id:this.terminalId(s), initiator:s.diagnostic.initiator,
+      owner:s.owner && this.observe?.identify(s.owner),
+      node:s.entry.cli?.node,info:this.terminalInfo(s),
+      status:s.entry.state==='online' ? 'active' : 'pending',
+    }));
+  }
+
+  private traceTerminal(s:Session) {
+    if (!this.observe || s.diagnostic.status===s.entry.state) return;
+    s.diagnostic.status=s.entry.state;
+    const {state,detail}=s.entry;
+    const status=state==='connecting' ? 'pending' : state==='online' ? 'active' :
+      state==='closed' && (detail==='exit code 0'||detail==='removed') ? 'done' : 'error';
+    this.observe.record({
+      id:this.terminalId(s),type:'terminal',time:s.diagnostic.time,initiator:s.diagnostic.initiator,
+      node:s.entry.cli?.node,info:this.terminalInfo(s),status,
+      ...(status==='done'||status==='error' ? {end:Date.now()} : {}),
+      details:{input:launchPayload(s.command),detail,socketState:s.socket.readyState},
+    });
+  }
+
   private changed() {
     for (const port of this.ports.keys()) this.registry(port);
+    if (!this.observe) return;
+    for (const session of this.sessions.values()) this.traceTerminal(session);
+    this.observe.changed();
   }
   private sendFrame(port: Port, watch: Watch, frame: ScreenFrame) {
     const bytes = frame.type === 'terminal.output' ? frame.data.byteLength :
@@ -303,6 +343,10 @@ export class TerminalHub {
   private remove(id: number) {
     const s = this.sessions.get(id);
     if (!s) return;
+    if (live(s)) {
+      Object.assign(s.entry,{state:'closed',detail:'removed'});
+      this.traceTerminal(s);
+    }
     this.sessions.delete(id);
     s.files?.abort();
     for (const files of s.retiredTransfers) files.abort();
@@ -329,6 +373,7 @@ export class TerminalHub {
     s.restoring = true;
     s.startSize = undefined;
     s.release = undefined;
+    s.diagnostic={time:Date.now(),initiator:this.observe?.identify(port) ?? 'Shared worker'};
     Object.assign(s.entry,{state:'connecting',detail:'starting',title:'',outputPrompt:undefined,run:(s.entry.run ?? 1)+1});
     this.transfer(s,port);
     s.model.write('', () => {
@@ -369,13 +414,25 @@ export class TerminalHub {
     const serializer = new SerializeAddon();
     // SerializeAddon uses buffer/parser APIs shared by browser and headless.
     model.loadAddon(serializer as unknown as ITerminalAddon);
-    const socket = this.connect(this.browserSession, m.sandbox);
+    const time=Date.now();
     const id = this.nextId++;
+    const initiator=this.observe?.identify(port) ?? 'Shared worker';
+    let socket:WebSocket;
+    try {
+      socket=this.connect(this.browserSession, m.sandbox);
+    } catch (error) {
+      model.dispose();
+      this.observe?.record({id:'terminal-'+id+'-1',type:'terminal',time,end:Date.now(),initiator,status:'error',
+        node:'cli' in command ? command.cli.node : undefined,
+        info:'cli' in command ? command.cli.method : command.argv.join(' '),
+        details:{input:launchPayload(command),error:String(error)}});
+      return;
+    }
     const cli = 'cli' in command ? {node:command.cli.node, method:command.cli.method} : undefined;
     const program = 'argv' in command ? command.argv[0]?.split('/').pop() || '' : command.cli.method;
     const redirected=redirects(command),keyboard=terminalKeyboard(command);
     const stdin = command.stdio?.stdin ?? ('cli' in command ? command.cli.stdin : undefined);
-    const s: Session = {command,requestSandbox:m.sandbox,retiredTransfers:new Set(),keyboard,
+    const s: Session = {command,diagnostic:{time,initiator},requestSandbox:m.sandbox,retiredTransfers:new Set(),keyboard,
       pipeKeyboard:keyboard && (redirected || 'cli' in command && command.cli.mode==='pipe'),owner:port,socket,model,imageOutput:trackImageOutput(model),serializer,watches:new Map(),
       entry:{id, cli, program, nodeName:m.nodeName, sandbox:m.sandbox, theme:m.theme, title:'', state:'connecting', detail:'starting', epoch:1,
         redirected,canRunAgain:stdin!=='file' || !!command.upload}};

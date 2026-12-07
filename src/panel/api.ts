@@ -1,5 +1,6 @@
 import { PanelConnection } from './transport';
 import { SharedPanelConnection } from './shared-client';
+import type { ConsoleMessage } from './console-log';
 import type { FileGrants } from './file-grants';
 
 export type NodeType = 'workspace' | 'team' | 'user' | 'app' | 'profile' | 'client' | 'membership';
@@ -115,6 +116,14 @@ export function startPanelConnection(user: string, onExpired: (reason?: string) 
 export function subscribePanelEvent(...args: Parameters<PanelConnection['subscribe']>) {
   if (!active) throw new Error('Your session has ended. Sign in again.');
   return active.connection.subscribe(...args);
+}
+
+export function setPanelWindowPath(path:string) {
+  if (active?.connection instanceof SharedPanelConnection) active.connection.setWindowPath(path);
+}
+
+export function observePanelConsole(notify:(message:ConsoleMessage)=>void) {
+  if (active?.connection instanceof SharedPanelConnection) return active.connection.observeConsole(notify);
 }
 
 export function observePanelConnection(notify: (connection: number | null) => void) {

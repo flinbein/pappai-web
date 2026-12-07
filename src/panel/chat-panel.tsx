@@ -7,6 +7,7 @@ import { useChatModel } from './chat-model';
 import { sessionMeasurement, sessionSize, useChatMeasurement } from './chat-measurement';
 import { MarkdownContent } from './markdown-content';
 import { Action, useMounted } from './controls';
+import { historyRefreshes } from './history-refreshes';
 import { snapshotReader } from './refresh-snapshot';
 import { draftKey, removeSavedDraft, savedDraftRevision, useSessionDraft } from './session-drafts';
 import { usePappaiEvent } from './use-pappai-event';
@@ -67,10 +68,11 @@ export function ChatPanel({id, catalog, nodes, user, sessionKey, newSession, onA
   const agentName = nodes.find(node => node.id === id)?.name || id;
   const stopped = lifecycle === 'stopped' || lifecycle === 'error';
   const unavailable = stopped || lifecycle === 'stopping';
+  const readyForMeasurement = history.initialized || Boolean(historyError);
   const modelSettings = useChatModel(id, catalog, unavailable, permissionRevision, () => setDetails(undefined));
-  const sessionState = useChatMeasurement(id, sessionKey, 'session', !unavailable && !newSession && capabilities.session ? catalog['agent.session.get'].version : undefined,
+  const sessionState = useChatMeasurement(id, sessionKey, 'session', readyForMeasurement && !unavailable && !newSession && capabilities.session ? catalog['agent.session.get'].version : undefined,
     capabilities.sessionEvents, capabilities.clearSession, permissionRevision, sessionMeasurement);
-  const contextState = useChatMeasurement(id, sessionKey, 'context', !unavailable && !newSession && capabilities.context ? catalog['agent.session.context.get'].version : undefined,
+  const contextState = useChatMeasurement(id, sessionKey, 'context', readyForMeasurement && !unavailable && !newSession && capabilities.context ? catalog['agent.session.context.get'].version : undefined,
     capabilities.contextEvents, capabilities.compact, permissionRevision, contextMeasurement);
   const context = contextState.snapshot;
   const session = sessionState.snapshot;
@@ -141,11 +143,12 @@ export function ChatPanel({id, catalog, nodes, user, sessionKey, newSession, onA
     if (capabilities.status && !unavailable && !newSession) void readStatus().catch(error => { if (mounted.current) setStatusError(errorMessage(error)); });
   }, [capabilities.status, readStatus, mounted, unavailable, newSession]);
 
+  const historyUpdates = useMemo(() => historyRefreshes(refresh), [refresh, capabilities.historyEvents, unavailable]);
   usePappaiEvent({node:id, events:'agent.session.historyChanged'}, event => {
-    if (eventSession(event.data, sessionKey)) refresh();
+    if (eventSession(event.data, sessionKey)) historyUpdates.event();
   }, {
-    disabled:!capabilities.historyEvents || unavailable, onSubscribed:refresh,
-    onError:error => { setActionError(errorMessage(error)); refresh(); },
+    disabled:!capabilities.historyEvents || unavailable || newSession, onSubscribed:historyUpdates.ready,
+    onError:error => { setActionError(errorMessage(error)); historyUpdates.failed(); },
   });
   usePappaiEvent({node:id, events:'agent.session.status.updated'}, event => {
     if (!eventSession(event.data, sessionKey)) return;
@@ -172,9 +175,9 @@ export function ChatPanel({id, catalog, nodes, user, sessionKey, newSession, onA
       setStatus(undefined);
       return;
     }
-    refresh();
+    if (!capabilities.historyEvents) refresh();
     refreshStatus();
-  }, [refresh, refreshStatus, lifecycle, unavailable]);
+  }, [capabilities.historyEvents, refresh, refreshStatus, lifecycle, unavailable]);
 
   const readStopIssue = useMemo(() => snapshotReader(
     () => call<{lastIssue?:string | null}>(id, '$.app.get', {}, appVersion),

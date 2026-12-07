@@ -1,11 +1,10 @@
 import { Link, useLocation, useMatch, useNavigate } from 'react-router';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
-import { errorMessage, formatJSON, rpc } from './api';
-import { initialSchemaText, readSchemaInput, SchemaInput } from './schema-input';
-import { rpcInputSchemas } from './schema-contracts';
+import { errorMessage, rpc, setPanelWindowPath } from './api';
+import { DebugConsole } from './debug-console';
 import type { Catalog, DirectoryNode, Session } from './api';
-import { Action, Form, Submit, useMounted } from './controls';
+import { Action, useMounted } from './controls';
 import type { Feedback } from './controls';
 import { NodePanel } from './node-panel';
 import { RunnerInstallerProvider } from './runner-installer-slot';
@@ -41,34 +40,14 @@ function actionName(action: string) {
 }
 export type Refresh = (preferred?: string) => Promise<void>;
 
-function Console({ refresh, feedback }: { refresh: Refresh; feedback: Feedback }) {
-  const [output, setOutput] = useState('');
-  const [operation,setOperation]=useState<keyof typeof rpcInputSchemas>('call');
-  const [drafts,setDrafts]=useState<Partial<Record<keyof typeof rpcInputSchemas,string>>>({});
-  const schema=rpcInputSchemas[operation];
-  return <>
-    <h1>RPC console</h1>
-    <Form id="invoke" feedback={feedback} submit={async () => {
-      setOutput('');
-      const result = await rpc(operation,readSchemaInput(drafts[operation] ?? initialSchemaText(schema,false),schema));
-      setOutput(formatJSON(result));
-      await refresh();
-    }}>
-      <label>Operation<select id="operation" value={operation} onChange={event=>setOperation(event.target.value as keyof typeof rpcInputSchemas)}>
-        <option>call</option><option>help</option><option>discover</option></select></label>
-      <SchemaInput key={operation} id="params" label="Parameters" schema={schema} value={drafts[operation]}
-        change={value=>setDrafts(previous=>({...previous,[operation]:value}))} compactJson seedOptional={false}/>
-      <Submit>Run</Submit>
-    </Form>
-    <h2>Result</h2><pre id="output" aria-live="polite">{output}</pre>
-  </>;
-}
+
 
 export function Workspace({ session, feedback, signOut }: { session: Session; feedback: Feedback; signOut: () => Promise<void> }) {
   const [nodes, setNodes] = useState<DirectoryNode[]>([]);
   const [permissionRevision, setPermissionRevision] = useState(0);
   const [directoryLoaded, setDirectoryLoaded] = useState(false);
   const location = useLocation();
+  useEffect(() => setPanelWindowPath(location.pathname), [location.pathname]);
   const navigate = useNavigate();
   const match = useMatch('/nodes/:nodeId/*');
   const selected = match?.params.nodeId ?? ((location.pathname === '/' || location.pathname === '/terminal') ? nodes[0]?.id : undefined);
@@ -238,9 +217,9 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
   const hasAction = Boolean(action && selectedNode);
   const compactPath = compactSidebar ? workspacePath(nodes, selectedNode) : [];
   const account = nodes.find(node => node.id === session.user)?.name || session.user;
-  const consoleRoute = location.pathname === '/rpc';
+  const consoleRoute = location.pathname === '/console' || location.pathname === '/rpc';
   const nodeRoute = !!match || location.pathname === '/' || terminalRoute;
-  const title = terminalRoute ? 'Terminal' : consoleRoute ? 'RPC console' : selectedNode?.name ?? selected;
+  const title = terminalRoute ? 'Terminal' : consoleRoute ? 'Console' : selectedNode?.name ?? selected;
   return <TerminalProvider nodes={nodes} user={session.user} canChooseSandbox={session.canChooseSandbox}
     fileRequest={fileRequest} onFileRequestHandled={() => setFileRequest(undefined)}
     sidebar={sidebar} drawer={drawer} drawerRequested={drawerRequested} narrow={narrow}
@@ -306,7 +285,7 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
         <summary aria-label={'Account ' + account}><span className="avatar" aria-hidden="true">{account?.slice(0,1).toUpperCase()}</span>
           <strong>{account}</strong><span className="chevron" aria-hidden="true">⌃</span></summary>
         <div className="account-items">
-          <Link id="nav-rpc" to="/rpc" onClick={() => {navigationIntent.current++; setDrawerRequested(false);}}>RPC console</Link>
+          <Link id="nav-rpc" to="/console" onClick={() => {navigationIntent.current++; setDrawerRequested(false);}}>Console</Link>
           <Action id="logout" feedback={feedback} run={signOut}>Sign out</Action>
         </div>
       </details>
@@ -321,7 +300,8 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
       : <section className={pane === 'action' ? 'action-column' : 'node-column'}><p id="pick-node" role="status">{
         !directoryLoaded ? 'Loading node tree…' : selected ? 'Node unavailable.' : 'Select a node in the tree.'
       }</p></section>)}
-    {consoleRoute && <section id="rpc-panel" className="node-column"><Console refresh={refresh} feedback={feedback} /></section>}
+    {consoleRoute && <section id="rpc-panel" className="node-column"><DebugConsole initial={location.pathname==='/rpc' ? 'RPC' : 'Log'}
+      refresh={refresh} feedback={feedback}/></section>}
     <section ref={setDrawer} className="terminal-column terminal-drawer" aria-label="Terminal"/>
     {!nodeRoute && !terminalRoute && !consoleRoute && <section className="node-column"><p>Page not found.</p><Link to="/">Workspace</Link></section>}
   </div></RunnerInstallerProvider></TerminalProvider>;

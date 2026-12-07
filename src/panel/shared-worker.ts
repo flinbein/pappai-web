@@ -2,10 +2,13 @@ import { PanelConnection, RpcError, type EventFilter } from './transport';
 import { TerminalHub } from '../terminal/hub';
 import type { TerminalRequest } from '../terminal/protocol';
 import { InstallerSockets } from './installer-hub';
+import { eventRecord, type ConsoleRecord, type ConsoleState, type ConsoleStatus } from './console-log';
 
 type PanelRequest =
   | {type: 'panel.detach' | 'panel.logout'}
   | {type: 'panel.documentLock'; name: string}
+  | {type: 'panel.window'; path:string}
+  | {type: 'console.watch'|'console.unwatch'}
   | {type: 'panel.rpc'; id: number; method: string; params: unknown}
   | {type: 'panel.subscribe'; id: number; filter: EventFilter}
   | {type: 'panel.subscribeCurrent'; id: number; filter: EventFilter; connection: number}
@@ -13,11 +16,26 @@ type PanelRequest =
   | {type: 'panel.unsubscribe'; id: number};
 type InstallerRequest = Parameters<InstallerSockets['receive']>[0];
 type Request = PanelRequest | TerminalRequest | InstallerRequest;
+type Subscription = {
+  id:string;
+  recordId:string;
+  filter:EventFilter;
+  start:number;
+  added?:number;
+  creationEnd?:number;
+  removing?:boolean;
+  removalAttempted?:boolean;
+  status:'pending'|'active'|'error';
+  unsubscribe?:(removed?:(error?:Error)=>void)=>void;
+};
 type Client = {
+  id:string;
+  path?:string;
+  console?:boolean;
   port: MessagePort;
   pending?: Request[];
   lifetime: AbortController;
-  subscriptions: Map<number, () => void>;
+  subscriptions: Map<number, Subscription>;
   installers: InstallerSockets;
   stopObservingConnection?: () => void;
 };
@@ -29,10 +47,76 @@ const scope = globalThis as unknown as {
 };
 const [user, browserSession]: [string, string] = JSON.parse(scope.name);
 const clients = new Set<Client>();
-const terminals = new TerminalHub(browserSession);
+let serial=0;
+let connected=false;
+let notifyQueued=false;
+const terminals = new TerminalHub(browserSession, undefined, {
+  identify:port => initiator(Array.from(clients).find(client=>client.port===port)),
+  record,
+  changed:changedConsoleState,
+});
 let panel: PanelConnection | undefined;
 let idle: ReturnType<typeof setTimeout> | undefined;
 let stopped = false;
+
+function initiator(client?:Client) {
+  return client ? client.path==='/console' || client.path==='/rpc' ? 'console' : client.id : 'Shared worker';
+}
+
+function consoleState():ConsoleState {
+  return {connected,windows:Array.from(clients).filter(client=>!client.pending).map(client=>({
+    id:client.id,path:client.path,initiator:initiator(client),
+    subscriptions:Array.from(client.subscriptions.values()).map(({id,filter,status})=>({id,filter,status})),
+  })),terminals:terminals.consoleTerminals()};
+}
+
+function changedConsoleState() {
+  if (notifyQueued || !Array.from(clients).some(client=>client.console)) return;
+  notifyQueued=true;
+  queueMicrotask(() => {
+    notifyQueued=false;
+    const state=consoleState();
+    for (const client of clients) if (client.console) client.port.postMessage({type:'console.state',state});
+  });
+}
+
+function record(row:ConsoleRecord) {
+  for (const client of clients) if (client.console) client.port.postMessage({type:'console.record',record:row});
+}
+
+function subscriptionRecord(client:Client, binding:Subscription, status:ConsoleStatus, details:Record<string,unknown>={}) {
+  record({id:binding.recordId,time:binding.start,initiator:initiator(client),type:'subscription',
+    info:binding.id,status,...(status==='done'||status==='error' ? {end:Date.now()} : {}),
+    details:{filter:binding.filter,createdAt:binding.start,
+      ...(binding.added!==undefined && {acknowledgedAt:binding.added}),
+      ...(binding.creationEnd!==undefined && {creationDuration:binding.creationEnd-binding.start}),...details}});
+}
+
+function unsubscribe(client:Client,id:number, missing=true) {
+  const binding=client.subscriptions.get(id);
+  const started=Date.now();
+  if (!binding) {
+    if (missing) record({id:'subscription-'+ ++serial,time:started,end:started,initiator:initiator(client),
+      type:'subscription',info:String(id),status:'error',details:{error:'No such local subscription'}});
+    return;
+  }
+  if (binding.removing) return;
+  binding.removing=true;
+  binding.removalAttempted=true;
+  subscriptionRecord(client,binding,'pending',{removalStartedAt:started});
+  binding.unsubscribe?.(error=>{
+    const removed=Date.now();
+    binding.removing=false;
+    if (!error && client.subscriptions.get(id)===binding) client.subscriptions.delete(id);
+    subscriptionRecord(client,binding,error ? 'error' : 'done',{
+      removalStartedAt:started,removedAt:removed,removalDuration:removed-started,
+      ...(binding.added!==undefined && !error && {activeDuration:started-binding.added}),
+      ...(error && {error:error.message}),
+    });
+    changedConsoleState();
+  });
+  changedConsoleState();
+}
 
 async function checkSession(signal?: AbortSignal) {
   const response = await fetch('/api/session', {cache: 'no-store', credentials: 'same-origin', signal});
@@ -44,15 +128,35 @@ async function checkSession(signal?: AbortSignal) {
 function connectPanel() {
   const url = new URL('/api/ws/web', location.href);
   url.searchParams.set('browserSession', browserSession);
-  return new PanelConnection(() => new WebSocket(url), checkSession, () => shutdown(true));
+  let initialization='';
+  const connection = new PanelConnection(() => new WebSocket(url), checkSession, () => shutdown(true),1000,{
+    connection(time,status,detail) {
+      if (status==='pending') initialization='initialization-'+ ++serial;
+      record({id:initialization,time,initiator:'Shared worker',type:'initialization',status,
+        ...(status!=='pending' && {end:Date.now()}), ...(detail!==undefined && {details:{error:detail}})});
+    },
+    event(event, deliveries) { record(eventRecord('event-'+ ++serial,Date.now(),event,deliveries)); },
+  });
+  connection.observeConnection(value=>{
+    connected=value!==null;
+    if (!connected) {
+      for (const client of clients) for (const [id,subscription] of client.subscriptions) {
+        if (subscription.removalAttempted) client.subscriptions.delete(id);
+        else if (subscription.status==='active') subscription.status='pending';
+      }
+    }
+    changedConsoleState();
+  });
+  return connection;
 }
 
 function detach(client: Client) {
   if (!clients.delete(client)) return;
   client.lifetime.abort();
   client.stopObservingConnection?.();
-  for (const unsubscribe of client.subscriptions.values()) unsubscribe();
-  client.subscriptions.clear();
+  client.console=false;
+  for (const id of client.subscriptions.keys()) unsubscribe(client,id,false);
+  changedConsoleState();
   client.installers.dispose();
   if (!client.pending) terminals.detach(client.port);
   client.pending = undefined;
@@ -79,9 +183,21 @@ function dispatch(client: Client, message: Request) {
   switch (message.type) {
     case 'panel.rpc': {
       const {id, method, params} = message;
+      const callParams=params as {node?:string;method?:string}|null;
+      const row:ConsoleRecord={id:'call-'+ ++serial,time:Date.now(),type:'call',status:'pending',
+        initiator:initiator(client),
+        node:typeof callParams?.node==='string' ? callParams.node : undefined,
+        info:method==='call' && typeof callParams?.method==='string' ? callParams.method : method,
+        details:{input:params}};
+      record(row);
       void panel!.rpc(method, params, client.lifetime.signal).then(
-        value => { if (clients.has(client)) port.postMessage({type: 'panel.result', id, value}); },
+        value => {
+          record({...row,status:'done',end:Date.now(),details:{...row.details,output:value}});
+          if (clients.has(client)) port.postMessage({type:'panel.result',id,value});
+        },
         error => {
+          record({...row,status:'error',end:Date.now(),details:{...row.details,error:error.message,
+            ...(error instanceof RpcError && {code:error.code,data:error.data})}});
           if (!clients.has(client)) return;
           port.postMessage({type: 'panel.result', id, error: String(error.message),
             ...(error instanceof RpcError && {errorCode: error.code, errorData: error.data})});
@@ -89,6 +205,19 @@ function dispatch(client: Client, message: Request) {
       );
       break;
     }
+    case 'panel.window':
+      if (typeof message.path==='string') {
+        client.path=message.path;
+        changedConsoleState();
+      }
+      break;
+    case 'console.watch':
+      client.console=true;
+      port.postMessage({type:'console.state',state:consoleState()});
+      break;
+    case 'console.unwatch':
+      client.console=false;
+      break;
     case 'panel.watchConnection':
       client.stopObservingConnection ??= panel!.observeConnection(connection =>
         port.postMessage({type:'panel.connection', connection}));
@@ -100,18 +229,44 @@ function dispatch(client: Client, message: Request) {
     case 'panel.subscribe':
     case 'panel.subscribeCurrent': {
       const {id, filter} = message;
-      subscriptions.get(id)?.();
-      subscriptions.set(id, panel!.subscribe(filter,
-        event => port.postMessage({type: 'panel.event', id, event}),
-        () => port.postMessage({type: 'panel.ready', id}),
-        error => port.postMessage({type: 'panel.error', id, error: error.message}),
+      if (subscriptions.has(id)) unsubscribe(client,id);
+      const binding:Subscription={id:String(id),recordId:'subscription-'+ ++serial,
+        start:Date.now(),filter,status:'pending'};
+      subscriptions.set(id,binding);
+      subscriptionRecord(client,binding,'pending');
+      binding.unsubscribe=panel!.subscribe(filter,
+        event => port.postMessage({type:'panel.event',id,event}),
+        () => {
+          binding.added ??= Date.now();
+          binding.creationEnd ??= binding.added;
+          binding.status='active';
+          subscriptionRecord(client,binding,'active');
+          changedConsoleState();
+          port.postMessage({type:'panel.ready',id});
+        },
+        error => {
+          binding.status='error';
+          binding.creationEnd ??= Date.now();
+          subscriptionRecord(client,binding,'error',{error:error.message});
+          changedConsoleState();
+          port.postMessage({type:'panel.error',id,error:error.message});
+        },
         message.type === 'panel.subscribeCurrent' ? message.connection : undefined,
-      ));
+        {
+          registering(serverId) {
+            binding.id=serverId;
+            binding.status='pending';
+            subscriptionRecord(client,binding,'pending');
+            changedConsoleState();
+          },
+          delivery:()=>({window:client.id,initiator:initiator(client),subscription:binding.id}),
+        },
+      );
+      changedConsoleState();
       break;
     }
     case 'panel.unsubscribe':
-      subscriptions.get(message.id)?.();
-      subscriptions.delete(message.id);
+      unsubscribe(client,message.id);
       break;
     default:
       if (message.type.startsWith('terminal.')) terminals.receive(port, message as TerminalRequest);
@@ -128,18 +283,24 @@ async function attach(client: Client) {
     if (clients.has(client)) setTimeout(() => { if (clients.has(client)) void attach(client); }, 1000);
     return;
   }
-  panel ??= connectPanel();
   const pending = client.pending!;
   client.pending = undefined;
+  for (const message of pending) {
+    if (message.type==='panel.window' || message.type==='console.watch' || message.type==='console.unwatch') dispatch(client,message);
+  }
+  panel ??= connectPanel();
   terminals.attach(client.port);
-  for (const message of pending) dispatch(client, message);
+  for (const message of pending) {
+    if (message.type!=='panel.window' && message.type!=='console.watch' && message.type!=='console.unwatch') dispatch(client,message);
+  }
+  changedConsoleState();
 }
 
 scope.onconnect = ({ports: [port]}) => {
   if (stopped) { port.postMessage({type: 'panel.expired'}); port.close(); return; }
   clearTimeout(idle);
   const client: Client = {
-    port, pending: [], lifetime: new AbortController(), subscriptions: new Map(),
+    id:'Window '+ ++serial,port, pending: [], lifetime: new AbortController(), subscriptions: new Map(),
     installers: new InstallerSockets(port, browserSession),
   };
   clients.add(client);

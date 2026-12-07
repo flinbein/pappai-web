@@ -1,5 +1,7 @@
 import { RpcError, type EventFilter, type PanelConnection, type PappaiEvent } from './transport';
 
+import type { ConsoleMessage } from './console-log';
+
 type Listener = {
   receive: (event: PappaiEvent) => void;
   ready?: () => void;
@@ -28,6 +30,7 @@ export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'sub
   private subscriptions = new Map<number, Listener>();
   private observers = new Set<(connection: number | null) => void>();
   private connection?: number | null;
+  private consoleObservers = new Set<(message:ConsoleMessage)=>void>();
 
   constructor(user: string, browserSession: string, onExpired: (reason?: string) => void) {
     // Viewport reporting requires the new worker even while older pages are open.
@@ -49,6 +52,10 @@ export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'sub
         case 'terminal.registry':
           this.port.postMessage({type: 'terminal.registryAck', seq: data.seq});
           break;
+        case 'console.state':
+        case 'console.record':
+          for (const notify of this.consoleObservers) notify(data);
+          break;
         case 'panel.expired': ended(); break;
         case 'panel.result': {
           const request = this.requests.get(data.id);
@@ -69,6 +76,7 @@ export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'sub
       }
     };
     this.port.start();
+    this.setWindowPath(location.pathname);
     if (navigator.locks) {
       const name = 'pappai-page-' + crypto.randomUUID();
       let identity: Promise<string | undefined> | undefined;
@@ -98,6 +106,20 @@ export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'sub
       this.port.postMessage({type: 'panel.rpc', id, method, params});
       this.requests.set(id, {resolve: value => resolve(value as T), reject});
     });
+  }
+
+  setWindowPath(path:string) {
+    if (!this.stopped) this.port.postMessage({type:'panel.window',path});
+  }
+
+  observeConsole(notify:(message:ConsoleMessage)=>void) {
+    if (this.stopped) return () => {};
+    this.consoleObservers.add(notify);
+    this.port.postMessage({type:'console.watch'});
+    return () => {
+      if (this.consoleObservers.delete(notify) && !this.consoleObservers.size && !this.stopped)
+        this.port.postMessage({type:'console.unwatch'});
+    };
   }
 
   observeConnection(notify: (connection: number | null) => void) {
@@ -151,5 +173,6 @@ export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'sub
     this.requests.clear();
     this.subscriptions.clear();
     this.observers.clear();
+    this.consoleObservers.clear();
   }
 }

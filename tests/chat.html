@@ -20,7 +20,7 @@ catalog['agent.model.set']={...catalog['agent.model.get'],schema:{input:{
   type:'object',properties:{model:{type:'string'},effort:{type:'string'}},minProperties:1,additionalProperties:false,
 },output:settingsSchema}};
 catalog['agent.model.updated']={type:'event',schema:{data:true}};
-let socket, acknowledge, heldRead, pauseRead = false, working = false, badPage = false;
+let socket, acknowledge, heldRead, acknowledgeHistory, holdHistory = true, pauseRead = false, working = false, badPage = false;
 let contextMeasurement = null;
 let compactions = 0, starts = 0, clears = 0, sessionReads = 0, contextReads = 0;
 let allowClear = false, denySessionGet = false, denySessionEvents = false, denyContextEvents = false;
@@ -38,6 +38,10 @@ class Socket {
     let result={};
     if (method==='subscriptions.add') {
       const sub=params.subscriptions[0]; subscriptions.set(sub.events,sub.id);
+      if (sub.events==='agent.session.historyChanged' && holdHistory) {
+        acknowledgeHistory=()=>{holdHistory=false;this.receive({id,result:{}});};
+        return;
+      }
       if(sub.events==='agent.model.updated' && !maySubscribe ||
           sub.events==='agent.session.context.updated' && denyContextEvents ||
           sub.events==='agent.session.updated' && denySessionEvents) throw Error('Unauthorized details subscription');
@@ -115,11 +119,15 @@ try{
   startPanelConnection('user',()=>{});
   const root=createRoot(el('#root'));
   let permissionRevision=0;
-  const render=lifecycle=>root.render(createElement(ChatPanel,{id:'app',catalog,permissionRevision,nodes:[
+  const render=(lifecycle,newSession=false,key='existing')=>root.render(createElement(ChatPanel,{id:'app',key,catalog,permissionRevision,nodes:[
     {id:'app',name:'Test agent'},{id:'user',name:'Alice'}
-  ],user:'user',sessionKey:'default',newSession:false,onAccepted:()=>{},lifecycle,startAgent:async()=>{starts++;render('working');}}));
+  ],user:'user',sessionKey:'default',newSession,onAccepted:()=>{},lifecycle,startAgent:async()=>{starts++;render('working');}}));
   render('working');
+  await until(()=>acknowledgeHistory,'history subscription request');
+  assert(cursors.length===0,'initial history waits for the subscription acknowledgement');
+  acknowledgeHistory();
   await until(()=>row(39),'initial history');
+  assert(cursors.length===1,'opening chat loads history once');
   assert(!el('#chat h2') && row(39).querySelector('.chat-sender').textContent==='Test agent','agent node name and no header');
   const bar=await until(()=>subscriptions.has('agent.session.context.updated') && el('.chat-context-bar'),'context status');
   assert(bar.title.includes('— used'),'unknown context');
@@ -293,6 +301,14 @@ try{
   changed('agent.session.updated',{previous:oldSession,current:null});
   await until(()=>!row(39) && el('.chat-empty')?.textContent==='No messages yet.' &&
     el('.chat-session-summary')?.textContent==='No session','cleared chat history and session metadata');
+  const beforeNewSession=cursors.length;
+  render('working',true,'provisional');
+  await until(()=>!subscriptions.has('agent.session.historyChanged'),'no history subscription for a provisional chat');
+  assert(cursors.length===beforeNewSession,'provisional chat does not load history');
+  messages.push({id:'first',role:'assistant',text:'First message'});
+  render('working',false,'provisional');
+  await until(()=>row('first'),'history loads after the provisional chat becomes a saved session');
+  assert(cursors.length===beforeNewSession+1,'saved session loads history once');
   el('output').textContent='pass';
 }catch(error){el('output').textContent=error.stack;}
 finally {await fetch('/test-finished');}

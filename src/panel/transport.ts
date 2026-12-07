@@ -1,3 +1,14 @@
+import type { Delivery } from './console-log';
+
+type PanelTrace = {
+  connection(time:number, status:'pending'|'done'|'error', detail?:unknown): void;
+  event(event:PappaiEvent, deliveries:Delivery[]): void;
+};
+type SubscriptionTrace = {
+  registering(id:string): void;
+  delivery(): Delivery;
+};
+
 export interface EventFilter {
   node?: string | boolean | (string | boolean)[];
   events?: true | string | string[];
@@ -29,6 +40,7 @@ type Registration = {
   addId?: number;
   active: boolean;
   connection?: number;
+  trace?: SubscriptionTrace;
 };
 
 type Request = {
@@ -53,26 +65,32 @@ export class PanelConnection {
   private connectionObservers = new Set<(connection: number | null) => void>();
   private generation = 0;
   private currentConnection: number | null = null;
+  private trace?: PanelTrace;
 
-  constructor(openSocket: () => WebSocket, checkSession: () => Promise<boolean>, onExpired: () => void, retryMs = 1000) {
+  constructor(openSocket: () => WebSocket, checkSession: () => Promise<boolean>, onExpired: () => void, retryMs = 1000, trace?: PanelTrace) {
     this.openSocket = openSocket;
     this.checkSession = checkSession;
     this.onExpired = onExpired;
     this.retryMs = retryMs;
+    this.trace = trace;
     this.connect();
   }
 
   private connect() {
     let socket: WebSocket;
+    const time = Date.now();
+    this.trace?.connection(time,'pending');
     try {
       socket = this.openSocket();
-    } catch {
+    } catch (error) {
+      this.trace?.connection(time,'error',String(error));
       this.retry();
       return;
     }
     this.socket = socket;
     socket.onopen = () => {
       if (this.socket !== socket) return;
+      this.trace?.connection(time,'done');
       for (const request of this.requests.values()) {
         if (request.body !== undefined) this.send(socket, request);
       }
@@ -81,8 +99,9 @@ export class PanelConnection {
     socket.onmessage = ({ data }) => {
       if (this.socket === socket && typeof data === 'string') this.message(data);
     };
-    socket.onclose = ({ code }) => {
+    socket.onclose = ({ code, reason }) => {
       if (this.socket !== socket) return;
+      if (this.currentConnection === null) this.trace?.connection(time,'error',{code,reason});
       this.disconnect();
       if (code === 4401) this.expire();
       else this.retry();
@@ -149,12 +168,17 @@ export class PanelConnection {
     if (message.method === 'event') {
       const event = message.params;
       if (typeof event?.from !== 'string' || typeof event.event !== 'string' || !Array.isArray(event.subscriptionIds)) return;
+      const deliveries: Delivery[] = [];
       for (const id of new Set<string>(event.subscriptionIds)) {
         const listener = this.listeners.get(id);
         if (listener?.active) {
-          try { listener.receive(event); } catch (error) { console.error(error); }
+          try {
+            listener.receive(event);
+            if (listener.trace) deliveries.push(listener.trace.delivery());
+          } catch (error) { console.error(error); }
         }
       }
+      this.trace?.event(event,deliveries);
       return;
     }
     const request = this.requests.get(message.id);
@@ -220,6 +244,7 @@ export class PanelConnection {
     if (!socket) return;
     // The controller can emit an event before the add acknowledgement arrives.
     listener.active = true;
+    listener.trace?.registering(id);
     listener.addId = this.request('subscriptions.add', { subscriptions: [{ ...listener.filter, id }] }, () => {
       if (this.listeners.get(id) === listener) listener.ready?.();
     }, error => {
@@ -231,22 +256,33 @@ export class PanelConnection {
   }
 
   subscribe(filter: EventFilter, receive: Registration['receive'], ready?: Registration['ready'],
-    error?: Registration['error'], connection?: number) {
+    error?: Registration['error'], connection?: number, trace?: SubscriptionTrace) {
     if (this.stopped) throw disconnected();
     if (connection !== undefined && connection !== this.currentConnection) {
       error?.(disconnected());
       return () => {};
     }
     const id = 'panel-' + ++this.nextId;
-    const listener: Registration = { filter, receive, ready, error, active: false, connection };
+    const listener: Registration = { filter, receive, ready, error, active: false, connection, trace };
     this.listeners.set(id, listener);
     this.add(id, listener);
-    return () => {
-      if (!this.listeners.delete(id) || !listener.active) return;
+    let removalSocket: WebSocket | undefined;
+    return (removed?: (error?: Error) => void) => {
+      const wasRegistered=this.listeners.delete(id);
+      // A retry can still remove a remote subscription after local delivery stopped.
+      const canRetry=removed && removalSocket!==undefined && this.socket===removalSocket;
+      if (!(wasRegistered && listener.active) && !canRetry) {
+        removed?.();
+        return;
+      }
       if (listener.addId !== undefined && this.requests.get(listener.addId)?.body !== undefined) {
         this.requests.delete(listener.addId);
+        removed?.();
       } else {
-        void this.rpc('subscriptions.delete', { ids: [id] }).catch(() => {});
+        removalSocket=this.socket;
+        void this.rpc('subscriptions.delete', { ids: [id] }).then(
+          () => { removalSocket=undefined; removed?.(); }, error => removed?.(error),
+        );
       }
     };
   }

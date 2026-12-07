@@ -69,8 +69,9 @@
   }
   const method = (input,output) => ({...feature('method','Chat method','37'),schema:{input,output}});
   catalogs.agent = {
-    'agent.sendMessage':method({required:['input']},{required:['accepted','messageId']}),
-    'agent.getHistory':method({type:'object'},{required:['messages','hasMoreBefore','hasMoreAfter']}),
+    'agent.session.sendMessage':method({required:['session','input']},{required:['accepted','messageId']}),
+    'agent.session.getHistory':method({type:'object'},{required:['messages','hasMoreBefore','hasMoreAfter']}),
+    'agent.session.list':method({type:'object'},{required:['sessions']}),
   };
   catalogs.slow = catalogs.agent;
   let releaseHelp;
@@ -97,7 +98,8 @@
       }
       if (method === 'call') {
         calls.push(params);
-        if (params.method === 'agent.getHistory') result = {messages:[],hasMoreBefore:false,hasMoreAfter:false};
+        if (params.method === 'agent.session.getHistory') result = {messages:[],hasMoreBefore:false,hasMoreAfter:false};
+        if (params.method === 'agent.session.list') result = {sessions:['default']};
         if (params.method === '$.lifecycle.get') result = {status:nodes[2].status};
         if (params.method === '$.lifecycle.start') nodes[2].status = 'working';
         if (params.method === '$.children.createTeam') {
@@ -304,16 +306,18 @@
     }
     const previousLength = history.length;
     await click('[data-node=agent]');
-    await wait(() => location.pathname === '/nodes/agent/chat' && el('#workspace[data-pane=action]'), 'automatic chat');
+    await wait(() => location.pathname === '/nodes/agent/chat/default' && el('#workspace[data-pane=action]'), 'automatic chat');
     await wait(() => el('#message'), 'chat composer');
     fill('#message','unfinished message');
     assert(history.length === previousLength + 1, 'automatic chat added a history entry');
     await click('.breadcrumbs button:nth-of-type(2)');
     await wait(() => el('#workspace[data-pane=node]'), 'return to node from chat');
     await click('#feature-title');
-    await click('[data-action="features/agent.sendMessage"]');
+    await click('[data-action="features/agent.session.sendMessage"]');
     await wait(() => el('#method-call'), 'chat method documentation stays generic');
-    await click('#show-chat');
+    const picker=el('#show-chat');
+    picker.value='chat/default';
+    picker.dispatchEvent(new Event('change',{bubbles:true}));
     await wait(() => el('#message')?.value === 'unfinished message', 'chat draft restored on return');
     nodes.splice(nodes.findIndex(node=>node.id==='agent'),1);
     publish('$.node.deleted','agent',{id:'agent'});
@@ -324,7 +328,7 @@
     releaseHelp();
     await text('#node-id','team');
     assert(location.pathname === '/nodes/team', 'late help navigated away from team');
-    assert(!calls.some(call => call.method === 'agent.sendMessage'), 'recognition sent a real message');
+    assert(!calls.some(call => call.method === 'agent.session.sendMessage'), 'recognition sent a real message');
     el('output').textContent = 'pass';
   } catch (error) { el('output').textContent = error.stack; }
   finally { await nativeFetch('/test-finished'); }

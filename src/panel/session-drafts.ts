@@ -7,8 +7,8 @@ const maxAge = 7 * 24 * 60 * 60 * 1000;
 type DraftValue = string | MethodInputDraft;
 
 const accountPrefix = (user: string) => draftPrefix + JSON.stringify(user) + ':';
-export function draftKey(user: string, node: string, method?: string) {
-  return accountPrefix(user) + JSON.stringify([node, method ?? null]);
+export function draftKey(user: string, node: string, method?: string, session?: string) {
+  return accountPrefix(user) + JSON.stringify(session === undefined ? [node, method ?? null] : [node, null, session]);
 }
 
 function storedDraft(key: string) {

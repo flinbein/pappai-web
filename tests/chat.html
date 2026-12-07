@@ -10,9 +10,9 @@ import {ChatPanel} from '../src/panel/chat-panel.tsx';
 
 const entry = i => ({id:String(i), role:'assistant', text:'Entry ' + i});
 const messages = Array.from({length:40}, (_, i) => entry(i));
-const catalog = Object.fromEntries(['$.app.get','agent.getHistory','agent.sendMessage','agent.status.get','agent.interrupt','agent.context.get','agent.session.get','agent.session.clear','agent.context.compact']
+const catalog = Object.fromEntries(['$.app.get','agent.session.getHistory','agent.session.sendMessage','agent.session.status.get','agent.session.interrupt','agent.session.context.get','agent.session.get','agent.session.clear','agent.session.context.compact']
   .map(key => [key,{type:'method',version:'1',schema:{input:true,output:true}}]));
-catalog['agent.session.updated'] = catalog['agent.session.cleared'] = catalog['agent.context.updated'] = catalog['agent.historyChanged'] = catalog['agent.status.updated'] = {type:'event',version:'1',schema:{data:true}};
+catalog['agent.session.updated'] = catalog['agent.session.cleared'] = catalog['agent.session.context.updated'] = catalog['agent.session.historyChanged'] = catalog['agent.session.status.updated'] = {type:'event',version:'1',schema:{data:true}};
 const settingsSchema={type:'object',properties:{model:{type:['string','null']},effort:{type:['string','null']}},additionalProperties:false};
 catalog['agent.model.get']={type:'method',version:'1',schema:{input:{type:'object',additionalProperties:false},output:settingsSchema}};
 catalog['agent.model.list']={...catalog['agent.model.get'],schema:{input:true,output:true}};
@@ -39,7 +39,7 @@ class Socket {
     if (method==='subscriptions.add') {
       const sub=params.subscriptions[0]; subscriptions.set(sub.events,sub.id);
       if(sub.events==='agent.model.updated' && !maySubscribe ||
-          sub.events==='agent.context.updated' && denyContextEvents ||
+          sub.events==='agent.session.context.updated' && denyContextEvents ||
           sub.events==='agent.session.updated' && denySessionEvents) throw Error('Unauthorized details subscription');
     } else if (method==='subscriptions.delete') {
       for (const [event, id] of subscriptions) if (params.ids.includes(id)) subscriptions.delete(event);
@@ -49,7 +49,7 @@ class Socket {
         assert(!Object.hasOwn(action,'data'),'potential permission omitted data');
         if(action.type==='event') eventChecks++;
         const conditional = action.event==='agent.model.updated' && !maySubscribe ||
-          action.event==='agent.context.updated' && denyContextEvents ||
+          action.event==='agent.session.context.updated' && denyContextEvents ||
           action.event==='agent.session.updated' && denySessionEvents;
         result={decision:action.type==='event' && !conditional ? 'allowed' : 'dependsOnData'};
       } else {
@@ -62,9 +62,11 @@ class Socket {
       result={models:[{id:'alpha',name:'Alpha'},{id:'beta',name:'Beta',efforts:['high'],defaultEffort:'high'}],efforts:['low','medium']};
     } else if(params.method==='agent.model.set') {
       appliedChanges.push(params.data); settings={...settings,...params.data}; result=settings;
-    } else if(params.method==='agent.sendMessage') {
+    } else if(params.method==='agent.session.sendMessage') {
+      assert(params.data.session==='default','send used the wrong session');
       acknowledge=value=>this.receive({id,result:value}); return;
-    } else if(params.method==='agent.getHistory') {
+    } else if(params.method==='agent.session.getHistory') {
+      assert(params.data.session==='default','history used the wrong session');
       const {after,before,limit}=params.data;
       const start=after ? messages.findIndex(m=>m.id===after)+1 : Math.max(0,(before ? messages.findIndex(m=>m.id===before) : messages.length)-limit);
       const end=before ? messages.findIndex(m=>m.id===before) : Math.min(messages.length,start+limit);
@@ -72,23 +74,23 @@ class Socket {
       cursors.push(params.data);
       if (badPage) result={messages:[{}],hasMoreBefore:false,hasMoreAfter:false};
       if(pauseRead){pauseRead=false;heldRead=()=>this.receive({id,result});return;}
-    } else if(params.method==='agent.status.get') result={status:working?'working':'idle',sender:'user'};
-    else if(params.method==='agent.context.get') {
+    } else if(params.method==='agent.session.status.get') result={status:working?'working':'idle',sender:'user'};
+    else if(params.method==='agent.session.context.get') {
       contextReads++;
       result=contextMeasurement;
     }
-    else if(params.method==='agent.context.compact') {compactions++;result={accepted:true};}
+    else if(params.method==='agent.session.context.compact') {compactions++;result={accepted:true};}
     else if(params.method==='$.app.get') result={lastIssue:'Profile authorization expired.'};
     else if(params.method==='agent.session.get') {sessionReads++;result=session;}
     else if(params.method==='agent.session.clear') {clears++;result={accepted:true};}
-    else if(params.method==='agent.interrupt') working=false;
+    else if(params.method==='agent.session.interrupt') working=false;
     queueMicrotask(()=>this.receive({id,result}));
   }
   close(){ this.readyState=3; this.onclose({code:1006}); }
 }
 window.WebSocket=Socket;
-function changed(event='agent.historyChanged',data={}) {
-  socket.receive({method:'event',params:{from:'app',event,data,subscriptionIds:[subscriptions.get(event)]}});
+function changed(event='agent.session.historyChanged',data={}) {
+  socket.receive({method:'event',params:{from:'app',event,data:{session:'default',...data},subscriptionIds:[subscriptions.get(event)]}});
 }
 const el = selector=>document.querySelector(selector);
 const row = id=>el('[data-message-id="'+id+'"]');
@@ -115,14 +117,14 @@ try{
   let permissionRevision=0;
   const render=lifecycle=>root.render(createElement(ChatPanel,{id:'app',catalog,permissionRevision,nodes:[
     {id:'app',name:'Test agent'},{id:'user',name:'Alice'}
-  ],user:'user',lifecycle,startAgent:async()=>{starts++;render('working');}}));
+  ],user:'user',sessionKey:'default',newSession:false,onAccepted:()=>{},lifecycle,startAgent:async()=>{starts++;render('working');}}));
   render('working');
   await until(()=>row(39),'initial history');
   assert(!el('#chat h2') && row(39).querySelector('.chat-sender').textContent==='Test agent','agent node name and no header');
-  const bar=await until(()=>subscriptions.has('agent.context.updated') && el('.chat-context-bar'),'context status');
+  const bar=await until(()=>subscriptions.has('agent.session.context.updated') && el('.chat-context-bar'),'context status');
   assert(bar.title.includes('— used'),'unknown context');
   contextMeasurement={usedTokens:52,windowTokens:100,ratio:0.52};
-  changed('agent.context.updated',{previous:null,current:contextMeasurement});
+  changed('agent.session.context.updated',{previous:null,current:contextMeasurement});
   await until(()=>bar.querySelector('.chat-context-track > span').style.width==='52%','context meter');
   assert(bar.title==='Context: 52 used / 48 free','context hover detail');
   const draft=el('#message');
@@ -190,7 +192,7 @@ try{
   const refreshSettings=await until(()=>eventChecks>previousChecks && el('button[aria-label="Refresh agent details"]'),'fallback after reconnect');
   await until(()=>el('.chat-model-summary')?.textContent==='Unknown','both null display Unknown');
   assert(!subscriptions.has('agent.model.updated'),'reconnect did not restore conditional subscription');
-  assert(document.querySelectorAll('.chat-details-refresh').length===1 && !subscriptions.has('agent.context.updated'),
+  assert(document.querySelectorAll('.chat-details-refresh').length===1 && !subscriptions.has('agent.session.context.updated'),
     'one refresh button for both non-live features');
   const reads=[settingsReads,sessionReads,contextReads];
   settings={effort:'low'};
@@ -259,7 +261,7 @@ try{
   assert(row('images').querySelectorAll('img').length===1 && unsupported.every((_,i)=>
     row('images').textContent.includes('Fallback '+i)),'unsupported sources render as text');
   viewport.scrollTop=0; viewport.dispatchEvent(new Event('scroll'));
-  working=true; changed('agent.status.updated',{status:'working',sender:'user'});
+  working=true; changed('agent.session.status.updated',{status:'working',sender:'user'});
   const thinking=await until(()=>el('.chat-timeline > .chat-state'),'thinking in history');
   assert(thinking.textContent.includes('Thinking') && el('.chat-timeline').lastElementChild===thinking,
     'thinking follows the last message inside the scrollable history');

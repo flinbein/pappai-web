@@ -1,6 +1,6 @@
 export interface ChatMessage {
   id: string;
-  role: 'user' | 'assistant' | 'event';
+  role: 'user' | 'assistant' | 'event' | 'method';
   text: string;
   sender?: string;
   truncated?: boolean;
@@ -16,7 +16,7 @@ export function historyPage(value: unknown): HistoryPage {
   if (!Array.isArray(page?.messages) || typeof page.hasMoreBefore !== 'boolean' ||
       typeof page.hasMoreAfter !== 'boolean' || page.messages.some(message =>
         !message || typeof message.id !== 'string' || !message.id || typeof message.text !== 'string' ||
-        !['assistant', 'user', 'event'].includes(message.role) ||
+        !['assistant', 'user', 'event', 'method'].includes(message.role) ||
         (message.sender !== undefined && typeof message.sender !== 'string') ||
         (message.truncated !== undefined && typeof message.truncated !== 'boolean'))) {
     throw Error('The agent returned an invalid chat history page.');

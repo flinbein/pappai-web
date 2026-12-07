@@ -20,6 +20,7 @@ import { useEntryState } from './entry-state';
 import { WorkspaceTree } from './workspace-tree';
 import { compactSidebarWidth, readSidebarWidth, saveSidebarWidth, WorkspacePath, workspacePath, WorkspaceSplitter } from './workspace-sidebar';
 import { pruneMethodDrafts, pruneNodeDrafts } from './session-drafts';
+import { chatAction } from './chat-selection';
 
 type Pane = 'tree' | 'node' | 'action';
 const draftSweepInterval = 30 * 60 * 1000;
@@ -99,13 +100,15 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
   const defaultPane = action ? 'action' : location.pathname === '/' ? 'tree' : 'node';
   const pane = view.pane === 'tree' || view.pane === 'node' ||
     (view.pane === 'action' && action) ? view.pane : defaultPane;
-  const openDefaultChat = useCallback(() => {
+  const openDefaultChat = useCallback((session: string) => {
     // React may still be committing an older help result after a navigation.
     // Compare the live history entry, including breadcrumb changes and Back.
     const entry = history.state;
-    if (!selected || (entry?.key ?? 'default') !== location.key || entry?.pappaiView?.pane ||
-        location.pathname.replace(/\/$/, '') !== nodePath(selected)) return;
-    void navigate(nodePath(selected) + '/chat', {replace:true});
+    if (!selected || (entry?.key ?? 'default') !== location.key) return;
+    const node = nodePath(selected);
+    const path = location.pathname.replace(/\/$/, '');
+    if (path !== node + '/chat' && (path !== node || entry?.pappaiView?.pane)) return;
+    void navigate(node + '/' + chatAction(session), {replace:true});
   }, [location.key, location.pathname, selected, navigate]);
   const breadcrumbs = useRef<HTMLElement>(null);
   useEffect(() => {

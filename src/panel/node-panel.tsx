@@ -1,7 +1,7 @@
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { call, errorMessage, statusLabel, streamed, supports } from './api';
 import type { DirectoryNode, Status } from './api';
-import { Action, useMounted } from './controls';
+import { Action, Dialog, useMounted } from './controls';
 import { snapshotReader } from './refresh-snapshot';
 import { usePappaiEvent } from './use-pappai-event';
 import {OptionsEditor,type Options} from './app-configuration';
@@ -22,6 +22,7 @@ import { Permissions } from './permissions';
 import { RunnerCatalogRevision, RunnerInstallerSlot } from './runner-installer-slot';
 import { ChatPanel } from './chat-panel';
 import { chatCapabilities } from './chat-capabilities';
+import { chatAction, chatSession, defaultChat, lastChat, rememberChat } from './chat-selection';
 import type { Refresh } from './workspace';
 
 interface Props {
@@ -32,7 +33,7 @@ interface Props {
   action: string;
   chooseAction: (path: string) => void;
   refresh: Refresh;
-  openDefaultChat: () => void;
+  openDefaultChat: (session: string) => void;
 }
 
 function decodeAction(action: string) {
@@ -102,13 +103,49 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
     if (mounted.current) await Promise.all([readStatus(), refresh()]);
   }
   const lifecycleProps = { status, changeLifecycle: lifecycle ? changeLifecycle : undefined };
-  const chat = useMemo(() => chatCapabilities(catalog).chat, [catalog]);
-  useEffect(() => {
-    if (chat && !action) openDefaultChat();
-  }, [chat, action, openDefaultChat]);
+  const {chat, list: canListChats} = useMemo(() => chatCapabilities(catalog), [catalog]);
+  const [chats, setChats] = useState<string[]>();
+  const [chatsError, setChatsError] = useState('');
+  const [newChat, setNewChat] = useState(false);
+  const [newChatName, setNewChatName] = useState('');
+  const [provisionalChat, setProvisionalChat] = useState<string>();
+  const listVersion = catalog?.['agent.session.list']?.version;
+  const readChats = useMemo(() => snapshotReader(async () => {
+    const result = await call<{sessions:string[]}>(id, 'agent.session.list', {}, listVersion);
+    if (!Array.isArray(result?.sessions) || result.sessions.some(name => typeof name !== 'string' || name.length === 0)) {
+      throw Error('The agent returned an invalid session list.');
+    }
+    return [...new Set(result.sessions)];
+  }, sessions => {
+    if (!mounted.current) return;
+    setChats(sessions);
+    setChatsError('');
+  }), [id, listVersion, mounted]);
+  const refreshChats = useCallback(() => {
+    if (canListChats) void readChats().catch(error => {
+      if (mounted.current) { setChats(undefined); setChatsError(errorMessage(error)); }
+    });
+  }, [canListChats, mounted, readChats]);
+  useEffect(refreshChats, [refreshChats, permissionRevision, status]);
+  const chatEvents = ['agent.session.historyChanged','agent.session.deleted']
+    .filter(name => catalog?.[name]?.type === 'event');
+  usePappaiEvent({node:id,events:chatEvents}, refreshChats, {
+    disabled:!canListChats || chatEvents.length === 0,
+    onSubscribed:refreshChats,
+  });
   const cliShortcuts = type === 'profile' ? Object.entries(catalog ?? {}).filter(([, feature]) => streamed(feature)) : [];
   const segments = decodeAction(action);
   const [section, name] = segments;
+  const selectedChat = chat && section === 'chat' && segments.length === 2 && name ? chatSession(name) : undefined;
+  useEffect(() => {
+    if (!chat || !canListChats || !chats) return;
+    if (selectedChat !== undefined) {
+      if (chats.includes(selectedChat)) rememberChat(user, id, selectedChat);
+    } else if (!action || action === 'chat') {
+      const session = defaultChat(chats, lastChat(user, id));
+      if (session !== undefined) openDefaultChat(session);
+    }
+  }, [action, chat, canListChats, chats, id, user, selectedChat, openDefaultChat]);
   const navigation = { nodeId: id, action: segments.map(encodeURIComponent).join('/'), chooseAction };
   const kind = createChoices.find(([value]) => value === name)?.[0];
   const contract = catalog && name && Object.hasOwn(catalog, name) ? catalog[name] : undefined;
@@ -124,8 +161,22 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
       const kind=selectedTemplate?'template':section==='manage'?'json':name;
       return <ManifestEditor key={action} id={id} user={user} kind={kind} runner={selectedTemplate?.runner} template={selectedTemplate?.template}
         title={selectedTemplate?.name??(kind==='file'?'From file':'Custom JSON')} status={status} saved={saved}
-        schema={manifestInputSchema(catalog['$.app.manifest.set']?.schema?.input)}
-        subscriptions={catalog['$.subscriptions.set']?()=>chooseAction('features/'+encodeURIComponent('$.subscriptions.set')):undefined}/>;
+        schema={manifestInputSchema(catalog['$.app.manifest.set']?.schema?.input)}/>;
+    }
+    if (section === 'chat' && chat) {
+      if (selectedChat !== undefined) {
+        if (canListChats && !chats && !chatsError && selectedChat !== provisionalChat) return <p role="status">Loading chats…</p>;
+        return <ChatPanel key={selectedChat} id={id} catalog={catalog} nodes={nodes} user={user} lifecycle={status}
+          permissionRevision={permissionRevision} sessionKey={selectedChat}
+          newSession={chats ? !chats.includes(selectedChat) : provisionalChat === selectedChat}
+          onAccepted={() => {
+            rememberChat(user, id, selectedChat);
+            setProvisionalChat(undefined);
+            setChats(previous => previous?.includes(selectedChat) ? previous : [...previous ?? [], selectedChat]);
+            refreshChats();
+          }} startAgent={lifecycleProps.changeLifecycle ? () => changeLifecycle('start') : undefined} />;
+      }
+      if (segments.length === 1) return <p role="status">{canListChats && !chats && !chatsError ? 'Loading chats…' : 'Select a chat or start a new one.'}</p>;
     }
     if (segments.length === 1) {
       if (section === 'recovery-email' && showRecoveryEmail) {
@@ -144,10 +195,6 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
       if (section === 'profile' && manageProfile) {
         return <Profile id={id} nodes={nodes} {...lifecycleProps} feedback={setError} schema={propsOf(catalog['$.profile.scope.set']?.schema?.input).scope}
           canImport={catalog['codex.setup']?.type === 'method' && catalog['codex.setup'].version === '1'} />;
-      }
-      if (section === 'chat' && chat) {
-        return <ChatPanel key={id} id={id} catalog={catalog} nodes={nodes} user={user} lifecycle={status} permissionRevision={permissionRevision}
-          startAgent={lifecycleProps.changeLifecycle ? () => changeLifecycle('start') : undefined} />;
       }
     }
     if (segments.length === 2) {
@@ -187,7 +234,18 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
       {(createChoices.length > 0 || chat || manageProfile || manageRunners || editPermissions || showRecoveryEmail || cliShortcuts.length > 0) && <section id="actions">
         <h2>Actions</h2>
         <ul className="action-list">
-          {chat && <li><NodeActionLink {...navigation} id="show-chat" path="chat">Chat</NodeActionLink></li>}
+          {chat && <li><select id="show-chat" aria-label="Select chat" value={selectedChat === undefined ? '' : chatAction(selectedChat)}
+            onChange={event => {
+              const target = event.target.value;
+              if (target === 'new') { setNewChatName(''); setNewChat(true); }
+              else if (target) chooseAction(target);
+            }}>
+            <option value="" disabled>Select chat…</option>
+            {selectedChat !== undefined && !chats?.includes(selectedChat) &&
+              <option value={chatAction(selectedChat)}>{selectedChat}</option>}
+            {chats?.map(session => <option key={session} value={chatAction(session)}>{session}</option>)}
+            <option value="new">+ New chat</option>
+          </select>{chatsError && <p role="status">{chatsError}</p>}</li>}
           {manageProfile && <li><NodeActionLink {...navigation} id="show-profile" path="profile">Profile settings</NodeActionLink></li>}
           {manageRunners && <li><NodeActionLink {...navigation} id="show-runners" path="runners">Manage runners</NodeActionLink></li>}
           {showRecoveryEmail && <li><NodeActionLink {...navigation} path="recovery-email">Recovery email</NodeActionLink></li>}
@@ -206,5 +264,20 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
       {renderAction()}
       <p id="node-error" role="alert">{error || catalogError}</p>
     </section>}
+    {newChat && <Dialog id="new-chat-dialog" labelledBy="new-chat-title" close={() => setNewChat(false)}>
+      <form onSubmit={event => {
+        event.preventDefault();
+        const key = newChatName.trim();
+        if (!key) return;
+        if (!chats?.includes(key)) setProvisionalChat(key);
+        chooseAction(chatAction(key));
+        setNewChat(false);
+      }}>
+        <h2 id="new-chat-title">New chat</h2>
+        <label>Session name<input autoFocus required value={newChatName} onChange={event => setNewChatName(event.target.value)} /></label>
+        <button type="submit">Open chat</button>
+        <button type="button" className="secondary" onClick={() => setNewChat(false)}>Cancel</button>
+      </form>
+    </Dialog>}
   </>;
 }

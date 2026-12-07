@@ -10,6 +10,7 @@ import { Action, useMounted } from './controls';
 import { snapshotReader } from './refresh-snapshot';
 import { draftKey, removeSavedDraft, savedDraftRevision, useSessionDraft } from './session-drafts';
 import { usePappaiEvent } from './use-pappai-event';
+import { eventSession } from './chat-selection';
 import './chat.css';
 
 interface Props {
@@ -17,6 +18,9 @@ interface Props {
   id: string;
   nodes: DirectoryNode[];
   user: string;
+  sessionKey: string;
+  newSession: boolean;
+  onAccepted: () => void;
   lifecycle?: Status;
   permissionRevision?: number;
   startAgent?: () => Promise<void>;
@@ -33,7 +37,7 @@ function contextMeasurement(value: unknown): ContextMeasurement | null {
   return snapshot;
 }
 
-export function ChatPanel({id, catalog, nodes, user, lifecycle, permissionRevision = 0, startAgent}: Props) {
+export function ChatPanel({id, catalog, nodes, user, sessionKey, newSession, onAccepted, lifecycle, permissionRevision = 0, startAgent}: Props) {
   const capabilities = useMemo(() => chatCapabilities(catalog), [catalog]);
   const mounted = useMounted();
   const [history] = useState(() => new ChatHistory());
@@ -41,7 +45,7 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, permissionRevisi
   const [olderBusy, setOlderBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
-  const messageDraftKey = draftKey(user, id);
+  const messageDraftKey = draftKey(user, id, undefined, sessionKey);
   const [messageDraft, setInput] = useSessionDraft<string>(messageDraftKey);
   const input = messageDraft ?? '';
   const [details, setDetails] = useState<'session' | 'context'>();
@@ -64,9 +68,9 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, permissionRevisi
   const stopped = lifecycle === 'stopped' || lifecycle === 'error';
   const unavailable = stopped || lifecycle === 'stopping';
   const modelSettings = useChatModel(id, catalog, unavailable, permissionRevision, () => setDetails(undefined));
-  const sessionState = useChatMeasurement(id, 'session', !unavailable && capabilities.session ? catalog['agent.session.get'].version : undefined,
+  const sessionState = useChatMeasurement(id, sessionKey, 'session', !unavailable && !newSession && capabilities.session ? catalog['agent.session.get'].version : undefined,
     capabilities.sessionEvents, capabilities.clearSession, permissionRevision, sessionMeasurement);
-  const contextState = useChatMeasurement(id, 'context', !unavailable && capabilities.context ? catalog['agent.context.get'].version : undefined,
+  const contextState = useChatMeasurement(id, sessionKey, 'context', !unavailable && !newSession && capabilities.context ? catalog['agent.session.context.get'].version : undefined,
     capabilities.contextEvents, capabilities.compact, permissionRevision, contextMeasurement);
   const context = contextState.snapshot;
   const session = sessionState.snapshot;
@@ -81,10 +85,10 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, permissionRevisi
   const windowSize = context?.windowTokens?.toLocaleString() ?? '—';
   const free = context && context.windowTokens !== null
     ? Math.max(0, context.windowTokens - context.usedTokens).toLocaleString() : '—';
-  const historyVersion = catalog['agent.getHistory'].version;
-  const statusVersion = catalog['agent.status.get']?.version;
+  const historyVersion = catalog['agent.session.getHistory'].version;
+  const statusVersion = catalog['agent.session.status.get']?.version;
   const read = useCallback((cursor: {before?: string; after?: string}) =>
-    call(id, 'agent.getHistory', {limit, ...cursor}, historyVersion).then(historyPage), [id, historyVersion]);
+    call(id, 'agent.session.getHistory', {session:sessionKey, limit, ...cursor}, historyVersion).then(historyPage), [id, sessionKey, historyVersion]);
 
   const readTail = useMemo(() => snapshotReader(async () => {
     let after = history.messages.at(-1)?.id;
@@ -123,30 +127,35 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, permissionRevisi
   }), [history, read, mounted]);
 
   const refresh = useCallback(() => {
+    if (newSession) return;
     void readTail().catch(error => { if (mounted.current) setHistoryError(errorMessage(error)); });
-  }, [readTail, mounted]);
+  }, [readTail, mounted, newSession]);
   const readStatus = useMemo(() => snapshotReader(
-    () => call<Activity>(id, 'agent.status.get', {}, statusVersion),
+    () => call<Activity>(id, 'agent.session.status.get', {session:sessionKey}, statusVersion),
     result => {
       if (!['working','idle'].includes(result?.status) || (result.sender !== undefined && typeof result.sender !== 'string')) throw Error('The agent returned an invalid activity status.');
       if (mounted.current) { setStatus(result); setStatusError(''); }
     },
-  ), [id, statusVersion, mounted]);
+  ), [id, sessionKey, statusVersion, mounted]);
   const refreshStatus = useCallback(() => {
-    if (capabilities.status && !unavailable) void readStatus().catch(error => { if (mounted.current) setStatusError(errorMessage(error)); });
-  }, [capabilities.status, readStatus, mounted, unavailable]);
+    if (capabilities.status && !unavailable && !newSession) void readStatus().catch(error => { if (mounted.current) setStatusError(errorMessage(error)); });
+  }, [capabilities.status, readStatus, mounted, unavailable, newSession]);
 
-  usePappaiEvent({node:id, events:'agent.historyChanged'}, refresh, {
+  usePappaiEvent({node:id, events:'agent.session.historyChanged'}, event => {
+    if (eventSession(event.data, sessionKey)) refresh();
+  }, {
     disabled:!capabilities.historyEvents || unavailable, onSubscribed:refresh,
     onError:error => { setActionError(errorMessage(error)); refresh(); },
   });
-  usePappaiEvent({node:id, events:'agent.status.updated'}, event => {
+  usePappaiEvent({node:id, events:'agent.session.status.updated'}, event => {
+    if (!eventSession(event.data, sessionKey)) return;
     const activity = event.data as Activity | null;
     if ((activity?.status === 'working' || activity?.status === 'idle') && (activity.sender === undefined || typeof activity.sender === 'string')) setStatus(activity);
     refreshStatus();
   }, {disabled:!capabilities.statusEvents || unavailable, onSubscribed:refreshStatus,
     onError:error => { setStatusError(errorMessage(error)); refreshStatus(); }});
-  usePappaiEvent({node:id,events:'agent.session.cleared'}, () => {
+  usePappaiEvent({node:id,events:'agent.session.cleared'}, event => {
+    if (!eventSession(event.data, sessionKey)) return;
     history.apply({messages:[],hasMoreBefore:false,hasMoreAfter:false},'initial');
     anchor.current = null;
     following.current = true;
@@ -213,15 +222,16 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, permissionRevisi
   }
 
   async function send() {
-    if (!input.trim() || sending || !history.initialized || unavailable) return;
+    if (!input.trim() || sending || (!history.initialized && !newSession) || unavailable) return;
     const draftRevision = savedDraftRevision(messageDraftKey);
     setSending(true);
     setActionError('');
     try {
-      const result = await call<{accepted:boolean; messageId?:string}>(id, 'agent.sendMessage', {input}, catalog['agent.sendMessage'].version);
+      const result = await call<{accepted:boolean; messageId?:string}>(id, 'agent.session.sendMessage', {session:sessionKey,input}, catalog['agent.session.sendMessage'].version);
       if (result?.accepted !== true || (result.messageId !== undefined && (typeof result.messageId !== 'string' || !result.messageId))) throw Error('The agent returned an invalid message acknowledgement.');
       removeSavedDraft(messageDraftKey, draftRevision);
       if (!mounted.current) return;
+      onAccepted();
       if (result.messageId) history.acknowledge(result.messageId, input);
       else setQueuedNotice(current => current + 1);
       setInput(current => current === input ? undefined : current);
@@ -235,7 +245,7 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, permissionRevisi
 
   async function interrupt() {
     setStopping(true); setActionError('');
-    try { await call(id, 'agent.interrupt', {}, catalog['agent.interrupt'].version); refreshStatus(); }
+    try { await call(id, 'agent.session.interrupt', {session:sessionKey}, catalog['agent.session.interrupt'].version); refreshStatus(); }
     catch (error) { if (mounted.current) setActionError(errorMessage(error)); }
     finally { if (mounted.current) setStopping(false); }
   }
@@ -258,9 +268,10 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, permissionRevisi
       if (following.current) setUnseen(false);
     }}>
       {history.hasOlder && <button className="secondary chat-older" type="button" disabled={olderBusy} onClick={loadOlder}>Load older messages</button>}
-      {!history.messages.length && <p className="chat-empty">{history.initialized ? 'No messages yet.' : historyError || unavailable ? '' : 'Loading history…'}</p>}
+      {!history.messages.length && <p className="chat-empty">{newSession ? 'Send the first message to start this chat.' :
+        history.initialized ? 'No messages yet.' : historyError || unavailable ? '' : 'Loading history…'}</p>}
       {history.messages.map(message => <article className="chat-message" key={message.id} data-role={message.role} data-message-id={message.id}>
-        {message.role === 'event' ? eventBody(message.text, message.sender) : <>
+        {message.role === 'event' || message.role === 'method' ? eventBody(message.text, message.sender) : <>
           <strong className="chat-sender">{message.role === 'assistant' ? agentName : senderLabel(message.sender) || 'User'}</strong>
           {message.role === 'assistant' ? <MarkdownContent text={message.text}/> : <div className="chat-text">{message.text}</div>}
         </>}
@@ -296,7 +307,7 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, permissionRevisi
             <dd className="chat-model-actions">{session && sessionState.canAct && <Action className="secondary"
               run={async () => {
                 if (!window.confirm('Clear this session and its conversation history?')) return;
-                await call(id, 'agent.session.clear', {}, catalog['agent.session.clear'].version);
+                await call(id, 'agent.session.clear', {session:sessionKey}, catalog['agent.session.clear'].version);
                 sessionState.refresh();
                 contextState.refresh();
                 refresh();
@@ -310,7 +321,7 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, permissionRevisi
         <dl>
           <div className="chat-model-row"><dt>Context used</dt><dd>{used}</dd>
             <dd className="chat-model-actions">{contextState.canAct && <Action className="secondary chat-compact"
-              run={async () => { await call(id, 'agent.context.compact', {}, catalog['agent.context.compact'].version); contextState.refresh(); }}
+              run={async () => { await call(id, 'agent.session.context.compact', {session:sessionKey}, catalog['agent.session.context.compact'].version); contextState.refresh(); }}
               feedback={setActionError}>Compact</Action>}</dd>
           </div>
           <div className="chat-model-row"><dt>Context window</dt><dd>{windowSize}</dd>
@@ -322,7 +333,7 @@ export function ChatPanel({id, catalog, nodes, user, lifecycle, permissionRevisi
           onChange={event => setInput(event.target.value || undefined)}
           onKeyDown={event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }}/>
         <button type="submit" className="chat-send" aria-label={sending ? 'Sending message' : 'Send message'}
-          title="Send message" disabled={!input.trim() || sending || !history.initialized || unavailable}>➤</button>
+          title="Send message" disabled={!input.trim() || sending || (!history.initialized && !newSession) || unavailable}>➤</button>
       </form>}
       {!unavailable && (modelSettings.modelStatus || sessionState.visible || contextState.visible) && <div className="chat-composer-status">
         {modelSettings.modelStatus}

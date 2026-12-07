@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { call, observePanelConnection, subscribePanelEvent } from './api';
 import { exact, withoutData } from './chat-permissions';
 import { snapshotReader } from './refresh-snapshot';
+import { eventSession } from './chat-selection';
 
 const methods = {
   session:{get:'agent.session.get', updated:'agent.session.updated', action:'agent.session.clear'},
-  context:{get:'agent.context.get', updated:'agent.context.updated', action:'agent.context.compact'},
+  context:{get:'agent.session.context.get', updated:'agent.session.context.updated', action:'agent.session.context.compact'},
 } as const;
 
-export function useChatMeasurement<T>(node: string, feature: keyof typeof methods, version: string | undefined,
+export function useChatMeasurement<T>(node: string, session: string, feature: keyof typeof methods, version: string | undefined,
   events: boolean, action: boolean, permissionRevision: number, parse: (value: unknown) => T | null) {
   const [connection, setConnection] = useState<number | null>();
   const [live, setLive] = useState<number>();
@@ -29,18 +30,20 @@ export function useChatMeasurement<T>(node: string, feature: keyof typeof method
     let active = true;
     let unsubscribe: (()=>void) | undefined;
     const read = snapshotReader(async () => {
-      if (!await exact(node, get) || !active) return undefined;
-      return parse(await call(node, get, {}, version));
+      if (!await exact(node, get, {session}) || !active) return undefined;
+      return parse(await call(node, get, {session}, version));
     }, value => { if (active) setSnapshot(value); });
     const readSnapshot = () => { void read().catch(()=>{}); };
     refresh.current = readSnapshot;
     readSnapshot();
-    if (action) void exact(node, actionName).then(allowed => {
+    if (action) void exact(node, actionName, {session}).then(allowed => {
       if (active) setCanAct(allowed);
     }).catch(()=>{});
     if (events && connection !== undefined) void withoutData(node, {type:'event',event:updated}).then(decision => {
       if (!active || decision !== 'allowed') return;
-      unsubscribe = subscribePanelEvent({node,events:updated}, readSnapshot, () => {
+      unsubscribe = subscribePanelEvent({node,events:updated}, event => {
+        if (eventSession(event.data, session)) readSnapshot();
+      }, () => {
         if (!active) return;
         setLive(connection);
         readSnapshot();
@@ -51,7 +54,7 @@ export function useChatMeasurement<T>(node: string, feature: keyof typeof method
       unsubscribe?.();
       refresh.current = ()=>{};
     };
-  }, [node, version, events, action, permissionRevision, connection, get, updated, actionName, parse]);
+  }, [node, session, version, events, action, permissionRevision, connection, get, updated, actionName, parse]);
 
   const visible = !!version && snapshot !== undefined;
   return {visible, snapshot, canAct, refresh:()=>refresh.current(),

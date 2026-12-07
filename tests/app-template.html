@@ -44,6 +44,11 @@ function edit(field,text){
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field),'value').set.call(field,text);
   field.dispatchEvent(new Event('input',{bubbles:true}));
 }
+function chooseManifest(value){
+  const select=el('select[aria-label="Manifest source"]');
+  select.value=value;
+  select.dispatchEvent(new Event('change',{bubbles:true}));
+}
 const matches=m=>calls.filter(p=>p.method===m);
 function equal(a,b){if(JSON.stringify(a)!==JSON.stringify(b))throw Error(JSON.stringify(a)+' differs from '+JSON.stringify(b));}
 try {
@@ -55,15 +60,15 @@ try {
   } else await import('../src/panel/main.tsx');
   await wait(()=>el('[data-action="options"]')?.textContent==='Options (1)','option count');
   if(window.desktopFixture) {
-    el('#manifest-details summary').click();el('[data-action="manifest/json"]').click();
+    el('[aria-label="Edit manifest"]').click();
     await wait(()=>el('.manifest-editor .schema-group summary')?.textContent.includes('run'),'manifest form');
     (await wait(()=>find('JSON'),'JSON mode')).click();
     await wait(()=>el('.json-editor .monaco-editor'),'desktop Monaco');
     await wait(()=>el('.json-editor .view-lines')?.textContent.includes('run'),'initial manifest JSON');
     if(el('.json-editor').getBoundingClientRect().height<100) throw Error('Editor has no usable height');
   } else {
-  el('#manifest-details summary').click();
-  (await wait(()=>el('[data-action="template/test/sample"]'),'template')).click();
+  await wait(()=>el('option[value="template/test/sample"]'),'template');
+  chooseManifest('template/test/sample');
   (await wait(()=>find('Preview JSON'),'preview')).click();
   await wait(()=>el('pre[aria-label="Generated manifest"]'),'preview output');
   equal(matches('$.app.manifest.template.generate').length,1);
@@ -80,7 +85,7 @@ try {
   edit(label('Secret name'),'botToken');
   find('Preview JSON').click();await wait(()=>el('pre[aria-label="Generated manifest"]'),'updated preview');
   equal(matches('$.app.manifest.template.generate').at(-1).data.formData,{enabled:true,group:{schema:{}},env:{TOKEN:{secret:'botToken'}}});
-  el('[data-action="manifest/file"]').click();
+  chooseManifest('manifest/file');
   await wait(()=>find('demo.json'),'file browser');equal(matches('files.list').map(p=>p.path),['/']);
   equal(Boolean(find('tmp /')||find('readme')),false);find('demo.json').click();await wait(()=>label('Manifest file').value==='/demo.json','selected file');
   el('[data-action="options"]').click();await wait(()=>el('#app-options'),'options');

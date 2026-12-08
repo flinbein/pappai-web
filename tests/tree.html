@@ -190,7 +190,7 @@
     assert(!row('hidden-link').querySelector('.disclosure'),'hidden target could be expanded');
 
     await click('[data-node=link-app]');
-    await text('#node-type','MEMBERSHIP');
+    await wait(() => el('#node-type')?.getAttribute('aria-label') === 'MEMBERSHIP', 'membership icon');
     const linkRow = row('link-app');
     const disclosure = await wait(() => linkRow.querySelector('.disclosure'),'target disclosure');
     if (disclosure.getAttribute('aria-expanded') === 'true') disclosure.click();

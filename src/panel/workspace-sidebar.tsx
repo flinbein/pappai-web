@@ -21,8 +21,8 @@ export function saveSidebarWidth(width?: number) {
   } catch { /* The current width still applies. */ }
 }
 
-export function WorkspaceSplitter({hasAction, resize, save}: {
-  hasAction:boolean; resize(width:number):void; save(width:number):void;
+export function WorkspaceSplitter({hasDetailsColumn, resize, save}: {
+  hasDetailsColumn:boolean; resize(width:number):void; save(width:number):void;
 }) {
   const separator = useRef<HTMLDivElement>(null);
   const drag = useRef<{id:number; x:number; start:number; width?:number} | undefined>(undefined);
@@ -53,7 +53,7 @@ export function WorkspaceSplitter({hasAction, resize, save}: {
     observer.observe(sidebar);
     observer.observe(sidebar.parentElement);
     return () => observer.disconnect();
-  }, [hasAction]);
+  }, [hasDetailsColumn]);
 
   const clamp = (width:number, max:number) => Math.min(max, Math.max(minimumWidth, width));
 

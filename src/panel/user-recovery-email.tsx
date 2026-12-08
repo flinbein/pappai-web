@@ -5,10 +5,11 @@ import { field, Form, Submit } from './controls';
 const getEmail = '$.user.recovery.email.get';
 const setEmail = '$.user.recovery.email.set';
 
-export function UserRecoveryEmail({ id, getVersion, setVersion }: {
+export function UserRecoveryEmail({ id, getVersion, setVersion, saved }: {
   id: string;
   getVersion?: string;
   setVersion?: string;
+  saved?: () => Promise<void>;
 }) {
   const [email, setAddress] = useState('');
   const [loaded, setLoaded] = useState(false);
@@ -33,6 +34,7 @@ export function UserRecoveryEmail({ id, getVersion, setVersion }: {
     await call(id, setEmail, {email: address}, setVersion);
     setAddress(address ?? '');
     setMessage(address ? 'Recovery email saved.' : 'Recovery email removed.');
+    await saved?.();
   }
 
   return <section aria-labelledby="recovery-email-heading">

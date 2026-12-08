@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { ArrowLeftRight, BookOpen, ChevronDown, ChevronRight, Code2, RotateCw, Terminal, Zap } from 'lucide-react';
 import { call, formatJSON } from './api';
 import type { Feature } from './api';
 import { Form, Submit, useMounted } from './controls';
@@ -21,7 +22,7 @@ function ancestorNames(name: string) {
   return parents;
 }
 
-const typeIcons = { document:'▤', method:'ƒ', event:'↯', terminal:'>_', stream:'⇄' };
+const typeIcons = { document:BookOpen, method:Code2, event:Zap, terminal:Terminal, stream:ArrowLeftRight };
 
 function featureBadge(feature: Feature) {
   if (feature.type==='cli' || feature.type==='method' && feature.terminal)
@@ -47,14 +48,17 @@ export function FeatureLinks(navigation: NodeNavigation) {
   useEffect(() => {
     if (!catalog) return;
     const name = Object.keys(catalog).find(key => navigation.action === 'features/' + encodeURIComponent(key));
-    if (name) setExpanded(previous => new Set([...previous, ...ancestorNames(name)]));
+    if (name) {
+      setVisible(true);
+      setExpanded(previous => new Set([...previous, ...ancestorNames(name)]));
+    }
   }, [navigation.action, catalog]);
 
   function rows(parent: string): ReactNode {
     if (!catalog) return null;
     return <ul>{branches.get(parent)?.map(name => {
       const feature = catalog[name];
-      const {icon,label} = featureBadge(feature);
+      const {icon: Icon,label} = featureBadge(feature);
       const open = expanded.has(name);
       return <li key={name}>
         <div className="feature-row">
@@ -63,9 +67,9 @@ export function FeatureLinks(navigation: NodeNavigation) {
               const next = new Set(previous);
               if (!next.delete(name)) next.add(name);
               return next;
-            })}>{open ? '▾' : '▸'}</button>}
+            })}>{open ? <ChevronDown size={14} aria-hidden="true"/> : <ChevronRight size={14} aria-hidden="true"/>}</button>}
           <NodeActionLink {...navigation} path={'features/' + encodeURIComponent(name)}>
-            <span className="feature-type" role="img" aria-label={label} title={label}>{icon}</span>
+            <span className="feature-type" role="img" aria-label={label} title={label}><Icon size={16} aria-hidden="true"/></span>
             <code title={name}>{parent ? name.slice(parent.length + 1) : name}</code>
             <span className="feature-version">v{feature.version}</span>
             <span className="feature-summary">{feature.description}</span>
@@ -78,8 +82,8 @@ export function FeatureLinks(navigation: NodeNavigation) {
   return <nav id="feature-panel" aria-labelledby="feature-title">
     <div className="feature-heading">
       <h2><button id="feature-title" type="button" aria-expanded={visible} aria-controls="feature-tree"
-        onClick={() => setVisible(open => !open)}><span aria-hidden="true">{visible ? '▾' : '▸'}</span> Features</button></h2>
-      <button type="button" className="secondary" aria-label="Refresh features" title="Refresh features" onClick={reload}>↻</button>
+        onClick={() => setVisible(open => !open)}>{visible ? <ChevronDown size={18} aria-hidden="true"/> : <ChevronRight size={18} aria-hidden="true"/>} Features</button></h2>
+      <button type="button" className="secondary" aria-label="Refresh features" title="Refresh features" onClick={reload}><RotateCw size={16} aria-hidden="true"/></button>
     </div>
     <div id="feature-tree" hidden={!visible}>
       {branches.size ? rows('') : <p>{catalog ? 'No features available.' : error || 'Loading features…'}</p>}

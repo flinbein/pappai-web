@@ -251,7 +251,7 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
     const draggable = !busy;
     const hint = preview?.id === node.id ? preview : undefined;
     const selectedMenu = menu?.id === node.id && (trigger.current?.dataset.alias ?? undefined) === membership;
-    const nodeStatus = node.status && statusLabel[node.status];
+    const nodeStatus = node.type !== 'team' && node.status && statusLabel[node.status];
     const statusId = 'tree-status-' + (membership ? membership + '-' : '') + node.id;
     return <li key={node.id}>
       <div className="tree-row tree-entry" draggable={draggable} data-membership-target={membership} data-hidden={hidden.has(node.id) || undefined}

@@ -7,7 +7,7 @@
     ? Promise.resolve(Response.json({user:'user',canManageApps:false,canChooseSandbox:false})) : nativeFetch(url, options);
   const nodes = [
     {id:'~',parentId:null,type:'workspace',name:'Workspace'},
-    {id:'team',parentId:'~',type:'team',name:'Team'},
+    {id:'team',parentId:'~',type:'team',name:'Team',status:'working'},
     {id:'user',parentId:'team',type:'user',name:'User',status:'stopped'},
     {id:'future',parentId:'~',type:'user',name:'Future'},
     {id:'agent',parentId:'~',type:'app',name:'Conversational node'},
@@ -21,6 +21,11 @@
     '$.lifecycle.stop': feature('method','Stop node'),
     '$.lifecycle.statusChanged': feature('event','Status changed'),
   };
+  const memberships = [
+    {id:'member-visible',parentId:'team',type:'membership',name:'Build access',status:'working'},
+    {id:'member-other',parentId:'undiscoverable-team',type:'membership',name:'Review access',status:'working'},
+  ];
+  nodes.push(...memberships);
   const children = {
     '$.children': feature('document','Create nodes'),
     '$.children.createTeam': feature('method','Create a team'),
@@ -28,7 +33,8 @@
   };
   const catalogs = {
     '~': {}, team: children, future: {...lifecycle,'$.lifecycle':feature('document','Future lifecycle','100')},
-    user: {...lifecycle, guide:feature('document','Guide'), 'guide.run':feature('method','Run query'),
+    user: {...lifecycle, '$.memberships.list':feature('method','List effective membership nodes'),
+      guide:feature('document','Guide'), 'guide.run':feature('method','Run query'),
       'guide.run.example':feature('document','Example request'), 'guide.changed':{...feature('event','Publication'),doc:[
         '## Publication manual','', '**Threshold** and [Guide](/nodes/user/methods/guide).','',
         '```json','{"minimum": 0.5}','```','', '<span class="raw-manual">Raw markup</span>',
@@ -101,6 +107,7 @@
         if (params.method === 'agent.session.getHistory') result = {messages:[],hasMoreBefore:false,hasMoreAfter:false};
         if (params.method === 'agent.session.list') result = {sessions:['default']};
         if (params.method === '$.lifecycle.get') result = {status:nodes[2].status};
+        if (params.method === '$.memberships.list') result = memberships;
         if (params.method === '$.lifecycle.start') nodes[2].status = 'working';
         if (params.method === '$.children.createTeam') {
           result = {id:'created' + calls.length};
@@ -133,7 +140,19 @@
     history.replaceState(null,'','/nodes/user');
     await import('../src/panel/main.tsx');
     await click('#lifecycle-start');
-    await text('#node-status','Running');
+    await text('#node-status','Enabled');
+    assert(el('.node-detail-placeholder'), 'workspace overview has no reserved detail pane');
+    await text('[data-action="memberships"]','2 active');
+    await click('[data-action="memberships"]');
+    await text('.overview-memberships','Build access');
+    assert(!el('.node-detail-placeholder'), 'reserved pane overlaps the active detail pane');
+    const membershipRows = [...document.querySelectorAll('.overview-memberships tbody tr')];
+    assert(membershipRows.length === 2, 'active memberships were filtered by parent visibility');
+    assert(membershipRows[0].textContent.includes('Team'), 'visible receiving team is missing');
+    assert(!membershipRows[1].querySelector('.overview-membership-team'), 'unavailable team was rendered');
+    assert(membershipRows[1].querySelector('a').getAttribute('href') === '/nodes/member-other', 'membership links to the wrong node');
+    history.back();
+    await wait(() => !el('.action-column'), 'back from memberships');
     await wait(() => [expiredChat,missingNode,missingMethod].every(key=>sessionStorage.getItem(key)===null),
       'expired and missing node or method drafts removed after successful snapshots');
     const initial = location.pathname;
@@ -295,10 +314,12 @@
     for (const mode of ['default']) {
       await click('[data-node=team]');
       await text('#node-id','team');
+      assert(!el('#node-status') && !el('#node-type [data-state]'), 'TEAM has a lifecycle indicator');
       await click('[data-action="create/team"]');
-      await wait(() => el('#create-node'), 'create form');
-      fill('#create-name', mode);
-      await click('#create-node [type=submit]');
+      await wait(() => el('#node-tree-dialog[open]'), 'create popup');
+      assert(!el('.action-column'), 'creation opened a third column');
+      fill('#node-tree-dialog input[name=name]', mode);
+      await click('#node-tree-dialog [type=submit]');
       await text('#node-name',mode);
       const {node, data} = calls.filter(call => call.method === '$.children.createTeam').at(-1);
       assert(node === 'team' && data.name === mode, 'delegated TEAM creation targeted wrong parent');
@@ -315,9 +336,7 @@
     await click('#feature-title');
     await click('[data-action="features/agent.session.sendMessage"]');
     await wait(() => el('#method-call'), 'chat method documentation stays generic');
-    const picker=el('#show-chat');
-    picker.value='chat/default';
-    picker.dispatchEvent(new Event('change',{bubbles:true}));
+    await click('#show-chat');
     await wait(() => el('#message')?.value === 'unfinished message', 'chat draft restored on return');
     nodes.splice(nodes.findIndex(node=>node.id==='agent'),1);
     publish('$.node.deleted','agent',{id:'agent'});

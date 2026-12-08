@@ -53,7 +53,7 @@ export function treeActionChecks() {
 export type CheckTreeAction = ReturnType<typeof treeActionChecks>;
 export type AllowedTreeAction = NonNullable<Awaited<ReturnType<CheckTreeAction>>>;
 const createActions = ['team', 'app', 'profile', 'user'] as const;
-type CreateAction = typeof createActions[number];
+type CreateAction = typeof createActions[number] | 'client';
 export type NodeDialogAction = 'rename' | 'delete' | CreateAction;
 
 const icons = {
@@ -102,7 +102,7 @@ export function NodeTreeMenu({node, source, x, y, hidden, transfers, close, open
       {node.type !== 'user' && <QuickAction label="Rename…" icon="rename" handle={() => openDialog('rename')} />}
       {node.type !== 'workspace' && <QuickAction label="Delete…" icon="delete" handle={() => openDialog('delete')} danger />}
     </div>
-    {node.status && <div className="tree-menu-section tree-menu-status" role="group" aria-label="Lifecycle">
+    {node.type !== 'team' && node.status && <div className="tree-menu-section tree-menu-status" role="group" aria-label="Lifecycle">
       <span>{statusLabel[node.status]}</span>
       <div className="tree-quick-actions">
         <QuickAction label="Start" icon="start" disabled={node.status === 'stopping' || node.status === 'working'} handle={() => lifecycle('start')} />

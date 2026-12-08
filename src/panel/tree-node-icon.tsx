@@ -11,7 +11,7 @@ const paths: Record<NodeType, string> = {
 };
 
 export function TreeNodeIcon({ type, status }: Pick<DirectoryNode, 'type' | 'status'>) {
-  return <svg className="node-symbol" data-state={status} aria-hidden="true" viewBox="0 0 24 24">
+  return <svg className="node-symbol" data-state={type === 'team' ? undefined : status} aria-hidden="true" viewBox="0 0 24 24">
     <path d={paths[type]}/>
   </svg>;
 }

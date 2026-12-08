@@ -14,8 +14,9 @@ interface Props {
   changeLifecycle?: (command: 'start' | 'stop') => Promise<void>;
   feedback: Feedback;
   schema?: unknown;
+  saved?: () => Promise<void>;
 }
-export function Profile({ id, nodes, canImport, status, changeLifecycle, feedback, schema=scopeSchema }: Props) {
+export function Profile({ id, nodes, canImport, status, changeLifecycle, feedback, schema=scopeSchema, saved }: Props) {
   const [scope, setScope] = useState<string>();
   const [subject, setSubject] = useState('');
   const [result, setResult] = useState('');
@@ -46,6 +47,7 @@ export function Profile({ id, nodes, canImport, status, changeLifecycle, feedbac
       setScope(formatJSON(value));
       setSubject('');
       setResult('Access scope saved.');
+      await saved?.();
     }}>
       {scope===undefined ? <p>Loading access scope…</p> :
         <SchemaInput id="scope" label="Access scope" schema={schema} value={scope} change={setScope} compactJson/>}

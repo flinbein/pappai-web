@@ -6,7 +6,7 @@ Opening an event subscribes to new deliveries for that node and event. The log s
 
 The panel saves method arguments and unsent chat messages in the current tab's session storage. Drafts survive navigation and reload. Method arguments remain available after a call. Drafts expire a week after their last edit and are removed when the panel finds that their node or method is gone.
 
-The second column also offers controls for the system interfaces advertised by this node. For example, a supported `$.lifecycle` version supplies Start and Stop, and `$.children` supplies creation forms. The controller checks each call against the current permissions. A service with an unfamiliar version can still be explored through its documentation and generic method forms.
+The second column shows the selected node's identity and actions for its advertised system interfaces. Nodes with a lifecycle show their status and available lifecycle controls. On desktop, the third column remains in place when no detail is open. Creation buttons open a dialog. **Children** and **Clients** open tables with links to visible nodes. **Get memberships** lists active membership links and shows their receiving teams when those teams appear in the workspace tree. The count beside **Permissions** describes stored rules on the selected node. The controller checks each call against the current permissions. A service with an unfamiliar version can still be explored in **Features**.
 
 Drag the sidebar's right edge to resize it on desktop. The browser remembers the width. Below 150 pixels, the sidebar shows the selected workspace node and its ancestors in a vertical path. Click the Workspace icon to restore the default width, or select a node in the path to open it and restore the width. With the divider focused, use Left and Right Arrow to resize.
 
@@ -14,11 +14,11 @@ Right-click a node row or open its **⋯** menu for available lifecycle, creatio
 
 Memberships appear as nodes under the receiving TEAM. **Add to team…** and Ctrl+Shift while dropping on a TEAM create a stopped membership. Edit the membership's permissions and start it to enable delegation if the target permits membership. Expand the membership to reveal a link to a target visible in the tree. Open the link to reveal and select the target in its actual location. Stop or delete the membership from its own node.
 
-Create a USER by name. Open **Recovery email** on that USER to set or remove a recovery address when permitted. On the sign-in page, use a passkey, register a passkey with a one-time code, or request a recovery email. A recovery email can contain separate registration links for multiple accounts.
+Enter an email address when creating a USER. Open **Email** on that USER to set or remove the recovery address when permitted. On the sign-in page, use a passkey, register a passkey with a one-time code, or request a recovery email. A recovery email can contain separate registration links for multiple accounts.
 
 Open **File access** above **Call method** to delegate caller files for that invocation. Choose **read**, **write** or **create** beside a suggested workspace path, or select **Add path** to enter an absolute path manually. Suggestions follow the arguments in **Form** and **JSON**. Selected grants stay editable when arguments change. A path ending in `/` grants directory access including descendants and displays a folder icon. Other paths grant access to one file and display a file icon.
 
-Select an APP to see its status, last issue, lifecycle controls, runner configuration and authorization profile. Open **Manifest** and choose **From file**, **Custom JSON** or an installed runner template. A file source follows the chosen server file. Browse directories visible to the signed-in USER or enter an absolute path. The APP needs its own file access. Form templates offer **Preview JSON** and **Apply**. Editing a field clears the preview. CLI templates open a terminal launcher. Applying to a running APP asks for confirmation.
+Select an APP to see its status, executor slots, lifecycle controls and authorization profile. Open **Configuration** to choose a runner, profile, manifest or options. For the manifest, choose **From file**, **Custom JSON** or an installed runner template. A file source follows the chosen server file. Browse directories visible to the signed-in USER or enter an absolute path. The APP needs its own file access. Form templates offer **Preview JSON** and **Apply**. Editing a field clears the preview. CLI templates open a terminal launcher. Applying to a running APP asks for confirmation.
 
 **Options** shows how many declared values block startup. Edit values, clear an override or restore a manifest default, then choose **Save changes** to apply the edits together. Stored secrets stay hidden. Select a USER and open **Terminal environment** to manage variables for newly launched shell terminals. An empty value is saved as an empty string. Use **Remove** to delete a variable.
 
@@ -40,7 +40,7 @@ In the workspace tree, the icon shape identifies the node type. A green tile mea
 
 ## Agent chat
 
-Use **Select chat** to open a named session on an APP with compatible `agent.session.*` methods. The panel opens the last existing chat used by this account on the APP, or the sole available chat. A shared URL opens its named session directly. **New chat** opens a draft chat and sends its first message before creating a session. Drafts are stored per session.
+Use **Open chat** for the selected session on an APP with compatible `agent.session.*` methods. **Manage sessions** lists named sessions and provides details, reset and deletion where the contract supports them. The panel opens the last existing chat used by this account on the APP, or the sole available chat. A shared URL opens its named session directly. **New chat** opens a draft chat whose first accepted message creates the session. Drafts are stored per session.
 
 Send a message using **Send message** or Ctrl+Enter (Cmd+Enter on macOS). When the agent accepts a message, the panel clears its draft. An accepted message with a message ID shows **Queued** in the sending pane until that ID appears in shared history. Agents that omit the ID show a brief **Queued** notice. Assistant replies support Markdown, including a **Copy code** button on code blocks. Links to paths under `/workspace` open through the authenticated file browser. Expand an event to read its payload. Use a fenced `mermaid` block in an agent reply to show a flowchart, state, sequence, class, ER, or XY diagram. If rendering fails, the chat shows the source and its copy button.
 
@@ -52,7 +52,7 @@ The chat opens on the newest page. **Load older messages** preserves your place.
 
 The terminal makes HTTP and HTTPS URLs in its output clickable and displays live iTerm2 and SIXEL images. Interactive terminals advertise SIXEL in their primary device attributes (DA1), so a SIXEL-enabled `viu` can display an image with `viu /workspace/image.png`. Shared terminal snapshots restore text history. Inline image decoding requires the workspace content security policy to allow WebAssembly.
 
-Select a CLI in **Documentation** or a PROFILE shortcut in **Actions**. Complete the form and select **Run**. Method terminals appear in the sidebar tree, grouped by node and method. The method form lists its existing sessions with controls to open them in Picture-in-Picture or close them. The sidebar **+** always opens the shell launcher. Closing a running terminal or its group asks for confirmation.
+Select a CLI in **Features**. Complete the form and select **Run**. Method terminals appear in the sidebar tree, grouped by node and method. The method form lists its existing sessions with controls to open them in Picture-in-Picture or close them. The sidebar **+** always opens the shell launcher. Closing a running terminal or its group asks for confirmation.
 
 Use **⧉** in the header or terminal tree on a desktop browser with Document Picture-in-Picture. The floating terminal uses the full space inside the browser's PiP frame and keeps the workspace available. Reopening that terminal in the workspace or taking control from another browser window closes its PiP. Use the browser's return button to reopen the same session in the workspace when Chrome focuses the tab before closing PiP. Closing the floating window keeps the session available in the terminal tree. Open and folded branches of **Workspace**, **Files**, and **Terminals** are remembered on reload. Initially only the Workspace root is expanded.
 
@@ -67,6 +67,8 @@ To update, select an existing installation in the same form. Its saved package o
 ## Development
 
 Use Node.js 24 LTS or later. Run `npm ci`, then `npm run dev`. For local development, start the controller on port 3000 with `PAPPAI_ORIGIN=http://localhost:5173`, then open `http://localhost:5173`. Vite forwards the API and terminal WebSocket to the controller. Use a separate development database for passkeys registered on localhost.
+
+Run `npm run dev:mock` and open `http://127.0.0.1:5187/nodes/operations` to try the workspace against loopback-only demo data. Restart the mock server to restore the initial nodes and sessions.
 
 The supported browsers are current desktop Chrome and Chrome for Android. Build with `npm run build` and verify the resulting release with `npm test`. TypeScript checks and Vite 8 compile both HTML entry points. The terminal uses xterm.js.
 

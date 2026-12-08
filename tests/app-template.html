@@ -5,7 +5,7 @@ window.desktopFixture=new URL(location.href).searchParams.has('desktop');
 const nativeFetch=window.fetch.bind(window);
 window.fetch=(url,...args)=>url==='/api/session'?Promise.resolve(Response.json({user:'user'})):nativeFetch(url,...args);
 const feature=(type,version='1')=>({type,version,description:''});
-const catalog={'$.app':feature('document','2'),'$.app.manifest.template.list':feature('method')};
+const catalog={'$.app':feature('document','2'),'$.app.manifest.get':feature('method'),'$.app.manifest.template.list':feature('method')};
 const templates=[{runner:'test',template:'sample',name:'Sample template',type:'form'}];
 const form={elements:[
   {type:'checkbox',key:'enabled',label:'Enabled'},
@@ -44,8 +44,12 @@ function edit(field,text){
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field),'value').set.call(field,text);
   field.dispatchEvent(new Event('input',{bubbles:true}));
 }
-function chooseManifest(value){
-  const select=el('select[aria-label="Manifest source"]');
+async function openConfiguration() {
+  (await wait(()=>el('[data-action="configuration"]'),'configuration link')).click();
+  return wait(()=>el('select[aria-label="Manifest source"]'),'manifest selector');
+}
+async function chooseManifest(value){
+  const select=el('select[aria-label="Manifest source"]') ?? await openConfiguration();
   select.value=value;
   select.dispatchEvent(new Event('change',{bubbles:true}));
 }
@@ -58,6 +62,7 @@ try {
     for(const link of html.querySelectorAll('link[rel=stylesheet]')) document.head.append(link);
     for(const script of html.querySelectorAll('script[type=module]')) await import(/* @vite-ignore */ script.src);
   } else await import('../src/panel/main.tsx');
+  await openConfiguration();
   await wait(()=>el('[data-action="options"]')?.textContent==='Options (1)','option count');
   if(window.desktopFixture) {
     el('[aria-label="Edit manifest"]').click();
@@ -68,7 +73,7 @@ try {
     if(el('.json-editor').getBoundingClientRect().height<100) throw Error('Editor has no usable height');
   } else {
   await wait(()=>el('option[value="template/test/sample"]'),'template');
-  chooseManifest('template/test/sample');
+  await chooseManifest('template/test/sample');
   (await wait(()=>find('Preview JSON'),'preview')).click();
   await wait(()=>el('pre[aria-label="Generated manifest"]'),'preview output');
   equal(matches('$.app.manifest.template.generate').length,1);
@@ -85,9 +90,10 @@ try {
   edit(label('Secret name'),'botToken');
   find('Preview JSON').click();await wait(()=>el('pre[aria-label="Generated manifest"]'),'updated preview');
   equal(matches('$.app.manifest.template.generate').at(-1).data.formData,{enabled:true,group:{schema:{}},env:{TOKEN:{secret:'botToken'}}});
-  chooseManifest('manifest/file');
+  await chooseManifest('manifest/file');
   await wait(()=>find('demo.json'),'file browser');equal(matches('files.list').map(p=>p.path),['/']);
   equal(Boolean(find('tmp /')||find('readme')),false);find('demo.json').click();await wait(()=>label('Manifest file').value==='/demo.json','selected file');
+  await openConfiguration();
   el('[data-action="options"]').click();await wait(()=>el('#app-options'),'options');
   find('Clear value').click();edit(label('MODE'),'public');(await wait(()=>!find('Save changes').disabled && find('Save changes'),'edited options')).click();
   await wait(()=>matches('$.app.options.update').length,'atomic update');equal(matches('$.app.options.update')[0].data,{set:{MODE:'public'},remove:['TOKEN']});

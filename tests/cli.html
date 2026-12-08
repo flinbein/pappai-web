@@ -101,7 +101,8 @@
       await wait(() => !el('.workspace-path'),'restored sidebar');
       assert(splitter.parentElement.getBoundingClientRect().width === defaultWidth,'the Workspace icon restores the default width');
     }
-    await click('[data-cli-method=inspect]');
+    await click('#feature-title');
+    await click('[data-action="features/inspect"]');
     const path = location.pathname, historyKey = history.state.key, length = history.length;
     const cli = '.terminal-cli-form ';
     await wait(() => el(cli+'#terminal-command'),'CLI form');

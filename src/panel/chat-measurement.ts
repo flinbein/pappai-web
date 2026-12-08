@@ -35,20 +35,22 @@ export function useChatMeasurement<T>(node: string, session: string, feature: ke
     }, value => { if (active) setSnapshot(value); });
     const readSnapshot = () => { void read().catch(()=>{}); };
     refresh.current = readSnapshot;
-    readSnapshot();
     if (action) void exact(node, actionName, {session}).then(allowed => {
       if (active) setCanAct(allowed);
     }).catch(()=>{});
-    if (events && connection !== undefined) void withoutData(node, {type:'event',event:updated}).then(decision => {
-      if (!active || decision !== 'allowed') return;
-      unsubscribe = subscribePanelEvent({node,events:updated}, event => {
-        if (eventSession(event.data, session)) readSnapshot();
-      }, () => {
+    const subscribeThenRead = async () => {
+      if (events && connection !== undefined &&
+          await withoutData(node, {type:'event',event:updated}) === 'allowed') {
         if (!active) return;
-        setLive(connection);
-        readSnapshot();
-      }, () => { if (active) setLive(undefined); }, connection);
-    }).catch(()=>{});
+        unsubscribe = subscribePanelEvent({node,events:updated}, event => {
+          if (eventSession(event.data, session)) readSnapshot();
+        }, () => {
+          if (active) setLive(connection);
+        }, () => { if (active) setLive(undefined); }, connection);
+      }
+      if (active) readSnapshot();
+    };
+    void subscribeThenRead().catch(() => { if (active) readSnapshot(); });
     return () => {
       active = false;
       unsubscribe?.();

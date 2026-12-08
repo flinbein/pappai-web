@@ -3,7 +3,7 @@ import { errorMessage, formatJSON, observePanelConsole, rpc } from './api';
 import { Form, Submit, type Feedback } from './controls';
 import { initialSchemaText, readSchemaInput, SchemaInput } from './schema-input';
 import { rpcInputSchemas } from './schema-contracts';
-import { upsertLog, type ConsoleRecord, type ConsoleState } from './console-log';
+import { matchesFilterValue, subscriptionInfo, subscriptionNode, upsertLog, type ConsoleRecord, type ConsoleState } from './console-log';
 import './debug-console.css';
 
 const tabs = ['Log','Windows','Terminals','RPC'] as const;
@@ -44,7 +44,7 @@ function RpcForm({refresh,feedback}:{refresh:()=>Promise<void>;feedback:Feedback
 const timeFields = new Set(['createdAt','acknowledgedAt','removalStartedAt','removedAt']);
 const durationFields = new Set(['creationDuration','removalDuration','activeDuration']);
 const detailNames:Record<string,string> = {
-  createdAt:'Subscription requested',acknowledgedAt:'Subscription confirmed',creationDuration:'Time to subscribe',
+  createdAt:'Subscription requested',subscriptionId:'Subscription ID',acknowledgedAt:'Subscription confirmed',creationDuration:'Time to subscribe',
   removalStartedAt:'Unsubscribe requested',removedAt:'Unsubscribe finished',removalDuration:'Time to unsubscribe',
   activeDuration:'Time active',data:'Data',input:'Input',output:'Output',error:'Error',
   deliveries:'Delivery targets',filter:'Filter',socketState:'WebSocket ready state',
@@ -78,9 +78,10 @@ function LogPanel({rows,clear}:{rows:ConsoleRecord[];clear:()=>void}) {
   const [marked,setMarked]=useState<string>();
   const [follow,setFollow]=useState(true);
   const viewport=useRef<HTMLDivElement>(null);
-  const includes=(value:string|undefined, filter:string) => !filter || !!value?.toLowerCase().includes(filter.trim().toLowerCase());
   const shown=rows.filter(row=>(!type||row.type===type) && (!status||row.status===status) &&
-    includes(row.node,node) && includes(row.info,info) && includes(row.initiator,initiator));
+    (row.type==='subscription' ? matchesFilterValue((row.details?.filter as any)?.node,node) : matchesFilterValue(row.node,node)) &&
+    (row.type==='subscription' ? matchesFilterValue((row.details?.filter as any)?.events,info) : matchesFilterValue(row.info,info)) &&
+    matchesFilterValue(row.initiator,initiator));
   useEffect(()=>{
     if (follow && viewport.current) viewport.current.scrollTop=viewport.current.scrollHeight;
   },[rows,follow]);
@@ -88,7 +89,7 @@ function LogPanel({rows,clear}:{rows:ConsoleRecord[];clear:()=>void}) {
   return <>
     <div className="console-filters">
       <label>Operation type<select value={type} onChange={e=>setType(e.target.value)}>
-        <option value="">All</option>{['initialization','call','subscription','event','terminal'].map(name=><option key={name}>{name}</option>)}
+        <option value="">All</option>{['initialization','call','help','discover','checkPermissions','files.list','mkdir','rename','delete','copy','move','upload','files.status','files.cancel','subscription','event','terminal'].map(name=><option key={name}>{name}</option>)}
       </select></label>
       <label>Node ID<input value={node} onChange={e=>setNode(e.target.value)}/></label>
       <label>Info<input value={info} onChange={e=>setInfo(e.target.value)} placeholder="Method, event, or ID"/></label>
@@ -104,8 +105,8 @@ function LogPanel({rows,clear}:{rows:ConsoleRecord[];clear:()=>void}) {
         <table>
           <thead><tr>{['Time','Initiator','Operation type','Node','Info','Duration'].map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
           <tbody>{shown.map(row=><tr key={row.id} data-status={row.status} data-selected={row.id===marked} onClick={()=>setMarked(row.id)}>
-            <td>{clock(row.time)}</td><td>{row.initiator}</td><td>{row.type}</td><td title={row.node}>{row.node ?? '—'}</td>
-            <td><button className="console-row-link" type="button" aria-pressed={row.id===marked}>{row.info ?? '—'}</button></td>
+            <td>{clock(row.time)}</td><td>{row.initiator}</td><td>{row.type}</td><td title={row.node}>{row.type==='subscription' ? subscriptionNode((row.details?.filter ?? {}) as any) ?? '—' : row.node ?? '—'}</td>
+            <td><button className="console-row-link" type="button" aria-pressed={row.id===marked}>{row.type==='subscription' ? subscriptionInfo((row.details?.filter ?? {}) as any) ?? '—' : row.info ?? '—'}</button></td>
             <td>{row.type!=='event' && row.end!==undefined ? elapsed(row.end-row.time) : '—'}</td>
           </tr>)}</tbody>
         </table>

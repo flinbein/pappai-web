@@ -61,7 +61,7 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
     }
     return {index, children};
   }, [nodes]);
-  const targets = useMembershipTargets(nodes, userId, permissionRevision);
+  const targets = useMembershipTargets(nodes);
 
   const checks = useMemo(treeActionChecks, [nodes, permissionRevision]);
   const contextHandlers = useTreeContextMenu();

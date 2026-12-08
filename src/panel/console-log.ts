@@ -1,7 +1,7 @@
 import type { EventFilter, PappaiEvent } from './transport';
 
 export type ConsoleStatus = 'pending' | 'active' | 'done' | 'error';
-export type ConsoleType = 'initialization' | 'call' | 'subscription' | 'event' | 'terminal';
+export type ConsoleType = 'initialization' | 'call' | 'help' | 'discover' | 'checkPermissions' | 'files.list' | 'files.cancel' | 'subscription' | 'event' | 'terminal' | string;
 export interface ConsoleRecord {
   id: string;
   time: number;
@@ -35,4 +35,22 @@ export function upsertLog(rows:ConsoleRecord[], record:ConsoleRecord) {
   const next=rows.slice();
   next[position]=record;
   return next;
+}
+
+export function subscriptionNode(filter:EventFilter) {
+  const node=filter.node;
+  return typeof node==='string' ? node : Array.isArray(node) ? `${node.length} items` : undefined;
+}
+
+export function subscriptionInfo(filter:EventFilter) {
+  const events=filter.events;
+  return typeof events==='string' ? events : Array.isArray(events) ? `${events.length} events` : undefined;
+}
+
+export function matchesFilterValue(value:unknown,query:string):boolean {
+  if (!query) return true;
+  if (value===true) return true;
+  const needle=query.trim().toLowerCase();
+  if (Array.isArray(value)) return value.some(item=>matchesFilterValue(item,query));
+  return typeof value==='string' && value.toLowerCase().includes(needle);
 }

@@ -62,7 +62,6 @@ export function useChatModel(id: string, catalog: Catalog, unavailable: boolean,
       void read().catch(() => { if (active()) setSnapshot(undefined); });
     };
     refresh.current = refreshSettings;
-    refreshSettings();
 
     if (list) void (async () => {
       if (!await exact(id, modelMethods.list) || !active()) return;
@@ -75,20 +74,21 @@ export function useChatModel(id: string, catalog: Catalog, unavailable: boolean,
     }).catch(() => {});
 
     let unsubscribe: (() => void) | undefined;
-    if (methods.updated) void withoutData(id, {type:'event', event:modelMethods.updated}).then(decision => {
-      if (!active() || decision !== 'allowed' || connection === undefined) return;
-      unsubscribe = subscribePanelEvent(
-        {node:id, events:modelMethods.updated},
-        refreshSettings,
-        () => {
-          if (!active()) return;
-          setLiveConnection(connection);
-          refreshSettings();
-        },
-        () => { if (active()) setLiveConnection(undefined); },
-        connection,
-      );
-    }).catch(() => {});
+    const subscribeThenRead = async () => {
+      if (methods.updated && connection !== undefined &&
+          await withoutData(id, {type:'event', event:modelMethods.updated}) === 'allowed') {
+        if (!active()) return;
+        unsubscribe = subscribePanelEvent(
+          {node:id, events:modelMethods.updated},
+          refreshSettings,
+          () => { if (active()) setLiveConnection(connection); },
+          () => { if (active()) setLiveConnection(undefined); },
+          connection,
+        );
+      }
+      if (active()) refreshSettings();
+    };
+    void subscribeThenRead().catch(() => { if (active()) refreshSettings(); });
 
     return () => {
       ++scope.current;

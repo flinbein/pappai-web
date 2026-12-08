@@ -35,6 +35,6 @@ export function NodeCatalogProvider({ id, user, revision, children }: { id: stri
   useEffect(() => observePanelConnection(connection => {
     if (connection !== null) reload();
   }), [reload, revision]);
-  usePappaiEvent({ node:id, events:'$.node.contractChanged' }, reload, {onSubscribed:reload});
+  usePappaiEvent({ node:id, events:'$.node.contractChanged' }, reload);
   return <NodeCatalogContext.Provider value={{catalog,error,reload}}>{children}</NodeCatalogContext.Provider>;
 }

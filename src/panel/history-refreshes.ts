@@ -1,21 +1,25 @@
-// A subscription acknowledgement establishes the boundary for the initial read.
 export function historyRefreshes(refresh: () => void) {
   let subscribed = false;
-  let triedFallback = false;
+  let initialRequested = false;
+  let acknowledged = false;
+  const initial=() => {
+    if (initialRequested) return;
+    initialRequested = true;
+    refresh();
+  };
   return {
+    initial,
     ready() {
+      if (acknowledged && !subscribed) refresh();
+      acknowledged = true;
       subscribed = true;
-      triedFallback = false;
-      refresh();
     },
     failed() {
       subscribed = false;
-      if (triedFallback) return;
-      triedFallback = true;
-      refresh();
+      if (!initialRequested) initial();
     },
     event() {
-      if (subscribed) refresh();
+      refresh();
     },
   };
 }

@@ -2,7 +2,7 @@ import { PanelConnection, RpcError, type EventFilter } from './transport';
 import { TerminalHub } from '../terminal/hub';
 import type { TerminalRequest } from '../terminal/protocol';
 import { InstallerSockets } from './installer-hub';
-import { eventRecord, type ConsoleRecord, type ConsoleState, type ConsoleStatus } from './console-log';
+import { eventRecord, subscriptionInfo, subscriptionNode, type ConsoleRecord, type ConsoleState, type ConsoleStatus } from './console-log';
 
 type PanelRequest =
   | {type: 'panel.detach' | 'panel.logout'}
@@ -84,10 +84,34 @@ function record(row:ConsoleRecord) {
   for (const client of clients) if (client.console) client.port.postMessage({type:'console.record',record:row});
 }
 
+const fileOperations=new Map<string,ConsoleRecord>();
+function describeRpc(method:string,params:any) {
+  if (method==='call') return {type:'call' as const,node:typeof params?.node==='string'?params.node:undefined,
+    info:typeof params?.method==='string'?params.method:undefined};
+  if (method==='help') return {type:'help' as const,node:typeof params?.node==='string'?params.node:undefined};
+  if (method==='discover') return {type:'discover' as const};
+  if (method==='checkPermissions') return {type:'checkPermissions' as const,node:params?.action?.node,
+    info:params?.action?.method ?? params?.action?.event};
+  if (method==='files.list') return {type:'files.list' as const,info:params?.path};
+  if (method==='files.start') {
+    const paths=params?.paths;
+    const info=typeof params?.directory==='string' ? params.directory : Array.isArray(paths) ? paths.length===1 ? paths[0] : `${paths.length} items` : undefined;
+    return {type:typeof params?.operation==='string'?params.operation:'files.start',info};
+  }
+  if (method==='files.cancel') return {type:'files.cancel' as const,info:params?.id};
+  return {type:method};
+}
+
+function operationState(value:any):ConsoleStatus|undefined {
+  if (value?.state==='running' || value?.state==='conflict') return 'active';
+  if (value?.state==='error') return 'error';
+  if (value?.state==='done' || value?.state==='cancelled') return 'done';
+}
+
 function subscriptionRecord(client:Client, binding:Subscription, status:ConsoleStatus, details:Record<string,unknown>={}) {
   record({id:binding.recordId,time:binding.start,initiator:initiator(client),type:'subscription',
-    info:binding.id,status,...(status==='done'||status==='error' ? {end:Date.now()} : {}),
-    details:{filter:binding.filter,createdAt:binding.start,
+    node:subscriptionNode(binding.filter),info:subscriptionInfo(binding.filter),status,...(status==='done'||status==='error' ? {end:Date.now()} : {}),
+    details:{filter:binding.filter,subscriptionId:binding.id,createdAt:binding.start,
       ...(binding.added!==undefined && {acknowledgedAt:binding.added}),
       ...(binding.creationEnd!==undefined && {creationDuration:binding.creationEnd-binding.start}),...details}});
 }
@@ -183,21 +207,41 @@ function dispatch(client: Client, message: Request) {
   switch (message.type) {
     case 'panel.rpc': {
       const {id, method, params} = message;
-      const callParams=params as {node?:string;method?:string}|null;
-      const row:ConsoleRecord={id:'call-'+ ++serial,time:Date.now(),type:'call',status:'pending',
-        initiator:initiator(client),
-        node:typeof callParams?.node==='string' ? callParams.node : undefined,
-        info:method==='call' && typeof callParams?.method==='string' ? callParams.method : method,
-        details:{input:params}};
-      record(row);
+      const callParams=params as any;
+      const description=describeRpc(method,callParams);
+      const fileOperationId=method==='files.status' && typeof callParams?.id==='string' ? callParams.id : undefined;
+      const existing=fileOperationId ? fileOperations.get(fileOperationId) : undefined;
+      const row:ConsoleRecord=existing ?? {id:'call-'+ ++serial,time:Date.now(),type:description.type,status:'pending',
+        initiator:initiator(client),node:typeof description.node==='string'?description.node:undefined,
+        info:typeof description.info==='string'?description.info:undefined,details:{input:params}};
+      const isFileStatus=method==='files.status' && !!existing;
+      if (!isFileStatus) record(row);
       void panel!.rpc(method, params, client.lifetime.signal).then(
         value => {
-          record({...row,status:'done',end:Date.now(),details:{...row.details,output:value}});
+          const result=value as any;
+          if (isFileStatus) {
+            const state=operationState(value);
+            const finished=state==='done'||state==='error';
+            const updated={...row,status:state ?? row.status,...(finished?{end:Date.now()}:{}),details:{...row.details,output:value,lastStatusInput:params}};
+            record(updated);
+            if (finished) fileOperations.delete(fileOperationId!);
+            else fileOperations.set(fileOperationId!,updated);
+          } else {
+            const status=method==='files.start' ? operationState(result) ?? 'done' : 'done';
+            const finished=status==='done'||status==='error';
+            const updated={...row,status,...(finished?{end:Date.now()}:{}),details:{...row.details,output:value}};
+            record(updated);
+            if (method==='files.start' && typeof result?.id==='string') {
+              if (finished) fileOperations.delete(result.id);
+              else fileOperations.set(result.id,updated);
+            }
+          }
           if (clients.has(client)) port.postMessage({type:'panel.result',id,value});
         },
         error => {
           record({...row,status:'error',end:Date.now(),details:{...row.details,error:error.message,
             ...(error instanceof RpcError && {code:error.code,data:error.data})}});
+          if (fileOperationId) fileOperations.delete(fileOperationId);
           if (!clients.has(client)) return;
           port.postMessage({type: 'panel.result', id, error: String(error.message),
             ...(error instanceof RpcError && {errorCode: error.code, errorData: error.data})});

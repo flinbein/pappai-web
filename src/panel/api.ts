@@ -11,6 +11,7 @@ export interface DirectoryNode {
   type: NodeType;
   name: string;
   status?: Status;
+  targetId?: string;
 }
 export interface Feature {
   type: 'method' | 'cli' | 'event' | 'document';

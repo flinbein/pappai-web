@@ -175,9 +175,9 @@ export function ChatPanel({id, catalog, nodes, user, sessionKey, newSession, onA
       setStatus(undefined);
       return;
     }
-    if (!capabilities.historyEvents) refresh();
+    historyUpdates.initial();
     refreshStatus();
-  }, [capabilities.historyEvents, refresh, refreshStatus, lifecycle, unavailable]);
+  }, [historyUpdates, refreshStatus, lifecycle, unavailable]);
 
   const readStopIssue = useMemo(() => snapshotReader(
     () => call<{lastIssue?:string | null}>(id, '$.app.get', {}, appVersion),

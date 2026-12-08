@@ -10,7 +10,7 @@
     {id:'app',parentId:'branch',type:'app',name:'Assistant',status:'stopped'},
     {id:'stopping-app',parentId:'branch',type:'app',name:'Stopping app',status:'stopping'},
     {id:'user',parentId:'branch',type:'user',name:'Manager',status:'working'},
-    {id:'hidden-link',parentId:'branch',type:'membership',name:'Hidden link',status:'stopped'},
+    {id:'hidden-link',parentId:'branch',type:'membership',name:'Hidden link',status:'stopped',targetId:'unavailable'},
     {id:'target',parentId:'~',type:'team',name:'Allowed team'},
     {id:'blocked',parentId:'~',type:'team',name:'Restricted team'},
     {id:'profile',parentId:'~',type:'profile',name:'Test profile',status:'stopped'},
@@ -18,7 +18,6 @@
   const method = {type:'method',version:'1'};
   const calls = [];
   const requests = [];
-  const targets = {'hidden-link':'unavailable'};
   let socket;
   class Socket {
     readyState = 0;
@@ -35,7 +34,6 @@
         '$.lifecycle.start': method, '$.lifecycle.stop': method,
         '$.children.createUser': method, '$.children.move': method, '$.children.clone': method,
         '$.children.createMembership': {...method,version:'2'},
-        '$.membership.get': method,
         '$.user.recovery.email.get': method, '$.user.recovery.email.set': method,
       };
       else if (operation === 'subscriptions.add') this.subscriptions.push(...params.subscriptions);
@@ -48,12 +46,10 @@
         if (params.method === '$.children.move' && params.data.target === 'blocked') {
           error = {code:-32000,message:'Move denied'};
         }
-        if (params.method === '$.membership.get') result = {targetId:targets[params.node]};
         if (params.method === '$.children.createMembership') {
           const target = nodes.find(node => node.id === params.data.target);
           result = {id:'link-' + target.id};
-          targets[result.id] = target.id;
-          nodes.push({...result,type:'membership',name:target.name,parentId:params.node,status:'stopped'});
+          nodes.push({...result,type:'membership',name:target.name,parentId:params.node,status:'stopped',targetId:target.id});
         }
         if (params.method === '$.user.recovery.email.get') result = {email:node.email ?? null};
         if (params.method === '$.user.recovery.email.set') node.email = params.data.email;

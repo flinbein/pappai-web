@@ -3,14 +3,16 @@ import assert from 'node:assert/strict';
 import { eventRecord, upsertLog } from '../src/panel/console-log.ts';
 import { historyRefreshes } from '../src/panel/history-refreshes.ts';
 
-test('subscription acknowledgement drives the initial history load and reconnect recovery', () => {
+test('the initial read follows synchronous subscription registration without waiting for its acknowledgement', () => {
   let calls = 0;
   const refresh = historyRefreshes(() => calls++);
-  refresh.event();
-  assert.equal(calls, 0);
-  refresh.ready();
+  refresh.initial();
   assert.equal(calls, 1);
   refresh.event();
+  assert.equal(calls, 2);
+  refresh.ready();
+  assert.equal(calls, 2);
+  refresh.failed();
   refresh.ready();
   assert.equal(calls, 3);
 });
@@ -21,6 +23,9 @@ test('failed subscription falls back to one read and later reconnect catches up'
   refresh.failed();
   refresh.failed();
   assert.equal(calls, 1);
+  refresh.ready();
+  assert.equal(calls, 1);
+  refresh.failed();
   refresh.ready();
   assert.equal(calls, 2);
 });

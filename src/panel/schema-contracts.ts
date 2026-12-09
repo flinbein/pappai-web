@@ -16,15 +16,6 @@ export function manifestInputSchema(setInput:unknown):unknown {
   const source=propsOf(setInput).source;
   return branches(source).map(branch=>propsOf(branch).manifest).find(value=>value!==undefined) ?? inlineManifestSchema;
 }
-export function manifestLayout(schema:unknown, text:string) {
-  const choices=branches(schema);
-  if (choices.length===1) return schema;
-  let value:unknown;
-  try {value=JSON.parse(text);} catch { /* The raw editor will report the syntax error. */ }
-  const legacy=record(value) && record(value.run) && typeof value.run.type==='string';
-  return choices.find(branch=>record(branch) && branch.type==='object' && Object.hasOwn(propsOf(branch),'executors')===legacy) ?? schema;
-}
-
 const string={type:'string'};
 const flag={type:'boolean'};
 const restrictions={restrictPermissions:{type:'array',items:string},permissions:permissionSchema};

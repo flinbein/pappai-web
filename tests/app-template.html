@@ -5,7 +5,8 @@ window.desktopFixture=new URL(location.href).searchParams.has('desktop');
 const nativeFetch=window.fetch.bind(window);
 window.fetch=(url,...args)=>url==='/api/session'?Promise.resolve(Response.json({user:'user'})):nativeFetch(url,...args);
 const feature=(type,version='1')=>({type,version,description:''});
-const catalog={'$.app':feature('document','2'),'$.app.manifest.get':feature('method'),'$.app.manifest.template.list':feature('method')};
+const catalog={'$.app':feature('document','2'),'$.app.manifest.get':feature('method'),'$.app.manifest.template.list':feature('method'),
+  '$.app.executors.get':feature('method'),'$.lifecycle':feature('document'),'$.lifecycle.get':feature('method'),'$.lifecycle.start':feature('method')};
 const templates=[{runner:'test',template:'sample',name:'Sample template',type:'form'}];
 const form={elements:[
   {type:'checkbox',key:'enabled',label:'Enabled'},
@@ -13,6 +14,7 @@ const form={elements:[
   {type:'env',key:'env',label:'Environment'}
 ],formData:{enabled:false,group:{},env:{TOKEN:'literal'}},schema:{type:'object'}};
 const calls=[];
+let executorResult={snapshot:{active:5,slots:{busy:3,limit:8},queue:{pending:4,limit:100}}};
 class Socket {
   static OPEN=1; readyState=0;
   constructor(){queueMicrotask(()=>{this.readyState=1;this.onopen?.();});}
@@ -27,9 +29,11 @@ class Socket {
       const results={
         '$.app.options.get':{options:{TOKEN:{secret:true,declared:true,set:true},MODE:{declared:true,required:true,set:false}}},
         '$.app.runnerConfiguration.list':{pairs:[]},'$.app.runnerConfiguration.get':{selected:null},
-        '$.app.manifest.get':{manifest:{run:{}}},'$.user.env.list':{env:{HOME:'/tmp'}},
+        '$.app.manifest.get':{manifest:{worker:{settings:{}}}},'$.user.env.list':{env:{HOME:'/tmp'}},
         '$.app.manifest.template.list':templates,'$.app.manifest.template.createForm':form,
-        '$.app.manifest.template.generate':{run:{sample:params.data.formData}},
+        '$.app.manifest.template.generate':{run:{settings:params.data.formData}},
+        '$.app.executors.get':executorResult,
+        '$.lifecycle.get':{status:'stopped'},
       };result=results[params.method]??{};
     }
     queueMicrotask(()=>this.onmessage?.({data:JSON.stringify({id,jsonrpc:'2.0',result})}));
@@ -62,14 +66,31 @@ try {
     for(const link of html.querySelectorAll('link[rel=stylesheet]')) document.head.append(link);
     for(const script of html.querySelectorAll('script[type=module]')) await import(/* @vite-ignore */ script.src);
   } else await import('../src/panel/main.tsx');
+  if(!window.desktopFixture) {
+    await wait(()=>el('#app-active .overview-value')?.textContent==='5','executor count');
+    equal(el('#app-slots .overview-value').textContent,'3 / 8');
+    equal(el('#app-queued .overview-value').textContent,'4 / 100');
+    equal(matches('$.app.executors.get').length,1);
+    executorResult={snapshot:{active:0,queue:{pending:0}}};
+    el('[aria-label="Refresh executor data"]').click();
+    await wait(()=>el('#app-active .overview-value')?.textContent==='0','zero executor count');
+    equal(Boolean(el('#app-slots')),false);
+    equal(el('#app-queued .overview-value').textContent,'0');
+    executorResult={snapshot:null};
+    el('[aria-label="Refresh executor data"]').click();
+    await wait(()=>el('#executor-data')?.textContent==='Executor data unavailable','unavailable executor data');
+    equal(matches('$.app.executors.get').length,3);
+    equal(el('#app-status').textContent,'Stopped');
+    equal(el('#app-start').disabled,false);
+  }
   await openConfiguration();
   await wait(()=>el('[data-action="options"]')?.textContent==='Options (1)','option count');
   if(window.desktopFixture) {
     el('[aria-label="Edit manifest"]').click();
-    await wait(()=>el('.manifest-editor .schema-group summary')?.textContent.includes('run'),'manifest form');
+    await wait(()=>el('.manifest-editor .schema-group summary')?.textContent.includes('worker'),'manifest form');
     (await wait(()=>find('JSON'),'JSON mode')).click();
     await wait(()=>el('.json-editor .monaco-editor'),'desktop Monaco');
-    await wait(()=>el('.json-editor .view-lines')?.textContent.includes('run'),'initial manifest JSON');
+    await wait(()=>el('.json-editor .view-lines')?.textContent.includes('worker'),'initial manifest JSON');
     if(el('.json-editor').getBoundingClientRect().height<100) throw Error('Editor has no usable height');
   } else {
   await wait(()=>el('option[value="template/test/sample"]'),'template');
@@ -79,6 +100,7 @@ try {
   equal(matches('$.app.manifest.template.generate').length,1);
   find('Apply').click();
   await wait(()=>matches('$.app.manifest.set').length,'apply');equal(matches('$.app.manifest.template.generate').length,1);
+  equal(matches('$.app.manifest.set')[0].data.source.templates,{run:{runner:'test',template:'sample'}});
   await wait(()=>!find('Apply').matches(':disabled'),'idle');
   el('.manifest-editor input[type=checkbox]').click();
   await wait(()=>el('textarea[aria-label="Schema"]'),'JSON input');

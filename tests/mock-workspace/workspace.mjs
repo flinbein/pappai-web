@@ -49,10 +49,9 @@ const initialRunners = [
 const templates = [
   {runner:'process', template:'command', name:'Shell command', type:'form', description:'Run a command in the workspace.'},
 ];
-const newManifest = command => ({run:{default:{
-  settings:{command:'sh',args:['-lc',command]},
-  executors:{mode:'oneShot',poolSize:1},
-}}});
+const newManifest = command => ({default:{
+  settings:{persistent:{shell:{command:'sh',args:['-lc',command],autorun:true}}},
+}});
 const templatesForm = {
   schema:{type:'object',properties:{command:{type:'string'}},required:['command']},
   formData:{command:'echo Ready'},
@@ -82,7 +81,7 @@ function appState(entry) {
   return {
     profile: entry.id === 'release-assistant' ? 'release-profile' : null,
     lastIssue:null, manifestChanged:false, selected, applied:selected,
-    manifest:{manifest:selected ? newManifest('echo Ready') : {run:{}}},
+    manifest:{manifest:selected ? newManifest('echo Ready') : {}},
     options:entry.id === 'deployments' ? {
       REGION:{declared:true,required:true,secret:false,set:true,invalid:false,type:'string',value:'eu-central'},
     } : {},
@@ -275,7 +274,9 @@ export function createWorkspace(publish) {
         publish('$.app.restarted',id,{});
         return {};
       case '$.app.executors.get':
-        return {active:entry.status === 'working' && id === 'deployments' ? 2 : 0,queued:0,limit:4,restarting:false};
+        return {snapshot:entry.status === 'working' ? (id === 'deployments'
+          ? {active:2,slots:{busy:1,limit:4},queue:{pending:0,limit:100}}
+          : {active:0}) : null};
       case '$.app.options.get': return {options:app.options};
       case '$.app.options.update':
         for (const [key,value] of Object.entries(data.set ?? {})) {
@@ -292,7 +293,7 @@ export function createWorkspace(publish) {
       case '$.app.manifest.template.generate': return newManifest(data.formData.command);
       case '$.app.runnerConfiguration.list':
         return {pairs:[...runners.keys()].flatMap(runner =>
-          Object.keys(app.manifest.manifest?.run ?? {}).map(configuration => ({runner,configuration})))};
+          Object.keys(app.manifest.manifest ?? {}).map(configuration => ({runner,configuration})))};
       case '$.app.runnerConfiguration.get': return {selected:app.selected};
       case '$.app.runnerConfiguration.set':
         app.selected = {runner:data.runner,configuration:data.configuration};

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ArrowUpRight, Check, ChevronRight, Copy, Play, RotateCw, Square } from 'lucide-react';
+import { ArrowUpRight, Check, ChevronRight, Copy, Layers, Play, RotateCw, Square } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { call, statusLabel } from './api';
+import { call, errorMessage, statusLabel } from './api';
 import type { Catalog, DirectoryNode, Status } from './api';
 import type { ManifestSource } from './app-manifest';
-import { Action } from './controls';
+import { Action, useMounted } from './controls';
 import type { Feedback } from './controls';
 import { NodeActionLink } from './node-action-link';
 import type { NodeNavigation } from './node-action-link';
@@ -25,9 +25,8 @@ export interface AppSummary {
 
 interface OverviewData {
   app?: AppSummary;
-  executors?: { active: number; limit?: number | null; restarting?: boolean };
   manifest?: ManifestSource;
-  permissions?: { permissions: unknown[] | null; migratedProfileMethods?: unknown[] | null };
+  permissions?: { permissions: unknown[] | null };
   membership?: { targetId: string };
   memberships?: (DirectoryNode | string)[];
   scope?: { scope: string[] };
@@ -36,7 +35,7 @@ interface OverviewData {
 }
 
 const methods = {
-  app: '$.app.get', executors: '$.app.executors.get', manifest: '$.app.manifest.get',
+  app: '$.app.get', manifest: '$.app.manifest.get',
   permissions: '$.permissions.get', membership: '$.membership.get', memberships: '$.memberships.list',
   scope: '$.profile.scope.get', email: '$.user.recovery.email.get', environment: '$.user.env.list',
 } as const;
@@ -72,9 +71,7 @@ export function useOverview(id: string, catalog: Catalog | undefined, revision: 
 
 export function manifestMissing(source: ManifestSource | undefined) {
   if (!source || source.file) return false;
-  const manifest = source.manifest as {run?: unknown} | null | undefined;
-  return !manifest || !Object.keys(manifest).length || Boolean(manifest.run &&
-    typeof manifest.run === 'object' && !Object.keys(manifest.run).length);
+  return !source.manifest || !Object.keys(source.manifest).length;
 }
 
 export function permissionSummary(data: OverviewData['permissions']) {
@@ -92,9 +89,9 @@ export function activeMemberships(items: OverviewData['memberships']) {
     typeof item !== 'string' && item.type === 'membership' && item.status === 'working');
 }
 
-export function OverviewHeading({node, status, warning, start, stop, restart, restarting, feedback}: {
+export function OverviewHeading({node, status, warning, start, stop, restart, feedback}: {
   node: DirectoryNode; status?: Status; warning?: string; start?: () => Promise<void>; stop?: () => Promise<void>;
-  restart?: () => Promise<void>; restarting?: boolean; feedback: Feedback;
+  restart?: () => Promise<void>; feedback: Feedback;
 }) {
   const [copied, setCopied] = useState(false);
   const enabledLabel = ['user', 'client', 'profile', 'membership'].includes(node.type);
@@ -124,7 +121,7 @@ export function OverviewHeading({node, status, warning, start, stop, restart, re
             title={enabledLabel ? 'Disable' : 'Stop'} aria-label={enabledLabel ? 'Disable' : 'Stop'}
             feedback={feedback} run={stop}><Square size={13} fill="currentColor" aria-hidden="true"/></Action>}
           {restart && status === 'working' && <Action id="app-restart" className="overview-icon-button" title="Restart" aria-label="Restart"
-            disabled={restarting} feedback={feedback} run={restart}><RotateCw size={16} aria-hidden="true"/></Action>}
+            feedback={feedback} run={restart}><RotateCw size={16} aria-hidden="true"/></Action>}
         </div>}
       </div>
     </div>
@@ -140,6 +137,45 @@ export function OverviewRow({icon: Icon, label, value, navigation, path, id}: {
   return <li className="overview-row">{navigation && path
     ? <NodeActionLink {...navigation} path={path} id={id}>{contents}</NodeActionLink>
     : <div id={id}>{contents}</div>}</li>;
+}
+
+interface ExecutorSnapshot {
+  active: number;
+  slots?: { busy: number; limit: number };
+  queue?: { pending: number; limit?: number };
+}
+
+export function OverviewExecutors({id, version}: {id: string; version: string}) {
+  const [snapshot, setSnapshot] = useState<ExecutorSnapshot | null>();
+  const [error, setError] = useState('');
+  const mounted = useMounted();
+  const read = useCallback(async () => {
+    const result = await call<{snapshot: ExecutorSnapshot | null}>(id, '$.app.executors.get', {}, version);
+    if (mounted.current) setSnapshot(result.snapshot);
+  }, [id, version, mounted]);
+  useEffect(() => {
+    void read().catch(reason => { if (mounted.current) setError(errorMessage(reason)); });
+  }, [read, mounted]);
+  return <li className="overview-executors">
+    <div className="overview-executors-heading">
+      <Layers className="overview-row-icon" size={18} aria-hidden="true"/>
+      <span>Executors</span>
+      <Action className="overview-icon-button" aria-label="Refresh executor data" title="Refresh executor data"
+        disabled={snapshot === undefined && !error} feedback={setError} run={read}>
+        <RotateCw size={15} aria-hidden="true"/>
+      </Action>
+    </div>
+    {snapshot && <dl className="overview-executor-values">
+      {snapshot.slots && <div id="app-slots"><dt>Slots</dt><dd className="overview-value">{snapshot.slots.busy} / {snapshot.slots.limit}</dd></div>}
+      <div id="app-active"><dt>Running executors</dt><dd className="overview-value">{snapshot.active}</dd></div>
+      {snapshot.queue && <div id="app-queued"><dt>Work queue</dt><dd className="overview-value">
+        {snapshot.queue.limit === undefined ? snapshot.queue.pending : snapshot.queue.pending + ' / ' + snapshot.queue.limit}
+      </dd></div>}
+    </dl>}
+    {snapshot === null && <p id="executor-data" role="status">Executor data unavailable</p>}
+    {snapshot === undefined && !error && <p id="executor-data" role="status">Loading executor data…</p>}
+    {error && <p id="executor-data-error" role="alert">{error}</p>}
+  </li>;
 }
 
 export function OverviewNodeLink({node, choose, children}: {

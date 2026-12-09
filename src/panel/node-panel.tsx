@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Crosshair, Layers, Link2, ListTree, Mail, MessagesSquare, Plug, ScrollText, Server, Settings, ShieldCheck, Terminal, UserRound } from 'lucide-react';
+import { Crosshair, Link2, ListTree, Mail, MessagesSquare, Plug, ScrollText, Server, Settings, ShieldCheck, Terminal, UserRound } from 'lucide-react';
 import { call, errorMessage, formatJSON, streamed, supports } from './api';
 import type { DirectoryNode, Status } from './api';
 import { Action, Dialog, useMounted } from './controls';
@@ -26,7 +26,7 @@ import { chatAction, chatSession, defaultChat, lastChat, rememberChat } from './
 import type { Refresh } from './workspace';
 import { TreeActionDialog } from './tree-controls';
 import { TreeNodeIcon } from './tree-node-icon';
-import { activeMemberships, manifestMissing, OverviewHeading, OverviewMembershipTable, OverviewNodeLink,
+import { activeMemberships, manifestMissing, OverviewExecutors, OverviewHeading, OverviewMembershipTable, OverviewNodeLink,
   OverviewNodeTable, OverviewRow, permissionSummary, useOverview } from './node-overview';
 import { AgentSessions } from './agent-sessions';
 
@@ -74,6 +74,7 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
   const [creating, setCreating] = useState(false);
   const lifecycle = type !== 'team' && supports(catalog, '$.lifecycle');
   const manageApp = supports(catalog, '$.app');
+  const executors = catalog?.['$.app.executors.get'];
   const [revision,setRevision]=useState(0);
   const {data:overview, refresh:refreshOverview} = useOverview(id, catalog, revision + permissionRevision);
   const [templates,setTemplates]=useState<Template[]>([]);
@@ -263,7 +264,7 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
         restart={manageApp && catalog?.['$.app.restart']?.type === 'method' ? async()=>{
           await call(id,'$.app.restart',{},catalog['$.app.restart'].version);
           await Promise.all([readStatus(),refresh(),refreshOverview()]);
-        } : undefined} restarting={overview.executors?.restarting}/>
+        } : undefined}/>
       {createChoices.length > 0 && <div className="overview-create" aria-label="Create child node">
         {createChoices.map(([value], index) => <button key={value} type="button" className="secondary"
           data-action={'create/'+value} id={index === 0 ? 'new-node' : undefined} onClick={()=>setCreate(value)}>
@@ -279,8 +280,7 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
         {memberships && <OverviewRow {...{navigation}} icon={Link2} label="Get memberships" path="memberships" value={memberships.length+' active'}/>}
         {type==='client' && <OverviewRow icon={UserRound} label="Owner" value={owner ? <OverviewNodeLink node={owner} choose={chooseNode}/> : 'Unavailable'}/>}
         {type==='membership' && <OverviewRow icon={Crosshair} label="Target" value={target ? <OverviewNodeLink node={target} choose={chooseNode}/> : 'Unavailable'}/>}
-        {manageApp && overview.executors && <OverviewRow icon={Layers} label="Executors" id="app-active"
-          value={overview.executors.limit == null ? overview.executors.active+' slots' : overview.executors.active+' / '+overview.executors.limit+' slots'}/>}
+        {manageApp && executors?.type === 'method' && <OverviewExecutors key={executors.version} id={id} version={executors.version}/>}
         {manageApp && <OverviewRow {...{navigation}} icon={Settings} label="Configuration" path="configuration" value={overview.app?.selected?.runner}/>}
         {manageApp && <OverviewRow icon={UserRound} label="Authorization profile" value={profile
           ? <OverviewNodeLink node={profile} choose={chooseNode}/> : overview.app?.profile ? 'Unavailable' : overview.app && 'Unassigned'}/>}

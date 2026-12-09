@@ -2,20 +2,19 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {call,errorMessage,formatJSON,type Status} from './api';
 import {preferTemplateRunner} from './app-configuration';
 import {readSchemaInput,SchemaInput} from './schema-input';
-import {inlineManifestSchema,manifestLayout} from './schema-contracts';
+import {inlineManifestSchema} from './schema-contracts';
 import {Fields} from './template-fields';
 import {collect,validate,type Data,type TemplateForm} from './template-data';
 import {manifestFilters,ServerPath} from './server-path';
 
 export interface Template {runner:string;template:string;name:string;type:'form'|'cli';description:string}
-export type ManifestSource={manifest?:unknown;file?:string;override?:unknown;templates?:Record<string,{runner:string;template:string}>};
+export type ManifestSource={manifest?:unknown;file?:string;templates?:Record<string,{runner:string;template:string}>};
 interface Props {id:string;user:string;kind:string;runner?:string;template?:string;title:string;status?:Status;saved:()=>void;schema?:unknown}
 export function ManifestEditor({id,user,kind,runner,template,title,status,saved,schema=inlineManifestSchema}:Props) {
   const [form,setForm]=useState<TemplateForm>();
   const [data,setData]=useState<Data>({});
   const [text,setText]=useState('');
   const [file,setFile]=useState('');
-  const [original,setOriginal]=useState<ManifestSource>();
   const [notice,setNotice]=useState('');
   const [message,setMessage]=useState('');
   const [preview,setPreview]=useState<unknown>();
@@ -35,7 +34,7 @@ export function ManifestEditor({id,user,kind,runner,template,title,status,saved,
         } else {
           const source=await call<ManifestSource>(id,'$.app.manifest.get');
           if(!active)return;
-          setOriginal(source);setFile(source.file??'');
+          setFile(source.file??'');
           if(kind==='json'){
             if(source.file)setNotice('Applying inline JSON stops this APP from following '+source.file+'.');
             setText(formatJSON(source.manifest??{}));
@@ -54,7 +53,7 @@ export function ManifestEditor({id,user,kind,runner,template,title,status,saved,
       let source:ManifestSource;
       if(kind==='file'){
         if(!file.startsWith('/') || file.split('/').some(p=>p==='.' || p==='..') || !file.endsWith('.json') || /^\/tmp(?:\/|$)/.test(file)) throw Error('Choose an absolute .json file outside /tmp.');
-        source=file===original?.file?original:{file};
+        source={file};
       } else {
         if(kind==='json') manifest=readSchemaInput(text,schema);
         else if(manifest===undefined && form) {
@@ -69,13 +68,10 @@ export function ManifestEditor({id,user,kind,runner,template,title,status,saved,
       if(status==='working' && !window.confirm('This APP is running. Apply the manifest now?'))return;
       if (kind==='template' && runner && template && manifest && typeof manifest==='object') {
         const selected=await call<{selected?:{configuration:string}}>(id,'$.app.runnerConfiguration.get').catch(()=>undefined);
-        const configurations='run' in manifest ? manifest.run : manifest;
-        if (configurations && typeof configurations==='object') {
-          const names=Object.keys(configurations);
-          const name=names.length===1 ? names[0] : names.includes(selected?.selected?.configuration ?? '')
-            ? selected?.selected?.configuration : names.includes(template) ? template : undefined;
-          if (name) source.templates={[name]:{runner,template}};
-        }
+        const names=Object.keys(manifest);
+        const name=names.length===1 ? names[0] : names.includes(selected?.selected?.configuration ?? '')
+          ? selected?.selected?.configuration : names.includes(template) ? template : undefined;
+        if (name) source.templates={[name]:{runner,template}};
       }
       if (!mounted.current) return;
       await call(id,'$.app.manifest.set',{source});
@@ -83,7 +79,7 @@ export function ManifestEditor({id,user,kind,runner,template,title,status,saved,
       if(kind==='json') {
         try {
           const applied=await call<ManifestSource>(id,'$.app.manifest.get');
-          if(mounted.current){setText(formatJSON(applied.manifest));setNotice('');setOriginal(applied);}
+          if(mounted.current){setText(formatJSON(applied.manifest));setNotice('');}
         } catch { /* A USER with write access can apply even when reading is denied. */ }
       }
       if(runner) {
@@ -109,7 +105,7 @@ export function ManifestEditor({id,user,kind,runner,template,title,status,saved,
   return <section className="manifest-editor" ref={panel}><h2>{title}</h2>{notice && <p className="template-warning">{notice}</p>}
     {loading?<p>Loading settings…</p>:<fieldset disabled={busy} inert={busy}>
     {kind==='template' && form && <Fields elements={form.elements} data={data} user={user} change={v=>{edited();setData(v);}}/>}
-    {kind==='json' && <SchemaInput label="Manifest" schema={schema} layout={manifestLayout(schema,text)} value={text} seedOptional={false}
+    {kind==='json' && <SchemaInput label="Manifest" schema={schema} value={text} seedOptional={false}
       change={v=>{edited();setText(v);}}/>}
     {kind==='file' && <ServerPath expanded user={user} filters={manifestFilters} label="Manifest file" value={file} change={v=>{edited();setFile(v);}}/>}
     {(kind!=='template'||form) && <div className="app-actions">{form && <button className="secondary" onClick={()=>void submit(false)}>Preview JSON</button>}

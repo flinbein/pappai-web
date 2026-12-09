@@ -53,7 +53,7 @@ export type TerminalRequest =
 
 export type TerminalEvent =
   | {type:"terminal.download"; url:string}
-  | {type: 'terminal.registry'; worker?: string; entries: TerminalEntry[]; seq: number}
+  | {type: 'terminal.registry'; worker: string; entries: TerminalEntry[]; seq: number}
   | {type: 'terminal.created'; id: number; requestId: string}
   | ({type: 'terminal.snapshot'; owner: boolean; data: string} & Frame & Size)
   | ({type: 'terminal.output'; data: Uint8Array} & Frame)

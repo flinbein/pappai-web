@@ -224,7 +224,7 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
   return <TerminalProvider nodes={nodes} user={session.user} canChooseSandbox={session.canChooseSandbox}
     fileRequest={fileRequest} onFileRequestHandled={() => setFileRequest(undefined)}
     sidebar={sidebar} drawer={drawer} drawerRequested={drawerRequested} narrow={narrow}
-    cliVisible={nodeRoute && (!narrow || pane === 'action')} legacy={terminalRoute} feedback={feedback} navigationIntent={navigationIntent}
+    cliVisible={nodeRoute && (!narrow || pane === 'action')} terminalRoute={terminalRoute} feedback={feedback} navigationIntent={navigationIntent}
     onNavigateToTerminal={() => {
       if (narrow && pane === 'tree' && returnPane.current?.key === location.key) showPane(returnPane.current.pane);
       setTerminalTree(false);

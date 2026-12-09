@@ -259,342 +259,114 @@
     ]
   },
   "manifest": {
-    "anyOf": [
-      {
-        "type": "object",
-        "properties": {
-          "run": {
+    "type": "object",
+    "maxProperties": 64,
+    "propertyNames": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_.-]+$"
+    },
+    "description": "A dictionary of named APP configurations. Each entry contains runner settings and optional APP option declarations.",
+    "additionalProperties": {
+      "type": "object",
+      "required": [
+        "settings"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "settings": {
+          "type": "object"
+        },
+        "options": {
+          "type": "object",
+          "maxProperties": 256,
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.-]+$"
+          },
+          "additionalProperties": {
             "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ],
             "properties": {
               "type": {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9_-]{0,63}$"
-              },
-              "settings": {
-                "type": "object",
-                "description": "Settings and application features declared by this runner."
-              }
-            },
-            "required": [
-              "type",
-              "settings"
-            ],
-            "additionalProperties": false
-          },
-          "executors": {
-            "type": "object",
-            "properties": {
-              "mode": {
                 "enum": [
-                  "oneShot",
-                  "persistent"
+                  "text",
+                  "enum"
                 ]
               },
-              "poolSize": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 20
+              "label": {
+                "type": "string"
               },
-              "maxLifetimeMs": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 2147483647
+              "secret": {
+                "type": "boolean"
               },
-              "idleTimeoutMs": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 2147483647
+              "required": {
+                "type": "boolean"
+              },
+              "values": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string"
+                }
+              },
+              "default": {
+                "type": "string"
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "enum"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "values": {}
                   },
-                  {
-                    "type": "null"
+                  "required": [
+                    "values"
+                  ]
+                },
+                "else": {
+                  "properties": {
+                    "values": false
                   }
-                ]
-              },
-              "maxRestarts": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 10
-              }
-            },
-            "required": [
-              "mode"
-            ],
-            "additionalProperties": false
-          },
-          "subscriptions": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "node": {
-                  "anyOf": [
-                    {
-                      "anyOf": [
-                        {
-                          "type": "boolean"
-                        },
-                        {
-                          "type": "string",
-                          "pattern": "^!?(?:@|(?:~|[A-Za-z0-9_-]+|\\.|\\.\\.(?:/\\.\\.)*)(?:/(?:\\*{1,2}|&))?)$"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "array",
-                      "items": {
-                        "anyOf": [
-                          {
-                            "type": "boolean"
-                          },
-                          {
-                            "type": "string",
-                            "pattern": "^!?(?:@|(?:~|[A-Za-z0-9_-]+|\\.|\\.\\.(?:/\\.\\.)*)(?:/(?:\\*{1,2}|&))?)$"
-                          }
-                        ]
-                      }
-                    }
-                  ]
-                },
-                "nodeType": {
-                  "anyOf": [
-                    {
-                      "enum": [
-                        "workspace",
-                        "team",
-                        "user",
-                        "app",
-                        "profile",
-                        "client"
-                      ]
-                    },
-                    {
-                      "type": "array",
-                      "items": {
-                        "enum": [
-                          "workspace",
-                          "team",
-                          "user",
-                          "app",
-                          "profile",
-                          "client"
-                        ]
-                      }
-                    }
-                  ]
-                },
-                "caughtBy": {
-                  "anyOf": [
-                    {
-                      "anyOf": [
-                        {
-                          "type": "boolean"
-                        },
-                        {
-                          "type": "string",
-                          "pattern": "^!?(?:@|(?:~|[A-Za-z0-9_-]+|\\.|\\.\\.(?:/\\.\\.)*)(?:/(?:\\*{1,2}|&))?)$"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "array",
-                      "items": {
-                        "anyOf": [
-                          {
-                            "type": "boolean"
-                          },
-                          {
-                            "type": "string",
-                            "pattern": "^!?(?:@|(?:~|[A-Za-z0-9_-]+|\\.|\\.\\.(?:/\\.\\.)*)(?:/(?:\\*{1,2}|&))?)$"
-                          }
-                        ]
-                      }
-                    }
-                  ]
-                },
-                "events": {
-                  "anyOf": [
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "type": "string",
-                      "pattern": "^(?:(?:[\\w$-]+|\\*)\\.)*(?:[\\w$-]+|\\*{1,2})$"
-                    },
-                    {
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "pattern": "^(?:(?:[\\w$-]+|\\*)\\.)*(?:[\\w$-]+|\\*{1,2})$"
-                      }
-                    },
-                    {
-                      "type": "object",
-                      "propertyNames": {
-                        "type": "string",
-                        "pattern": "^(?:(?:[\\w$-]+|\\*)\\.)*(?:[\\w$-]+|\\*{1,2})$"
-                      },
-                      "additionalProperties": {
-                        "anyOf": [
-                          {
-                            "anyOf": [
-                              {
-                                "const": "*"
-                              },
-                              {
-                                "anyOf": [
-                                  {
-                                    "type": "boolean"
-                                  },
-                                  {
-                                    "type": "object"
-                                  }
-                                ]
-                              }
-                            ]
-                          },
-                          {
-                            "type": "array",
-                            "items": {
-                              "anyOf": [
-                                {
-                                  "const": "*"
-                                },
-                                {
-                                  "anyOf": [
-                                    {
-                                      "type": "boolean"
-                                    },
-                                    {
-                                      "type": "object"
-                                    }
-                                  ]
-                                }
-                              ]
-                            }
-                          }
-                        ]
-                      }
-                    }
-                  ]
-                },
-                "description": {
-                  "type": "string"
-                },
-                "enabled": {
-                  "type": "boolean"
-                },
-                "priority": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                },
-                "canEvict": {
-                  "type": "boolean"
-                },
-                "deny": {
-                  "type": "boolean"
                 }
               },
-              "required": [],
-              "additionalProperties": false
-            },
-            "maxItems": 512
-          }
-        },
-        "required": [
-          "run",
-          "executors"
-        ],
-        "additionalProperties": false
-      },
-      {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "run"
-        ],
-        "properties": {
-          "options": {
-            "type": "object",
-            "maxProperties": 256,
-            "propertyNames": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.-]+$"
-            },
-            "additionalProperties": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "type"
-              ],
-              "properties": {
-                "type": {
-                  "enum": [
-                    "text",
-                    "enum"
+              {
+                "if": {
+                  "properties": {
+                    "secret": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "secret"
                   ]
                 },
-                "label": {
-                  "type": "string"
-                },
-                "secret": {
-                  "type": "boolean"
-                },
-                "required": {
-                  "type": "boolean"
-                },
-                "values": {
-                  "type": "array",
-                  "minItems": 1,
-                  "uniqueItems": true,
-                  "items": {
-                    "type": "string"
+                "then": {
+                  "properties": {
+                    "default": false
                   }
-                },
-                "default": {
-                  "type": "string"
                 }
               }
-            }
+            ]
           },
-          "run": {
-            "type": "object",
-            "maxProperties": 64,
-            "propertyNames": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.-]+$"
-            },
-            "additionalProperties": {
-              "type": "object",
-              "required": [
-                "settings",
-                "executors"
-              ],
-              "properties": {
-                "settings": {
-                  "type": "object"
-                },
-                "executors": {
-                  "type": "object"
-                },
-                "templateData": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "subscriptions": {
-            "type": "array"
-          }
+          "description": "APP option declarations. Enum options require values, and their default must be one of those values. Secret options cannot have defaults. Save actual values through $.app.options.set."
         }
       }
-    ]
+    }
   },
   "scope": {
     "type": "array",

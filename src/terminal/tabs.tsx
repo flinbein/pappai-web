@@ -8,7 +8,7 @@ import {restoreTerminal, type SavedTerminal} from './drawer-state';
 import {canOpenTerminalPictureInPicture, openTerminalPictureInPicture} from './picture-in-picture';
 import {rememberTheme, savedTheme, themeStyle, type ThemeName} from './themes';
 import {LaunchForm} from './launch-form';
-import {activeTerminalPort, connectTerminalWindow, legacyTerminalWorkerId} from '../panel/shared-client';
+import {activeTerminalPort, connectTerminalWindow} from '../panel/shared-client';
 import type {TerminalEntry, TerminalEvent, TerminalRequest, TerminalState} from './protocol';
 import {call, errorMessage, type DirectoryNode} from '../panel/api';
 import type {CliAction,TerminalStart} from './launch-input';
@@ -78,7 +78,7 @@ interface Props {
   drawerRequested: boolean;
   narrow: boolean;
   cliVisible: boolean;
-  legacy: boolean;
+  terminalRoute: boolean;
   slot?: {action: CliAction; element: HTMLElement; entryKey: string};
   canChooseSandbox: boolean;
   fileRequest?: FileTerminalRequest;
@@ -99,7 +99,7 @@ function readSaved(key: string): SavedTerminal | undefined {
   } catch { /* Storage is optional. */ }
 }
 
-export default function TerminalTabs({nodes, user, sidebar, drawer, drawerRequested, narrow, cliVisible, legacy, slot, fileRequest, onFileRequestHandled,
+export default function TerminalTabs({nodes, user, sidebar, drawer, drawerRequested, narrow, cliVisible, terminalRoute, slot, fileRequest, onFileRequestHandled,
   canChooseSandbox, onNavigateToTerminal, onNewCommand, onShowTree, onHide, feedback, routeKey, navigationIntent}: Props) {
   const sharedPort = activeTerminalPort();
   const [localPort,setLocalPort] = useState<MessagePort>();
@@ -123,7 +123,6 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
     return () => {window.removeEventListener('pagehide',dispose); dispose();};
   },[sharedPort]);
   const storageKey = 'pappai.terminal.drawer.' + user;
-  const [pageId] = useState(() => crypto.randomUUID());
   const [worker, setWorker] = useState<string>();
   const [tabs, setTabs] = useState<TerminalTab[]>([]);
   const [selected, setSelected] = useState<number>();
@@ -294,9 +293,9 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
     if (!worker || restored) return;
     const id = restoreTerminal(readSaved(storageKey),worker,tabs);
     setSelected(id);
-    if (legacy && id === undefined) setLaunchVisible(true);
+    if (terminalRoute && id === undefined) setLaunchVisible(true);
     setRestored(true);
-  }, [worker, restored, tabs, storageKey, legacy]);
+  }, [worker, restored, tabs, storageKey, terminalRoute]);
 
   useLayoutEffect(() => {
     if (!restored) return;
@@ -320,8 +319,7 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
           ...entry, group:entry.cli ? groupId(entry.cli) : undefined,
         }));
         setTabs(incoming);
-        if (event.worker) setWorker(event.worker);
-        else if (port && !worker) void legacyTerminalWorkerId(port).then(id => setWorker(id ?? pageId));
+        setWorker(event.worker);
       }
     };
   });

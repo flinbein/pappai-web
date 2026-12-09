@@ -168,6 +168,12 @@ dialog::backdrop { background: #142b3b70; }
 .overview-row-icon { color:var(--blue); justify-self:center; }
 .overview-value { text-align:right; color:var(--muted); font-size:.88rem; }
 .overview-row > div .overview-value { grid-column:3/5; }
+.overview-executors { padding:.28rem .3rem; }
+.overview-executors-heading { display:grid; grid-template-columns:1.2rem 1fr auto; align-items:center; gap:.35rem; min-height:1.64rem; }
+.overview-executor-values,.overview-executors > p { margin:.25rem 0 0 1.55rem; }
+.overview-executor-values > div { display:flex; justify-content:space-between; gap:.5rem; }
+.overview-executor-values dd { margin:0; }
+.overview-executors > p { color:var(--muted); font-size:.88rem; }
 .overview-node-link { text-underline-offset:.14rem; }
 .overview-link-arrow { vertical-align:middle; }
 .overview-node-table,.overview-environment { width:100%; border-collapse:collapse; text-align:left; margin-bottom:1rem; }

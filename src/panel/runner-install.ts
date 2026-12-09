@@ -27,8 +27,7 @@ export function prepareCommand(operation: Operation, type: 'npm' | 'git', name: 
   if (!runnerName.test(name) || !source || args.some(arg => /[\x00-\x1f\x7f]/.test(arg))) {
     throw Error('Enter a valid installation name and source.');
   }
-  const quote = (arg: string) => "'" + arg.replaceAll("'", "'\\''") + "'";
-  return ['node', '/opt/pappai/scripts/prepare-runner.mjs', ...args.map(quote)].join(' ');
+  return ['node', '/opt/pappai/scripts/prepare-runner.mjs', ...args];
 }
 
 // PTY frames and UTF-8 characters may split anywhere. Keep only the final logical

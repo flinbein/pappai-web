@@ -13,7 +13,7 @@ interface Job {
   name: string;
   method: string;
   version: string;
-  command?: string;
+  argv?: string[];
 }
 type Phase = 'preparing' | 'calling' | 'prepare-failed' | 'call-failed' | 'done';
 
@@ -22,7 +22,7 @@ function InstallerTerminal({job, ready, failed}: {job: Job; ready: (entrypoint: 
   useLayoutEffect(() => {
     const result = installerResult();
     try {
-      const session = openTerminal(host.current!, 14, job.command!, false, {
+      const session = openTerminal(host.current!, 14, {installerArgv:job.argv!}, false, {
         started() {}, title() {}, modifiers() {}, paste() {},
         copy() {
           const selection = session.term.getSelection();
@@ -144,7 +144,7 @@ export default function RunnerInstaller({node, catalog, changed}: InstallerProps
       if (nameFromEntrypoint(spec) !== name) throw Error('Use an entrypoint under the selected installation directory.');
       entrypoint = spec;
     }
-    if (!entrypoint && type !== 'custom') task.command = prepareCommand(selected ? 'update' : 'add', type, name, spec, ref.trim());
+    if (!entrypoint && type !== 'custom') task.argv = prepareCommand(selected ? 'update' : 'add', type, name, spec, ref.trim());
     setMessage('');
     setPath('');
     setPhase('preparing');
@@ -192,7 +192,7 @@ export default function RunnerInstaller({node, catalog, changed}: InstallerProps
     {!job && existing && canRemove && <button type="button" className="secondary" disabled={removing}
       onClick={() => void removeRunner()}>Remove runner</button>}
     {removed && <p role="status">{removed}</p>}
-    {job?.command && <InstallerTerminal job={job} ready={ready} failed={failed} />}
+    {job?.argv && <InstallerTerminal job={job} ready={ready} failed={failed} />}
     {job && <>
       <p id="runner-status" role="status">{status}</p>
       {path && <p>Entrypoint <code>{path}</code></p>}

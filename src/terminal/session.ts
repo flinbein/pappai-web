@@ -24,7 +24,7 @@ type SessionEvents = {
 
 export const defaultFontSize = 16;
 
-export function openTerminal(screen: HTMLElement, fontSize: number, command: string | TerminalStart | SharedScreen, sandbox: boolean, events: SessionEvents) {
+export function openTerminal(screen: HTMLElement, fontSize: number, command: TerminalStart | SharedScreen | {installerArgv:string[]}, sandbox: boolean, events: SessionEvents) {
   const term = new Terminal({
     allowProposedApi: true, cursorBlink: true, fontSize, fontFamily: 'monospace', scrollback: 3000,
     theme: {background: '#12191b', foreground: '#e5eeec', selectionBackground: '#387466'},
@@ -34,10 +34,10 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: str
   term.open(screen);
   term.loadAddon(new ImageAddon());
   term.loadAddon(new WebLinksAddon());
-  const shared = typeof command === 'object' && 'port' in command ? bindSharedScreen(screen,term,fit,command) : undefined;
+  const shared = 'port' in command ? bindSharedScreen(screen,term,fit,command) : undefined;
   function openSocket() {
     const port = activeTerminalPort();
-    if (typeof command === 'string' && port) return openInstallerSocket(port);
+    if ('installerArgv' in command && port) return openInstallerSocket(port);
     const url = new URL('/api/ws/terminal', location.href);
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     url.searchParams.set('start','manual');
@@ -46,7 +46,8 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: str
     socket.binaryType = 'arraybuffer';
     return socket;
   }
-  const launch = typeof command==='object' && !('port' in command)?command:undefined;
+  const launch:TerminalStart|undefined = 'port' in command ? undefined :
+    'installerArgv' in command ? {argv:command.installerArgv,env:{}} : command;
   const files=launch && fileTransfers(launch,message=>term.writeln(message),browserDownload);
   const socket = shared ? undefined : openSocket();
   const encoder = new TextEncoder();
@@ -129,11 +130,10 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: str
   });
   observer.observe(screen);
   resize();
-  if (socket) socket.onopen = () => {
+  if (socket && launch) socket.onopen = () => {
     const dimensions = {cols: term.cols, rows: term.rows};
     lastSize = JSON.stringify(dimensions);
-    const start = typeof command === 'string' ? {command} : 'port' in command ? {} : launchPayload(command);
-    socket.send(JSON.stringify({...start, ...dimensions, ...(launch && 'cli' in launch && launch.cli.mode!=='pipe' && {sixel:true})}));
+    socket.send(JSON.stringify({...launchPayload(launch), ...dimensions, ...('cli' in launch && launch.cli.mode!=='pipe' && {sixel:true})}));
   };
   function finish(result: TerminalEnd) {
     if (finished) return;

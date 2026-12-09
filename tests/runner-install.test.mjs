@@ -22,9 +22,10 @@ test('installation names from versioned packages, repositories and custom paths'
   }
 });
 
-test('terminal command keeps each installer argument in a separate quoted word', () => {
-  assert.equal(prepareCommand('update', 'git', 'codex', "https://host/it's a repo", 'release candidate'),
-    "node /opt/pappai/scripts/prepare-runner.mjs 'update' 'git' 'codex' 'https://host/it'\\''s a repo' 'release candidate'");
+test('terminal launch keeps each installer argument intact in argv', () => {
+  assert.deepEqual(prepareCommand('update', 'git', 'codex', "https://host/it's a repo", 'release candidate'),[
+    'node','/opt/pappai/scripts/prepare-runner.mjs','update','git','codex',"https://host/it's a repo",'release candidate',
+  ]);
   assert.throws(() => prepareCommand('add', 'npm', 'codex', 'a\nb', ''));
 });
 

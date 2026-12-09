@@ -33,8 +33,8 @@
     send(text) {
       const msg = JSON.parse(text);
       if (this.terminal) {
-        if (msg.command) {
-          commands.push(msg.command);
+        if (msg.argv) {
+          commands.push(msg.argv);
           this.emit({started:true, program:'node'});
         }
         return;
@@ -109,7 +109,7 @@
     fill('#runner-name', 'demo');
     await click('#register-runner [type=submit]');
     await wait(() => commands.length === 1, 'start');
-    assert(commands[0].includes("'add' 'npm' 'demo'"), 'installer argv');
+    assert(JSON.stringify(commands[0].slice(2, 5)) === '["add","npm","demo"]', 'installer argv');
     await click(link('disable'));
     await awaitEl('#method-call');
     terminals[0].emit('Preparing\r\nPAPPAI_RES');
@@ -130,7 +130,7 @@
     await wait(() => el('#runner-source')?.value === 'pappai-runner-demo@latest', 'saved source');
     await click('#register-runner [type=submit]');
     await wait(() => commands.length === 2, 'start update');
-    assert(commands[1].includes("'update' 'npm' 'demo'"), 'update argv');
+    assert(JSON.stringify(commands[1].slice(2, 5)) === '["update","npm","demo"]', 'update argv');
     terminals[1].emit('PAPPAI_RESULT ' + JSON.stringify({entrypoint:newPath}) + '\r\n');
     terminals[1].emit({exitCode:0});
     await status('demo restarted.');

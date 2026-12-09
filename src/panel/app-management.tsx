@@ -1,4 +1,4 @@
-import { AppConfiguration } from './app-configuration';
+import { AppConfiguration, optionsNeedingAttention } from './app-configuration';
 import type { Options } from './app-configuration';
 import type { DirectoryNode } from './api';
 import { NodeActionLink } from './node-action-link';
@@ -19,7 +19,7 @@ interface Props {
 }
 
 export function AppManagement({id,nodes,navigation,revision,templates,options,summary,manifest,saved}: Props) {
-  const count = options && Object.values(options).filter(field => field.declared && (field.invalid || field.required && !field.set)).length;
+  const count = options && optionsNeedingAttention(options);
   const configuration = summary?.selected?.configuration;
   const origin = configuration && manifest?.templates?.[configuration];
   const templatePath = (template: Template) => ['template',encodeURIComponent(template.runner),encodeURIComponent(template.template)].join('/');

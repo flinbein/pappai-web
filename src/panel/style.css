@@ -167,6 +167,8 @@ dialog::backdrop { background: #142b3b70; }
 .overview-row > .action-link:hover, .overview-row > .action-link[aria-current] { background:var(--light); }
 .overview-row-icon { color:var(--blue); justify-self:center; }
 .overview-value { text-align:right; color:var(--muted); font-size:.88rem; }
+.overview-option-alert { color:#8a5708; }
+.overview-option-alert svg { vertical-align:middle; margin-inline-end:.25rem; }
 .overview-row > div .overview-value { grid-column:3/5; }
 .overview-executors { padding:.28rem .3rem; }
 .overview-executors-heading { display:grid; grid-template-columns:1.2rem 1fr auto; align-items:center; gap:.35rem; min-height:1.64rem; }

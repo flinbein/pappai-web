@@ -8,6 +8,9 @@ export interface Option {
   declared:boolean; required:boolean; set:boolean; secret:boolean; invalid:boolean;
 }
 export type Options=Record<string,Option>;
+export function optionsNeedingAttention(options: Options) {
+  return Object.values(options).filter(field => field.declared && (field.invalid || field.required && !field.set)).length;
+}
 export async function preferTemplateRunner(id:string,runner:string) {
   const [{pairs},{selected}]=await Promise.all([call<{pairs:Pair[]}>(id,'$.app.runnerConfiguration.list'),
     call<{selected:Pair|null}>(id,'$.app.runnerConfiguration.get')]);

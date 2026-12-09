@@ -1,11 +1,11 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Crosshair, Link2, ListTree, Mail, MessagesSquare, Plug, ScrollText, Server, Settings, ShieldCheck, Terminal, UserRound } from 'lucide-react';
+import { Crosshair, Link2, ListTree, Mail, MessagesSquare, Plug, ScrollText, Server, Settings, ShieldCheck, SlidersHorizontal, Terminal, TriangleAlert, UserRound } from 'lucide-react';
 import { call, errorMessage, formatJSON, streamed, supports } from './api';
 import type { DirectoryNode, Status } from './api';
 import { Action, Dialog, useMounted } from './controls';
 import { snapshotReader } from './refresh-snapshot';
 import { usePappaiEvent } from './use-pappai-event';
-import {OptionsEditor,type Options} from './app-configuration';
+import {OptionsEditor,optionsNeedingAttention,type Options} from './app-configuration';
 import {ManifestEditor,type Template} from './app-manifest';
 import {manifestInputSchema} from './schema-contracts';
 import {propsOf} from './schema-draft';
@@ -80,6 +80,8 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
   const [templates,setTemplates]=useState<Template[]>([]);
   const [options,setOptions]=useState<Options>();
   const [optionsError,setOptionsError]=useState('');
+  const optionIssues = options ? optionsNeedingAttention(options) : 0;
+  const optionCount = options && Object.keys(options).length;
   useEffect(()=>{
     if(!manageApp) return;
     let active=true;
@@ -282,6 +284,10 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
         {type==='membership' && <OverviewRow icon={Crosshair} label="Target" value={target ? <OverviewNodeLink node={target} choose={chooseNode}/> : 'Unavailable'}/>}
         {manageApp && executors?.type === 'method' && <OverviewExecutors key={executors.version} id={id} version={executors.version}/>}
         {manageApp && <OverviewRow {...{navigation}} icon={Settings} label="Configuration" path="configuration" value={overview.app?.selected?.runner}/>}
+        {manageApp && <OverviewRow {...{navigation}} icon={SlidersHorizontal} label="Options" path="options"
+          value={optionIssues > 0
+            ? <span className="overview-option-alert"><TriangleAlert size={14} aria-hidden="true"/>{optionIssues} {optionIssues === 1 ? 'needs' : 'need'} attention</span>
+            : optionCount === undefined ? undefined : optionCount + (optionCount === 1 ? ' option' : ' options')}/>}
         {manageApp && <OverviewRow icon={UserRound} label="Authorization profile" value={profile
           ? <OverviewNodeLink node={profile} choose={chooseNode}/> : overview.app?.profile ? 'Unavailable' : overview.app && 'Unassigned'}/>}
         {manageProfile && <OverviewRow {...{navigation}} icon={Crosshair} label="Scope" id="show-profile" path="profile"

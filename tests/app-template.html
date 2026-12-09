@@ -14,6 +14,7 @@ const form={elements:[
   {type:'env',key:'env',label:'Environment'}
 ],formData:{enabled:false,group:{},env:{TOKEN:'literal'}},schema:{type:'object'}};
 const calls=[];
+const options={TOKEN:{secret:true,declared:true,set:true},MODE:{declared:true,required:true,set:false}};
 let executorResult={snapshot:{active:5,slots:{busy:3,limit:8},queue:{pending:4,limit:100}}};
 class Socket {
   static OPEN=1; readyState=0;
@@ -27,7 +28,7 @@ class Socket {
     if(method==='files.list')result={path:'/',entries:[{name:'tmp',type:'directory'},{name:'configs',type:'directory'},{name:'demo.json',type:'file'},{name:'readme',type:'file'}]};
     if(method==='call'){
       const results={
-        '$.app.options.get':{options:{TOKEN:{secret:true,declared:true,set:true},MODE:{declared:true,required:true,set:false}}},
+        '$.app.options.get':{options},
         '$.app.runnerConfiguration.list':{pairs:[]},'$.app.runnerConfiguration.get':{selected:null},
         '$.app.manifest.get':{manifest:{worker:{settings:{}}}},'$.user.env.list':{env:{HOME:'/tmp'}},
         '$.app.manifest.template.list':templates,'$.app.manifest.template.createForm':form,
@@ -35,6 +36,10 @@ class Socket {
         '$.app.executors.get':executorResult,
         '$.lifecycle.get':{status:'stopped'},
       };result=results[params.method]??{};
+      if(params.method==='$.app.options.update') {
+        for(const [key,value] of Object.entries(params.data.set)) Object.assign(options[key],{value,set:true,invalid:false});
+        for(const key of params.data.remove) Object.assign(options[key],{set:false});
+      }
     }
     queueMicrotask(()=>this.onmessage?.({data:JSON.stringify({id,jsonrpc:'2.0',result})}));
   }
@@ -84,7 +89,7 @@ try {
     equal(el('#app-start').disabled,false);
   }
   await openConfiguration();
-  await wait(()=>el('[data-action="options"]')?.textContent==='Options (1)','option count');
+  await wait(()=>el('#app-management [data-action="options"]')?.textContent==='Options (1)','configuration options link');
   if(window.desktopFixture) {
     el('[aria-label="Edit manifest"]').click();
     await wait(()=>el('.manifest-editor .schema-group summary')?.textContent.includes('worker'),'manifest form');
@@ -115,10 +120,12 @@ try {
   await chooseManifest('manifest/file');
   await wait(()=>find('demo.json'),'file browser');equal(matches('files.list').map(p=>p.path),['/']);
   equal(Boolean(find('tmp /')||find('readme')),false);find('demo.json').click();await wait(()=>label('Manifest file').value==='/demo.json','selected file');
-  await openConfiguration();
-  el('[data-action="options"]').click();await wait(()=>el('#app-options'),'options');
+  const shortcut=await wait(()=>el('#node-content [data-action="options"]'),'direct options link');
+  equal(shortcut.querySelector('.overview-value').textContent,'1 needs attention');
+  shortcut.click();await wait(()=>el('#app-options'),'options');
   find('Clear value').click();edit(label('MODE'),'public');(await wait(()=>!find('Save changes').disabled && find('Save changes'),'edited options')).click();
   await wait(()=>matches('$.app.options.update').length,'atomic update');equal(matches('$.app.options.update')[0].data,{set:{MODE:'public'},remove:['TOKEN']});
+  await wait(()=>shortcut.querySelector('.overview-value').textContent==='2 options','overview count after save');
   }
   el('output').textContent='pass';
 } catch(e){el('output').textContent=e.stack;}finally{await nativeFetch('/test-finished');}

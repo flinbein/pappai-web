@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ReactNode } from 'react';
 import { ArrowUpRight, Check, ChevronRight, Copy, Layers, Play, RotateCw, Square } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { call, errorMessage, statusLabel } from './api';
+import { call, errorMessage } from './api';
 import type { Catalog, DirectoryNode, Status } from './api';
 import type { ManifestSource } from './app-manifest';
 import { Action, useMounted } from './controls';
@@ -10,7 +10,7 @@ import type { Feedback } from './controls';
 import { NodeActionLink } from './node-action-link';
 import type { NodeNavigation } from './node-action-link';
 import { snapshotReader } from './refresh-snapshot';
-import { TreeNodeIcon } from './tree-node-icon';
+import { NodeStatusMark, nodeStatusLabel, TreeNodeIcon } from './tree-node-icon';
 import { usePappaiEvent } from './use-pappai-event';
 
 interface Pair { configuration: string; runner: string }
@@ -95,12 +95,11 @@ export function OverviewHeading({node, status, warning, start, stop, restart, fe
 }) {
   const [copied, setCopied] = useState(false);
   const enabledLabel = ['user', 'client', 'profile', 'membership'].includes(node.type);
-  const statusText = enabledLabel && status === 'working' ? 'Enabled'
-    : enabledLabel && status === 'stopped' ? 'Disabled' : status && statusLabel[status];
+  const statusText = nodeStatusLabel(node.type, status);
   return <>
     <div className="overview-heading">
       <span id="node-type" className="overview-emblem" role="img" aria-label={node.type.toUpperCase()} title={node.type.toUpperCase()}>
-        <TreeNodeIcon type={node.type} status={status}/>
+        <TreeNodeIcon type={node.type}/>
       </span>
       <div className="overview-identity">
         <h1 id="node-name">{node.name}</h1>
@@ -111,17 +110,17 @@ export function OverviewHeading({node, status, warning, start, stop, restart, fe
             setCopied(true);
           }}>{copied ? <Check size={16} aria-hidden="true"/> : <Copy size={16} aria-hidden="true"/>}</Action>
         </div>
-        {(status || start || stop || restart) && <div className="overview-identity-line">
-          {statusText && <span id="node-status" data-state={status}><span className="overview-status-dot" aria-hidden="true"/>
+        {(status || start) && <div className="overview-lifecycle" data-state={status} role="group" aria-label="Lifecycle">
+          {status && statusText && <span id="node-status" data-state={status}><NodeStatusMark status={status}/>
             <span id={node.type === 'app' ? 'app-status' : undefined}>{statusText}</span></span>}
           {start && status !== 'working' && status !== 'stopping' && <Action id={node.type === 'app' ? 'app-start' : 'lifecycle-start'} className="overview-icon-button"
             title={enabledLabel ? 'Enable' : 'Start'} aria-label={enabledLabel ? 'Enable' : 'Start'}
             feedback={feedback} run={start}><Play size={14} fill="currentColor" aria-hidden="true"/></Action>}
-          {stop && (status === 'working' || status === 'error') && <Action id={node.type === 'app' ? 'app-stop' : 'lifecycle-stop'} className="overview-icon-button overview-stop"
+          {stop && status === 'working' && <Action id={node.type === 'app' ? 'app-stop' : 'lifecycle-stop'} className="overview-icon-button overview-stop"
             title={enabledLabel ? 'Disable' : 'Stop'} aria-label={enabledLabel ? 'Disable' : 'Stop'}
             feedback={feedback} run={stop}><Square size={13} fill="currentColor" aria-hidden="true"/></Action>}
           {restart && status === 'working' && <Action id="app-restart" className="overview-icon-button" title="Restart" aria-label="Restart"
-            feedback={feedback} run={restart}><RotateCw size={16} aria-hidden="true"/></Action>}
+            feedback={feedback} run={restart}><RotateCw size={14} aria-hidden="true"/></Action>}
         </div>}
       </div>
     </div>

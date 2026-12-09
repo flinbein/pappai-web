@@ -333,7 +333,7 @@ html:has(.terminal-deck) { overscroll-behavior-x: none; }
 .terminal-output-confirmation>div { display:flex;gap:.45rem;flex-wrap:wrap; }
 .terminal-stop { position:absolute;z-index:4;right:.45rem;top:.35rem; }
 .terminal-tree-toolbar { margin:.4rem 0 0; }
-.terminal-tree-toolbar #new-terminal { color:#124d44; background:#e4efec; border-radius:.35rem; padding:.25rem .6rem; }
+.terminal-tree-toolbar #new-terminal { color:var(--selected-ink); background:var(--selected); border-radius:.35rem; padding:.25rem .6rem; }
 .terminal-tree-slot .terminal-tab-close { color:var(--muted); }
 .terminal-tree-slot .terminal-tab-title { max-width:none; }
 .terminal-tree-slot .terminal-tab-dot { justify-self:center; }
@@ -342,7 +342,7 @@ html:has(.terminal-deck) { overscroll-behavior-x: none; }
   display:flex; align-items:stretch; min-width:0; min-height:2rem; margin:.15rem 0; border-radius:.35rem;
   color:var(--ink); overflow:hidden;
 }
-.terminal-cli-form .terminal-tree-row[data-selected=true] { background:#d6e8e3; color:#124d44; box-shadow:none; }
+.terminal-cli-form .terminal-tree-row[data-selected=true] { background:var(--selected); color:var(--selected-ink); box-shadow:none; }
 .terminal-cli-form .terminal-tree button,.terminal-drawer-header button {
   border:0; background:none; color:inherit; font:inherit; cursor:pointer;
 }
@@ -369,13 +369,13 @@ html:has(.terminal-deck) { overscroll-behavior-x: none; }
 .drawer-terminal:fullscreen .terminal-drawer-header { display:none; }
 .drawer-terminal-content { display:flex; flex-direction:column; flex:1; min-height:0; overflow:hidden; }
 .drawer-terminal-content #terminal-launch { flex:1; }
-.terminal-cli-form { --launch-edge:var(--line); --launch-surface:#fff; }
+.terminal-cli-form { --launch-edge:var(--line); --launch-surface:var(--surface); }
 .terminal-cli-form .cli-launch-context { margin-bottom:.9rem; }
 .terminal-cli-form .cli-launch-context h2 { margin:0; }
 .terminal-cli-form .launch-fields { border:0; padding:0; margin:.85rem 0; min-width:0; }
 .terminal-cli-form .launch-fields legend { font-weight:550; }
 .terminal-cli-form .launch-rows button { justify-self:start; }
-.terminal-cli-form .launch-issues { margin:.85rem 0; color:#953224; }
+.terminal-cli-form .launch-issues { margin:.85rem 0; color:var(--danger); }
 .terminal-pip { margin:0; height:100dvh; display:flex; flex-direction:column; overflow:hidden;
   color:var(--term-fg,#e5eeec); background:var(--term-bg,#12191b); font:14px system-ui; }
 .terminal-pip-screen { flex:1; min-width:0; min-height:0; overflow:hidden; contain:size; }

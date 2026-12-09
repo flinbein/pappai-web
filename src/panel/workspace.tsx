@@ -20,6 +20,7 @@ import { WorkspaceTree } from './workspace-tree';
 import { compactSidebarWidth, readSidebarWidth, saveSidebarWidth, WorkspacePath, workspacePath, WorkspaceSplitter } from './workspace-sidebar';
 import { pruneMethodDrafts, pruneNodeDrafts } from './session-drafts';
 import { chatAction } from './chat-selection';
+import { ThemeSetting } from './theme-setting';
 
 type Pane = 'tree' | 'node' | 'action';
 const draftSweepInterval = 30 * 60 * 1000;
@@ -286,6 +287,7 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
         <summary aria-label={'Account ' + account}><span className="avatar" aria-hidden="true">{account?.slice(0,1).toUpperCase()}</span>
           <strong>{account}</strong><span className="chevron" aria-hidden="true">⌃</span></summary>
         <div className="account-items">
+          <ThemeSetting />
           <Link id="nav-rpc" to="/console" onClick={() => {navigationIntent.current++; setDrawerRequested(false);}}>Console</Link>
           <Action id="logout" feedback={feedback} run={signOut}>Sign out</Action>
         </div>

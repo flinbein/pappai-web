@@ -7,10 +7,10 @@
 .tree-entry { position: relative; display: flex; align-items: center; min-height: 2.25rem; min-width: 0; border-radius: .4rem; }
 .tree-entry { -webkit-touch-callout: none; }
 .tree-entry[data-selected=true]:not([data-drop-state]) {
-  background: #e1eaf6; color: #183651; box-shadow: inset 2px 0 #4a73ae;
+  background: var(--navigation-selected); color: var(--navigation-ink); box-shadow: inset 2px 0 var(--navigation-accent);
 }
 .tree-entry:not([data-selected=true], [data-drop-state]):has(> :is(button.tree-entry-disclosure, .tree-entry-name):hover) {
-  background: #e7edee;
+  background: var(--hover);
 }
 .tree-entry .tree-entry-disclosure,
 .tree-entry .tree-entry-name,

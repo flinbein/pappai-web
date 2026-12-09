@@ -1,4 +1,7 @@
-import type { DirectoryNode, NodeType } from './api';
+import type { ReactElement } from 'react';
+import { statusLabel } from './api';
+import type { DirectoryNode, NodeType, Status } from './api';
+import './node-status.css';
 
 const paths: Record<NodeType, string> = {
   workspace: 'm3 11 9-7 9 7M5 10v10h14V10m-9 10v-6h4v6',
@@ -10,8 +13,36 @@ const paths: Record<NodeType, string> = {
   membership: 'm10 14 4-4m-5 1-2 2a3 3 0 0 0 4 4l2-2m-2-6 2-2a3 3 0 0 1 4 4l-2 2',
 };
 
+const statusMarks: Record<Status, ReactElement> = {
+  working: <circle cx="6" cy="6" r="4.3" fill="currentColor"/>,
+  stopping: <circle cx="6" cy="6" r="4" fill="none" stroke="currentColor" strokeWidth="2"/>,
+  stopped: <path d="M2 2h8v8H2z" fill="currentColor"/>,
+  error: <path d="m2.8 2.8 6.4 6.4m0-6.4-6.4 6.4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>,
+};
+
+export function lifecycleStatus(type: NodeType, status: Status | undefined) {
+  return type === 'team' || type === 'workspace' ? undefined : status;
+}
+
+export function nodeStatusLabel(type: NodeType, status: Status | undefined) {
+  if (!status) return;
+  if (type !== 'app' && status === 'working') return 'Enabled';
+  if (type !== 'app' && status === 'stopped') return 'Disabled';
+  return statusLabel[status];
+}
+
+export function NodeStatusMark({ status }: { status: Status }) {
+  return <svg className="node-status-mark" data-state={status} aria-hidden="true" viewBox="0 0 12 12">
+    {statusMarks[status]}
+  </svg>;
+}
+
 export function TreeNodeIcon({ type, status }: Pick<DirectoryNode, 'type' | 'status'>) {
-  return <svg className="node-symbol" data-state={type === 'team' ? undefined : status} aria-hidden="true" viewBox="0 0 24 24">
+  const state = lifecycleStatus(type, status);
+  const symbol = <svg className="node-symbol" aria-hidden="true" viewBox="0 0 24 24">
     <path d={paths[type]}/>
   </svg>;
+  return state ? <span className="node-icon-with-status">
+    {symbol}<span className="node-icon-badge"><NodeStatusMark status={state}/></span>
+  </span> : symbol;
 }

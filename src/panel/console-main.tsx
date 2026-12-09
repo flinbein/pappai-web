@@ -6,6 +6,7 @@ import type { Session } from './api';
 import { Action, field, Form, Submit } from './controls';
 import type { Feedback } from './controls';
 import { DebugConsole } from './debug-console';
+import './theme';
 import './style.css';
 
 function recoveryCodeFromUrl() {

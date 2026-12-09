@@ -24,7 +24,7 @@ for (const [fixture, title, reducedMotion] of [
   ['cli', 'Terminal tree status indicators respect reduced motion', true],
   ['drawer-mobile','Two-finger terminal swipes reveal the tree and the original form'],
   ['runner', 'Workspace runner preparation survives navigation and retries registration without reinstalling'],
-  ['app-desktop','Desktop Custom JSON opens a usable Monaco editor with the manifest'],
+  ['app-desktop','Desktop Custom JSON keeps the manifest editor mounted while switching the workspace theme'],
   ['app-template','Manifest preview, hidden values, secret references, file listing and staged option changes'],
   ['catalog', 'Feature tree, mobile navigation, interface versions and TEAM permission modes'],
   ['tree', 'Tree actions, membership targets, USER recovery email and force deletion'],

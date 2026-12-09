@@ -25,7 +25,7 @@ import { chatCapabilities } from './chat-capabilities';
 import { chatAction, chatSession, defaultChat, lastChat, rememberChat } from './chat-selection';
 import type { Refresh } from './workspace';
 import { TreeActionDialog } from './tree-controls';
-import { TreeNodeIcon } from './tree-node-icon';
+import { lifecycleStatus, TreeNodeIcon } from './tree-node-icon';
 import { activeMemberships, manifestMissing, OverviewExecutors, OverviewHeading, OverviewMembershipTable, OverviewNodeLink,
   OverviewNodeTable, OverviewRow, permissionSummary, useOverview } from './node-overview';
 import { AgentSessions } from './agent-sessions';
@@ -72,7 +72,7 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
   const createChoices = catalog ? choices.filter(([kind]) => canCreate(kind, catalog)) : [];
   const [create, setCreate] = useState<typeof choices[number][0]>();
   const [creating, setCreating] = useState(false);
-  const lifecycle = type !== 'team' && supports(catalog, '$.lifecycle');
+  const lifecycle = type !== 'team' && type !== 'workspace' && supports(catalog, '$.lifecycle');
   const manageApp = supports(catalog, '$.app');
   const executors = catalog?.['$.app.executors.get'];
   const [revision,setRevision]=useState(0);
@@ -257,7 +257,7 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
 
   return <>
     <section id="node-content" className="node-column overview-column" aria-labelledby="node-name">
-      <OverviewHeading node={node} status={type === 'team' ? undefined : status} warning={warning} feedback={setError}
+      <OverviewHeading node={node} status={lifecycleStatus(type, status)} warning={warning} feedback={setError}
         start={lifecycle && catalog?.['$.lifecycle.start']?.type === 'method' ? async()=>{
           if (noManifest) chooseAction('configuration');
           else await changeLifecycle('start');

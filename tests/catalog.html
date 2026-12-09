@@ -12,6 +12,9 @@
     {id:'future',parentId:'~',type:'user',name:'Future'},
     {id:'agent',parentId:'~',type:'app',name:'Conversational node'},
     {id:'slow',parentId:'~',type:'app',name:'Slow agent'},
+    {id:'profile',parentId:'~',type:'profile',name:'Profile',status:'stopped'},
+    {id:'client',parentId:'user',type:'client',name:'Browser client',status:'working'},
+    {id:'failed-app',parentId:'~',type:'app',name:'Failed APP',status:'error'},
   ];
   const feature = (type, description, version = '1') => ({type,version,description,doc:description + ' manual'});
   const lifecycle = {
@@ -33,6 +36,7 @@
   };
   const catalogs = {
     '~': {}, team: children, future: {...lifecycle,'$.lifecycle':feature('document','Future lifecycle','100')},
+    profile:lifecycle, client:lifecycle, 'member-visible':lifecycle, 'failed-app':lifecycle,
     user: {...lifecycle, '$.memberships.list':feature('method','List effective membership nodes'),
       guide:feature('document','Guide'), 'guide.run':feature('method','Run query'),
       'guide.run.example':feature('document','Example request'), 'guide.changed':{...feature('event','Publication'),doc:[
@@ -106,9 +110,10 @@
         calls.push(params);
         if (params.method === 'agent.session.getHistory') result = {messages:[],hasMoreBefore:false,hasMoreAfter:false};
         if (params.method === 'agent.session.list') result = {sessions:['default']};
-        if (params.method === '$.lifecycle.get') result = {status:nodes[2].status};
+        const node = nodes.find(node => node.id === params.node);
+        if (params.method === '$.lifecycle.get') result = {status:node.status};
         if (params.method === '$.memberships.list') result = memberships;
-        if (params.method === '$.lifecycle.start') nodes[2].status = 'working';
+        if (params.method === '$.lifecycle.start') node.status = 'working';
         if (params.method === '$.children.createTeam') {
           result = {id:'created' + calls.length};
           nodes.push({...result,parentId:params.node,type:'team',name:params.data.name});
@@ -141,6 +146,10 @@
     await import('../src/panel/main.tsx');
     await click('#lifecycle-start');
     await text('#node-status','Enabled');
+    const userLifecycle = el('.overview-lifecycle[data-state=working]');
+    assert(userLifecycle?.querySelector('#lifecycle-stop[aria-label=Disable]')
+      && userLifecycle.querySelector('.node-status-mark[data-state=working]')
+      && !el('#node-type .node-status-mark'), 'USER status and controls share the lifecycle group');
     assert(el('.node-detail-placeholder'), 'workspace overview has no reserved detail pane');
     await text('[data-action="memberships"]','2 active');
     await click('[data-action="memberships"]');
@@ -314,7 +323,7 @@
     for (const mode of ['default']) {
       await click('[data-node=team]');
       await text('#node-id','team');
-      assert(!el('#node-status') && !el('#node-type [data-state]'), 'TEAM has a lifecycle indicator');
+      assert(!el('.overview-lifecycle') && !el('#node-type [data-state]'), 'TEAM has a lifecycle indicator');
       await click('[data-action="create/team"]');
       await wait(() => el('#node-tree-dialog[open]'), 'create popup');
       assert(!el('.action-column'), 'creation opened a third column');
@@ -348,6 +357,21 @@
     await text('#node-id','team');
     assert(location.pathname === '/nodes/team', 'late help navigated away from team');
     assert(!calls.some(call => call.method === 'agent.session.sendMessage'), 'recognition sent a real message');
+    if (!el('[data-node=member-visible]')) await click('[aria-label="Expand Team"]');
+    if (!el('[data-node=client]')) await click('[aria-label="Expand User"]');
+    for (const [id, state, label, action] of [
+      ['profile','stopped','Disabled','#lifecycle-start'],
+      ['client','working','Enabled','#lifecycle-stop'],
+      ['member-visible','working','Enabled','#lifecycle-stop'],
+      ['failed-app','error','Error','#app-start'],
+    ]) {
+      await click('[data-node='+id+']');
+      await text('#node-status', label);
+      await wait(() => el('.overview-lifecycle[data-state='+state+'] '+action), 'grouped lifecycle for '+id);
+      assert(el('.overview-lifecycle .node-status-mark[data-state='+state+']'), 'missing status mark for '+id);
+      assert(!el('#node-type .node-status-mark') && !el('.overview-lifecycle #app-restart'),
+        'unexpected status badge or restart for '+id);
+    }
     el('output').textContent = 'pass';
   } catch (error) { el('output').textContent = error.stack; }
   finally { await nativeFetch('/test-finished'); }

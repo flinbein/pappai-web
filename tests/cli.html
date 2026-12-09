@@ -107,10 +107,15 @@
     const cli = '.terminal-cli-form ';
     await wait(() => el(cli+'#terminal-command'),'CLI form');
     const cliInput = el(cli+'#terminal-command');
-    const beforeTheme = getComputedStyle(cliInput).backgroundColor;
+    const workspaceInput = document.createElement('input');
+    el('.terminal-cli-form').append(workspaceInput);
+    const workspaceBackground = getComputedStyle(workspaceInput).backgroundColor;
+    workspaceInput.remove();
+    assert(getComputedStyle(cliInput).backgroundColor === workspaceBackground,
+      'CLI fields follow the workspace appearance');
     all(cli+'.launch-themes button').find(button => button.textContent.includes('Catppuccin Latte')).click();
     await wait(() => el(cli+'.launch-themes summary').textContent.includes('Catppuccin Latte'),'CLI theme selection');
-    assert(getComputedStyle(cliInput).backgroundColor === beforeTheme && beforeTheme === 'rgb(255, 255, 255)',
+    assert(getComputedStyle(cliInput).backgroundColor === workspaceBackground,
       'CLI fields retain the standard RPC appearance when the terminal theme changes');
     all(cli+'.launch-themes button').find(button => button.textContent.includes('Pappai')).click();
     assert(!el('#start-admin-terminal') && el('.cli-launch-context').textContent.includes(profile.id),'action context');

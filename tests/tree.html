@@ -112,14 +112,19 @@
     branch.querySelector('button.disclosure').click();
     await wait(() => row('app'),'app row');
     const app = row('app');
-    const stoppedIcon = app.querySelector('svg.node-symbol[data-state=stopped]');
-    const stoppingIcon = row('stopping-app').querySelector('svg.node-symbol[data-state=stopping]');
+    const stoppedIcon = app.querySelector('svg.node-symbol');
+    const stoppingIcon = row('stopping-app').querySelector('svg.node-symbol');
     const membershipIcon = row('hidden-link').querySelector('svg.node-symbol');
     assert(stoppedIcon && stoppingIcon && membershipIcon, 'node types use SVG icons');
     assert(stoppedIcon.firstElementChild.getAttribute('d') !== membershipIcon.firstElementChild.getAttribute('d'),
       'APP and MEMBERSHIP use different pictograms');
-    assert(getComputedStyle(stoppedIcon).backgroundColor === 'rgba(0, 0, 0, 0)', 'stopped icon is unfilled');
-    assert(getComputedStyle(stoppingIcon).backgroundColor !== 'rgba(0, 0, 0, 0)', 'stopping icon is filled');
+    assert(getComputedStyle(stoppedIcon).color === getComputedStyle(stoppingIcon).color,
+      'type icons retain the same color across statuses');
+    assert(app.querySelector('.node-status-mark[data-state=stopped] path[fill="currentColor"]'),
+      'stopped uses a filled square');
+    assert(row('stopping-app').querySelector('.node-status-mark[data-state=stopping] circle[fill=none]'),
+      'stopping uses an outlined circle');
+    assert(!branch.querySelector('.node-status-mark'), 'TEAM has no status mark');
     const requestCount = requests.length;
     context('app');
     await wait(() => el('#node-tree-menu'),'instant menu');
@@ -127,11 +132,8 @@
       'opening menu requested capabilities');
     assert(!app.querySelector('.tree-more'),'obsolete menu trigger');
     await menuItem('Start');
-    await wait(() => app.querySelector('[data-state=working]'),'running icon');
-    const runningFill = getComputedStyle(app.querySelector('.node-symbol')).backgroundColor;
-    assert(runningFill !== 'rgba(0, 0, 0, 0)', 'running icon is filled');
-    assert(runningFill !== getComputedStyle(stoppingIcon).backgroundColor,
-      'running and stopping use different fills');
+    await wait(() => app.querySelector('.node-status-mark[data-state=working] circle[fill="currentColor"]'),
+      'running uses a filled circle');
     context('app');
     await menuItem('Restart');
     await wait(() => row('app')?.draggable,'restart finished');
@@ -184,8 +186,10 @@
     assert(location.pathname === '/nodes/app','membership creation changed selection');
     assert(calls.some(call => call.node === 'branch' && call.method === '$.children.createMembership' && call.data.target === 'app'),
       'drop did not use final modifiers');
-    const newMembershipIcon = row('link-app').querySelector('svg.node-symbol[data-state=stopped] path');
-    assert(newMembershipIcon?.getAttribute('d') === membershipIcon.firstElementChild.getAttribute('d'),
+    const newMembership = row('link-app');
+    const newMembershipIcon = newMembership.querySelector('svg.node-symbol path');
+    assert(newMembershipIcon?.getAttribute('d') === membershipIcon.firstElementChild.getAttribute('d')
+      && newMembership.querySelector('.node-status-mark[data-state=stopped]'),
       'membership icon or status missing');
     assert(!row('hidden-link').querySelector('.disclosure'),'hidden target could be expanded');
 

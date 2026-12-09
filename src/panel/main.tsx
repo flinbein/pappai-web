@@ -8,6 +8,7 @@ import { Action, field, Form, Submit } from './controls';
 import type { Feedback } from './controls';
 import { McpConsent } from './mcp-consent';
 import { Workspace } from './workspace';
+import './theme';
 import './style.css';
 
 function readRecoveryLink() {

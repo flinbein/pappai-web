@@ -94,9 +94,22 @@ try {
     el('[aria-label="Edit manifest"]').click();
     await wait(()=>el('.manifest-editor .schema-group summary')?.textContent.includes('worker'),'manifest form');
     (await wait(()=>find('JSON'),'JSON mode')).click();
-    await wait(()=>el('.json-editor .monaco-editor'),'desktop Monaco');
+    const editor=await wait(()=>el('.json-editor .monaco-editor'),'desktop Monaco');
     await wait(()=>el('.json-editor .view-lines')?.textContent.includes('worker'),'initial manifest JSON');
     if(el('.json-editor').getBoundingClientRect().height<100) throw Error('Editor has no usable height');
+    el('.account-menu summary').click();
+    const choice=label=>el('.theme-choices button[aria-label="'+label+'"]');
+    equal(choice('System').getAttribute('aria-pressed'),'true');
+    equal(document.documentElement.dataset.theme,matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+    choice('Dark').click();
+    await wait(()=>editor.classList.contains('vs-dark'),'live dark Monaco theme');
+    equal(localStorage.getItem('pappai.theme'),'dark');
+    equal(getComputedStyle(document.documentElement).colorScheme,'dark');
+    choice('Light').click();
+    await wait(()=>editor.classList.contains('vs'),'live light Monaco theme');
+    equal(getComputedStyle(document.documentElement).colorScheme,'light');
+    equal(el('.json-editor .monaco-editor')===editor,true);
+    equal(el('.json-editor .view-lines').textContent.includes('worker'),true);
   } else {
   await wait(()=>el('option[value="template/test/sample"]'),'template');
   await chooseManifest('template/test/sample');

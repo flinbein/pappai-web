@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, ReactNode } from 'react';
-import { call, errorMessage, statusLabel } from './api';
+import { call, errorMessage } from './api';
 import type { DirectoryNode } from './api';
 import { useMounted } from './controls';
 import type { Feedback } from './controls';
 import { commandRequest, deleteWarnings, NodeTreeMenu, transferLabels, treeActionChecks, TreeActionDialog, TreeHiddenToggle } from './tree-controls';
 import type { AllowedTreeAction, LifecycleCommand, NodeDialogAction } from './tree-controls';
 import {useTreeContextMenu} from './tree-menu';
-import {TreeNodeIcon} from './tree-node-icon';
+import {lifecycleStatus, nodeStatusLabel, TreeNodeIcon} from './tree-node-icon';
 import {TreeChevron} from './tree-chevron';
 import './tree-entry.css';
 import { transferMode, transferRequest } from './tree-actions';
@@ -251,7 +251,7 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
     const draggable = !busy;
     const hint = preview?.id === node.id ? preview : undefined;
     const selectedMenu = menu?.id === node.id && (trigger.current?.dataset.alias ?? undefined) === membership;
-    const nodeStatus = node.type !== 'team' && node.status && statusLabel[node.status];
+    const nodeStatus = nodeStatusLabel(node.type, lifecycleStatus(node.type, node.status));
     const statusId = 'tree-status-' + (membership ? membership + '-' : '') + node.id;
     return <li key={node.id}>
       <div className="tree-row tree-entry" draggable={draggable} data-membership-target={membership} data-hidden={hidden.has(node.id) || undefined}

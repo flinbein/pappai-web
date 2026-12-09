@@ -9,7 +9,7 @@
 .file-access-icon {flex:none}
 .file-access-modes {display:flex;gap:.2rem}
 .file-access-row button,.file-access-add {padding:.25rem .45rem}
-.file-access-row button[aria-pressed=true] {background:var(--blue);color:white;border-color:var(--blue)}
+.file-access-row button[aria-pressed=true] {background:var(--solid);color:var(--on-solid);border-color:var(--solid)}
 .file-access-add {justify-self:start}
 .file-access-suggestions {display:grid;gap:.35rem;border-top:1px solid var(--line);padding-top:.4rem;min-width:0}
 @media (pointer:coarse) {

@@ -16,7 +16,7 @@ const paths: Record<NodeType, string> = {
 const statusMarks: Record<Status, ReactElement> = {
   working: <circle cx="6" cy="6" r="4.3" fill="currentColor"/>,
   stopping: <circle cx="6" cy="6" r="4" fill="none" stroke="currentColor" strokeWidth="2"/>,
-  stopped: <path d="M2 2h8v8H2z" fill="currentColor"/>,
+  stopped: <rect x="2" y="2" width="8" height="8" fill="none" stroke="currentColor" strokeWidth="2"/>,
   error: <path d="m2.8 2.8 6.4 6.4m0-6.4-6.4 6.4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>,
 };
 

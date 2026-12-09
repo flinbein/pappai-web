@@ -13,9 +13,9 @@
   --node-badge-surface:var(--hover);
 }
 .node-status-mark,.node-icon-badge .node-status-mark {
-  display:block; flex:none; width:.6875rem; height:.6875rem; color:var(--muted);
+  display:block; flex:none; width:.6875rem; height:.6875rem; color:var(--status-stopped);
 }
-.node-status-mark[data-state=working] { color:var(--running); }
+.node-status-mark[data-state=working] { color:var(--status-running); }
 .node-status-mark[data-state=stopping] { color:var(--notice-ink); }
 .node-status-mark[data-state=error] { color:var(--stop); }
 

@@ -120,8 +120,8 @@
       'APP and MEMBERSHIP use different pictograms');
     assert(getComputedStyle(stoppedIcon).color === getComputedStyle(stoppingIcon).color,
       'type icons retain the same color across statuses');
-    assert(app.querySelector('.node-status-mark[data-state=stopped] path[fill="currentColor"]'),
-      'stopped uses a filled square');
+    assert(app.querySelector('.node-status-mark[data-state=stopped] rect[fill=none][stroke="currentColor"]'),
+      'stopped uses an outlined square');
     assert(row('stopping-app').querySelector('.node-status-mark[data-state=stopping] circle[fill=none]'),
       'stopping uses an outlined circle');
     assert(!branch.querySelector('.node-status-mark'), 'TEAM has no status mark');

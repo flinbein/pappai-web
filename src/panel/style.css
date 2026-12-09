@@ -18,6 +18,8 @@
   --stop: light-dark(#b32c38, #ff8e97);
   --running: light-dark(#1e6b50, #a0d8bc);
   --running-dot: light-dark(#2c8564, #78c39f);
+  --status-running: light-dark(#087c3e, #48bc78);
+  --status-stopped: light-dark(#637287, #99a2b3);
   --inactive: light-dark(#657185, #a2afbf);
   --inactive-bg: light-dark(#edf0ef, #303c40);
   --error-bg: light-dark(#f9ece8, #472e2c);

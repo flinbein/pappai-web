@@ -1,23 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { call, errorMessage, observePanelConnection, subscribePanelEvent, type Catalog } from './api';
 import { exact, withoutData, type Decision } from './chat-permissions';
+import { eventSession } from './chat-selection';
 import {
-  editableModelFields, effortsFor, modelCatalog, modelChange, modelContracts, modelFields, modelMethods, modelSnapshot,
+  editableModelFields, effortsFor, modelCatalog, modelChange, modelContracts, modelMethods, modelSnapshot,
   type ModelCatalog, type ModelChange, type ModelField, type ModelSnapshot,
 } from './chat-model-contract';
 import { useMounted } from './controls';
 import { snapshotReader } from './refresh-snapshot';
 
-export function useChatModel(id: string, catalog: Catalog, unavailable: boolean, permissionRevision: number, closeContext: () => void) {
-  const methods = useMemo(() => modelContracts(catalog), [catalog]);
+export function useChatModel(id: string, session: string, catalog: Catalog, unavailable: boolean, permissionRevision: number, closeContext: () => void) {
+  const methods = useMemo(() => modelContracts(catalog, session), [catalog, session]);
   const enabled = !unavailable && !!methods.get;
+  const target = useMemo(() => ({id, session, enabled, methods, permissionRevision}),
+    [id, session, enabled, methods, permissionRevision]);
   const mounted = useMounted();
   const [connection, setConnection] = useState<number | null>();
   const observed = useRef<number | null | undefined>(undefined);
   const scope = useRef(0);
   const writeRevision = useRef(0);
   const refresh = useRef<() => void>(() => {});
-  const [snapshot, setSnapshot] = useState<ModelSnapshot>();
+  const [saved, setSaved] = useState<{target: typeof target; snapshot: ModelSnapshot}>();
+  const snapshot = saved?.target === target ? saved.snapshot : undefined;
   const [options, setOptions] = useState<ModelCatalog>();
   const [setDecision, setSetDecision] = useState<Decision>();
   const [liveConnection, setLiveConnection] = useState<number>();
@@ -25,6 +29,11 @@ export function useChatModel(id: string, catalog: Catalog, unavailable: boolean,
   const [checked, setChecked] = useState<{key:string; allowed:boolean}>();
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState('');
+
+  useEffect(() => {
+    setDraft(undefined);
+    setIssue('');
+  }, [target]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -38,28 +47,31 @@ export function useChatModel(id: string, catalog: Catalog, unavailable: boolean,
     if (connection !== observed.current) return;
     const activeScope = ++scope.current;
     const active = () => scope.current === activeScope;
+    const {id, session, enabled, methods} = target;
     const {get, list, set} = methods;
+    setBusy(false);
     setLiveConnection(undefined);
     setSetDecision(undefined);
     setOptions(undefined);
     if (!enabled || !get) {
-      setSnapshot(undefined);
-      setDraft(undefined);
+      setSaved(undefined);
       return;
     }
     if (connection === null) return;
 
     const read = snapshotReader(async () => {
       const revision = writeRevision.current;
-      if (!await exact(id, modelMethods.get) || !active()) return {revision};
-      const result = await call(id, modelMethods.get, {}, get.version);
+      if (!await exact(id, modelMethods.get, {session}) || !active()) return {revision};
+      const result = await call(id, modelMethods.get, {session}, get.version);
       if (!get.output(result)) throw Error('The agent returned invalid model settings.');
       return {revision, snapshot:modelSnapshot(result)};
     }, result => {
-      if (active() && result.revision === writeRevision.current) setSnapshot(result.snapshot);
+      if (active() && result.revision === writeRevision.current) {
+        setSaved(result.snapshot && {target, snapshot:result.snapshot});
+      }
     });
     const refreshSettings = () => {
-      void read().catch(() => { if (active()) setSnapshot(undefined); });
+      void read().catch(() => { if (active()) setSaved(undefined); });
     };
     refresh.current = refreshSettings;
 
@@ -80,7 +92,7 @@ export function useChatModel(id: string, catalog: Catalog, unavailable: boolean,
         if (!active()) return;
         unsubscribe = subscribePanelEvent(
           {node:id, events:modelMethods.updated},
-          refreshSettings,
+          event => { if (eventSession(event.data, session)) refreshSettings(); },
           () => { if (active()) setLiveConnection(connection); },
           () => { if (active()) setLiveConnection(undefined); },
           connection,
@@ -95,23 +107,24 @@ export function useChatModel(id: string, catalog: Catalog, unavailable: boolean,
       unsubscribe?.();
       refresh.current = () => {};
     };
-  }, [id, methods, enabled, connection, permissionRevision]);
+  }, [target, connection]);
 
   const editable = useMemo(() => snapshot && options && methods.set && setDecision && setDecision !== 'denied' ?
     editableModelFields(snapshot, options, methods.set.input) : new Set<ModelField>(), [snapshot, options, setDecision, methods.set]);
-  const visible = enabled && snapshot && modelFields.some(field => Object.hasOwn(snapshot, field));
+  const visible = enabled && !!snapshot;
   const open = !!visible && !!draft && editable.size > 0;
   const nextModel = draft?.model ?? snapshot?.model;
   const nextEffort = draft?.effort ?? snapshot?.effort;
   const effortOptions = options && effortsFor(options, nextModel);
   const availableEfforts = effortOptions?.efforts ?? [];
   const change = open && snapshot && draft ? modelChange(snapshot, draft, editable) : {};
+  const data = {session, ...change};
   const incompatibleEffort = change.model !== undefined && effortOptions?.known &&
     typeof nextEffort === 'string' && !availableEfforts.includes(nextEffort);
   const valid = Object.keys(change).length > 0 && !!methods.set?.input(change) &&
-    (change.model === undefined || options?.models?.some(item => item.id === change.model)) &&
+    (change.model === undefined || options?.models.some(item => item.id === change.model)) &&
     !incompatibleEffort && (change.effort === undefined || availableEfforts.includes(change.effort));
-  const conditionalKey = valid && setDecision === 'dependsOnData' ? JSON.stringify(change) : '';
+  const conditionalKey = valid && setDecision === 'dependsOnData' ? JSON.stringify(data) : '';
 
   useEffect(() => {
     setChecked(undefined);
@@ -137,24 +150,17 @@ export function useChatModel(id: string, catalog: Catalog, unavailable: boolean,
     setIssue('');
     const activeScope = scope.current;
     try {
-      const result = await call(id, modelMethods.set, change, methods.set.version);
+      const result = await call(id, modelMethods.set, data, methods.set.version);
       if (!mounted.current || activeScope !== scope.current) return;
       if (!methods.set.output(result)) throw Error('The agent returned invalid model settings.');
       const updated = modelSnapshot(result);
       ++writeRevision.current;
-      setSnapshot(current => {
-        if (!current) return current;
-        const next = {...current};
-        for (const field of modelFields) {
-          if (Object.hasOwn(current, field) && Object.hasOwn(updated, field)) next[field] = updated[field];
-        }
-        return next;
-      });
+      setSaved({target, snapshot:updated});
       close();
     } catch (error) {
       if (mounted.current && activeScope === scope.current) setIssue(errorMessage(error));
     } finally {
-      if (mounted.current) setBusy(false);
+      if (mounted.current && activeScope === scope.current) setBusy(false);
     }
   }
 
@@ -175,7 +181,7 @@ export function useChatModel(id: string, catalog: Catalog, unavailable: boolean,
         if (editableEffort && options) {
           const {efforts, defaultEffort} = effortsFor(options, model);
           if (!nextEffort || !efforts.includes(nextEffort)) {
-            if (defaultEffort) next.effort = defaultEffort;
+            if (snapshot?.effort && !efforts.includes(snapshot.effort) && defaultEffort) next.effort = defaultEffort;
             else delete next.effort;
           }
         }
@@ -191,7 +197,9 @@ export function useChatModel(id: string, catalog: Catalog, unavailable: boolean,
       <label htmlFor="chat-effort">Effort</label>
       <select id="chat-effort" aria-label="Effort" value={nextEffort ?? ''} disabled={busy || !availableEfforts.length}
         onChange={event => { setDraft({...draft, effort:event.target.value}); setIssue(''); }}>
-        {!nextEffort || !availableEfforts.includes(nextEffort) ? <option value={nextEffort ?? ''} disabled>{nextEffort || 'Unknown'}</option> : null}
+        {!nextEffort || !availableEfforts.includes(nextEffort) ? <option value={nextEffort ?? ''} disabled>
+          {nextEffort || (change.model && effortOptions?.defaultEffort ? 'Default (' + effortOptions.defaultEffort + ')' : 'Unknown')}
+        </option> : null}
         {availableEfforts.map(effort => <option key={effort} value={effort}>{effort}</option>)}
       </select>
       <div className="chat-model-actions">{!editableModel && applyButton}{cancelButton}</div>
@@ -201,10 +209,9 @@ export function useChatModel(id: string, catalog: Catalog, unavailable: boolean,
     {!issue && checked?.key === conditionalKey && !checked.allowed && <small role="status">You don’t have permission to apply these settings.</small>}
   </form>;
 
-  const shown = snapshot ? modelFields.filter(field => Object.hasOwn(snapshot, field)) : [];
   const modelName = modelOptions.find(option => option.id === snapshot?.model)?.name ?? snapshot?.model;
-  const summary = shown.every(field => snapshot?.[field] === null) ? 'Unknown' :
-    shown.map(field => (field === 'model' ? modelName : snapshot?.effort) ?? 'Unknown').join(' • ');
+  const summary = !snapshot?.model && !snapshot?.effort ? 'Unknown' :
+    (modelName ?? 'Unknown') + ' • ' + (snapshot.effort ?? 'Unknown');
   const modelStatus = visible && (editable.size > 0 ?
       <button type="button" className="chat-model-summary" aria-expanded={open} aria-controls={open ? 'chat-model-settings' : undefined}
         title="Model settings" disabled={busy || connection === null} onClick={() => {

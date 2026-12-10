@@ -2,16 +2,16 @@ import { compileSchema, type JsonSchema } from 'json-schema-library';
 import type { Catalog, Feature } from './api';
 
 export const modelMethods = {
-  get:'agent.model.get', list:'agent.model.list', set:'agent.model.set', updated:'agent.model.updated',
+  get:'agent.session.model.get', list:'agent.model.list', set:'agent.session.model.set', updated:'agent.session.model.updated',
 } as const;
 
 export type ModelField = 'model' | 'effort';
 export const modelFields: ModelField[] = ['model','effort'];
-export type ModelSnapshot = Partial<Record<ModelField, string | null>>;
+export type ModelSnapshot = Record<ModelField, string | null>;
 export type ModelChange = Partial<Record<ModelField, string>>;
 type EffortOptions = {efforts?:string[]; defaultEffort?:string};
 type ModelOption = EffortOptions & {id:string; name:string};
-export type ModelCatalog = EffortOptions & {models?: ModelOption[]};
+export type ModelCatalog = {models: ModelOption[]};
 
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -34,12 +34,12 @@ function method(feature?: Feature) {
     version:feature.version,
     input:(data:unknown) => input.validate(data).valid,
     output:(data:unknown) => output.validate(data).valid,
-    declares:(field:ModelField, data:ModelChange) =>
+    declares:(field:ModelField, data:unknown) =>
       feature.schema?.input === true || !!input.getNode('#/' + field, data).node,
   } : undefined;
 }
 
-export function modelContracts(catalog: Catalog) {
+export function modelContracts(catalog: Catalog, session: string) {
   const get = method(catalog[modelMethods.get]);
   const list = method(catalog[modelMethods.list]);
   const set = method(catalog[modelMethods.set]);
@@ -47,39 +47,31 @@ export function modelContracts(catalog: Catalog) {
   const snapshot = {model:'example',effort:'medium'};
   const efforts = {efforts:['medium'],defaultEffort:'medium'};
   const model = {id:'example',name:'Example'};
-  const listSamples = [
-    {models:[{...model,...efforts}],...efforts}, {models:[{...model,...efforts}]},
-    {models:[model]}, efforts, {efforts:['medium']}, {},
-  ];
-  const snapshots = [snapshot, {model:null,effort:null}, {model:null}, {effort:null}, {model:'example'}, {effort:'medium'}];
+  const listSamples = [{models:[{...model,...efforts}]}, {models:[model]}, {models:[]}];
+  const snapshots = [snapshot, {model:null,effort:null}, {model:null,effort:'medium'}];
   const updateSamples = [
-    {previous:snapshot, current:{model:null,effort:null}, changed:modelFields},
-    {previous:{model:'example'}, current:{model:null}, changed:['model']},
-    {previous:{effort:'medium'}, current:{effort:null}, changed:['effort']},
-    {previous:snapshot, current:{...snapshot,effort:null}, changed:['effort']},
+    {session, previous:snapshot, current:{model:null,effort:null}, changed:modelFields},
+    {session, previous:snapshot, current:{...snapshot,effort:null}, changed:['effort']},
   ];
   const eventSchema = updated?.type === 'event' ? compile(updated.schema?.data) : undefined;
   return {
-    get:get?.input({}) && snapshots.some(get.output) ? get : undefined,
+    get:get?.input({session}) && snapshots.some(get.output) ? get : undefined,
     list:list?.input({}) && listSamples.some(list.output) ? list : undefined,
     set:set && snapshots.some(set.output) ? {
-      ...set, input:(data:ModelChange) => set.input(data) &&
-        modelFields.every(field => !Object.hasOwn(data, field) || set.declares(field, data)),
+      ...set, input:(change:ModelChange) => {
+        const data = {session, ...change};
+        return set.input(data) &&
+          modelFields.every(field => !Object.hasOwn(change, field) || set.declares(field, data));
+      },
     } : undefined,
     updated:!!eventSchema && updateSamples.some(sample => eventSchema.validate(sample).valid),
   };
 }
 
 export function modelSnapshot(value: unknown): ModelSnapshot {
-  if (!record(value)) throw Error('The agent returned invalid model settings.');
-  const result: ModelSnapshot = {};
-  for (const field of modelFields) {
-    if (!Object.hasOwn(value, field)) continue;
-    const setting = value[field];
-    if (typeof setting !== 'string' && setting !== null) throw Error('The agent returned invalid model settings.');
-    result[field] = setting;
-  }
-  return result;
+  if (!record(value) || (typeof value.model !== 'string' && value.model !== null) ||
+      (typeof value.effort !== 'string' && value.effort !== null)) throw Error('The agent returned invalid model settings.');
+  return {model:value.model, effort:value.effort};
 }
 
 function choice(value: unknown): value is string {
@@ -94,22 +86,22 @@ function effortOptions(value: Record<string, unknown>): EffortOptions {
 }
 
 export function modelCatalog(value: unknown): ModelCatalog {
-  if (!record(value)) throw Error('The agent returned an invalid model list.');
+  if (!record(value) || !Array.isArray(value.models)) throw Error('The agent returned an invalid model list.');
   const models = new Map<string, ModelOption>();
-  for (const option of Array.isArray(value.models) ? value.models : []) {
+  for (const option of value.models) {
     if (record(option) && choice(option.id) && typeof option.name === 'string' && !models.has(option.id)) {
       models.set(option.id, {id:option.id, name:option.name || option.id, ...effortOptions(option)});
     }
   }
-  return {...effortOptions(value), models:[...models.values()]};
+  return {models:[...models.values()]};
 }
 
 export function effortsFor(catalog: ModelCatalog, model: string | null | undefined) {
-  const option = catalog.models?.find(item => item.id === model);
-  const knownEfforts = option?.efforts ?? catalog.efforts;
+  const option = catalog.models.find(item => item.id === model);
+  const knownEfforts = option?.efforts;
   const efforts = knownEfforts ?? [];
-  const defaults = [option?.defaultEffort, catalog.defaultEffort];
-  return {efforts, known:!!knownEfforts, defaultEffort:defaults.find(value => value && efforts.includes(value))};
+  const defaultEffort = option?.defaultEffort;
+  return {efforts, known:!!knownEfforts, defaultEffort:defaultEffort && efforts.includes(defaultEffort) ? defaultEffort : undefined};
 }
 
 export function modelChange(snapshot: ModelSnapshot, draft: ModelChange, editable: ReadonlySet<ModelField>) {
@@ -124,16 +116,12 @@ export function editableModelFields(snapshot: ModelSnapshot, catalog: ModelCatal
   const editable = new Set<ModelField>();
   const currentEfforts = effortsFor(catalog, snapshot.model).efforts;
   for (const effort of currentEfforts) {
-    if (Object.hasOwn(snapshot,'effort') && accepts({effort})) editable.add('effort');
+    if (accepts({effort})) editable.add('effort');
   }
-  if (Object.hasOwn(snapshot,'model')) {
-    for (const {id:model} of catalog.models ?? []) {
-      if (accepts({model})) editable.add('model');
-      if (Object.hasOwn(snapshot,'effort')) {
-        for (const effort of effortsFor(catalog, model).efforts) {
-          if (accepts({model,effort})) { editable.add('model'); editable.add('effort'); }
-        }
-      }
+  for (const {id:model} of catalog.models) {
+    if (accepts({model})) editable.add('model');
+    for (const effort of effortsFor(catalog, model).efforts) {
+      if (accepts({model,effort})) { editable.add('model'); editable.add('effort'); }
     }
   }
   return editable;

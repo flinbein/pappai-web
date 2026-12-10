@@ -69,7 +69,7 @@ export function ChatPanel({id, catalog, nodes, user, sessionKey, newSession, onA
   const stopped = lifecycle === 'stopped' || lifecycle === 'error';
   const unavailable = stopped || lifecycle === 'stopping';
   const readyForMeasurement = history.initialized || Boolean(historyError);
-  const modelSettings = useChatModel(id, catalog, unavailable, permissionRevision, () => setDetails(undefined));
+  const modelSettings = useChatModel(id, sessionKey, catalog, unavailable || newSession, permissionRevision, () => setDetails(undefined));
   const sessionState = useChatMeasurement(id, sessionKey, 'session', readyForMeasurement && !unavailable && !newSession && capabilities.session ? catalog['agent.session.get'].version : undefined,
     capabilities.sessionEvents, capabilities.clearSession, permissionRevision, sessionMeasurement);
   const contextState = useChatMeasurement(id, sessionKey, 'context', readyForMeasurement && !unavailable && !newSession && capabilities.context ? catalog['agent.session.context.get'].version : undefined,

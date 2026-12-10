@@ -13,19 +13,27 @@ const messages = Array.from({length:40}, (_, i) => entry(i));
 const catalog = Object.fromEntries(['$.app.get','agent.session.getHistory','agent.session.sendMessage','agent.session.status.get','agent.session.interrupt','agent.session.context.get','agent.session.get','agent.session.clear','agent.session.context.compact']
   .map(key => [key,{type:'method',version:'1',schema:{input:true,output:true}}]));
 catalog['agent.session.updated'] = catalog['agent.session.cleared'] = catalog['agent.session.context.updated'] = catalog['agent.session.historyChanged'] = catalog['agent.session.status.updated'] = {type:'event',version:'1',schema:{data:true}};
-const settingsSchema={type:'object',properties:{model:{type:['string','null']},effort:{type:['string','null']}},additionalProperties:false};
-catalog['agent.model.get']={type:'method',version:'1',schema:{input:{type:'object',additionalProperties:false},output:settingsSchema}};
-catalog['agent.model.list']={...catalog['agent.model.get'],schema:{input:true,output:true}};
-catalog['agent.model.set']={...catalog['agent.model.get'],schema:{input:{
-  type:'object',properties:{model:{type:'string'},effort:{type:'string'}},minProperties:1,additionalProperties:false,
+const sessionProperty={session:{type:'string'}};
+const settingsSchema={type:'object',properties:{model:{type:['string','null']},effort:{type:['string','null']}},required:['model','effort'],additionalProperties:false};
+catalog['agent.session.model.get']={type:'method',version:'1',schema:{input:{
+  type:'object',properties:sessionProperty,required:['session'],additionalProperties:false,
 },output:settingsSchema}};
-catalog['agent.model.updated']={type:'event',schema:{data:true}};
+catalog['agent.model.list']={type:'method',version:'1',schema:{input:{type:'object',additionalProperties:false},output:true}};
+catalog['agent.session.model.set']={...catalog['agent.session.model.get'],schema:{input:{
+  type:'object',properties:{...sessionProperty,model:{type:'string'},effort:{type:'string'}},required:['session'],minProperties:2,additionalProperties:false,
+},output:settingsSchema}};
+catalog['agent.session.model.updated']={type:'event',schema:{data:{
+  type:'object',properties:{...sessionProperty,previous:settingsSchema,current:settingsSchema,changed:{type:'array',items:{enum:['model','effort']}}},
+  required:['session','previous','current','changed'],additionalProperties:false,
+}}};
 let socket, acknowledge, heldRead, acknowledgeHistory, holdHistory = true, pauseRead = false, working = false, badPage = false;
 let contextMeasurement = null;
 let compactions = 0, starts = 0, clears = 0, sessionReads = 0, contextReads = 0;
 let allowClear = false, denySessionGet = false, denySessionEvents = false, denyContextEvents = false;
 let session = {sessionId:'old-session',startedAt:'2026-11-30T16:00:00Z',sizeBytes:750};
-let settings={model:'alpha',effort:'low'}, maySubscribe=true, allowExact=false, eventChecks=0, settingsReads=0;
+const settings={default:{model:'alpha',effort:'low'},other:{model:'beta',effort:'high'}};
+let maySubscribe=true, allowExact=false, eventChecks=0, settingsReads=0;
+let deniedModelSession, pauseModelRead=false, heldModelRead;
 const exactChanges=[], appliedChanges=[];
 const subscriptions = new Map();
 const cursors = [];
@@ -42,7 +50,7 @@ class Socket {
         acknowledgeHistory=()=>{holdHistory=false;this.receive({id,result:{}});};
         return;
       }
-      if(sub.events==='agent.model.updated' && !maySubscribe ||
+      if(sub.events==='agent.session.model.updated' && !maySubscribe ||
           sub.events==='agent.session.context.updated' && denyContextEvents ||
           sub.events==='agent.session.updated' && denySessionEvents) throw Error('Unauthorized details subscription');
     } else if (method==='subscriptions.delete') {
@@ -52,25 +60,38 @@ class Socket {
       if(mode==='withoutData'){
         assert(!Object.hasOwn(action,'data'),'potential permission omitted data');
         if(action.type==='event') eventChecks++;
-        const conditional = action.event==='agent.model.updated' && !maySubscribe ||
+        const conditional = action.event==='agent.session.model.updated' && !maySubscribe ||
           action.event==='agent.session.context.updated' && denyContextEvents ||
           action.event==='agent.session.updated' && denySessionEvents;
         result={decision:action.type==='event' && !conditional ? 'allowed' : 'dependsOnData'};
       } else {
-        if(action.method==='agent.model.set') exactChanges.push(action.data);
-        result={allowed:!(action.method==='agent.model.set' && !allowExact || action.method==='agent.session.get' && denySessionGet)};
+        if(action.method==='agent.session.model.set') exactChanges.push(action.data);
+        if(action.method==='agent.session.model.get') assert(Object.hasOwn(settings,action.data.session),'read permission used an existing session');
+        result={allowed:!(action.method==='agent.session.model.set' && (!allowExact || action.data.session!=='default') ||
+          action.method==='agent.session.model.get' && action.data.session===deniedModelSession ||
+          action.method==='agent.session.get' && denySessionGet)};
       }
-    } else if(params.method==='agent.model.get') {
-      settingsReads++; result=settings;
+    } else if(params.method==='agent.session.model.get') {
+      assert(Object.hasOwn(settings,params.data.session) && params.data.session!==deniedModelSession,'read used an authorized existing session');
+      settingsReads++; result=settings[params.data.session];
+      if (pauseModelRead) {pauseModelRead=false;heldModelRead=()=>this.receive({id,result});return;}
     } else if(params.method==='agent.model.list') {
-      result={models:[{id:'alpha',name:'Alpha'},{id:'beta',name:'Beta',efforts:['high'],defaultEffort:'high'}],efforts:['low','medium']};
-    } else if(params.method==='agent.model.set') {
-      appliedChanges.push(params.data); settings={...settings,...params.data}; result=settings;
+      assert(Object.keys(params.data).length===0,'model catalog is APP-wide');
+      result={models:[{id:'alpha',name:'Alpha',efforts:['low','medium'],defaultEffort:'low'},{id:'beta',name:'Beta',efforts:['high'],defaultEffort:'high'}]};
+    } else if(params.method==='agent.session.model.set') {
+      const {session,...change}=params.data;
+      assert(session==='default','write used an authorized session');
+      appliedChanges.push(params.data); settings[session]={...settings[session],...change}; result=settings[session];
+      if (change.model==='beta' && result.effort===null) result.effort='high';
     } else if(params.method==='agent.session.sendMessage') {
       assert(params.data.session==='default','send used the wrong session');
       acknowledge=value=>this.receive({id,result:value}); return;
     } else if(params.method==='agent.session.getHistory') {
-      assert(params.data.session==='default','history used the wrong session');
+      assert(Object.hasOwn(settings,params.data.session),'history used the wrong session');
+      if (params.data.session==='other') {
+        queueMicrotask(()=>this.receive({id,result:{messages:[],hasMoreBefore:false,hasMoreAfter:false}}));
+        return;
+      }
       const {after,before,limit}=params.data;
       const start=after ? messages.findIndex(m=>m.id===after)+1 : Math.max(0,(before ? messages.findIndex(m=>m.id===before) : messages.length)-limit);
       const end=before ? messages.findIndex(m=>m.id===before) : Math.min(messages.length,start+limit);
@@ -96,6 +117,11 @@ window.WebSocket=Socket;
 function changed(event='agent.session.historyChanged',data={}) {
   socket.receive({method:'event',params:{from:'app',event,data:{session:'default',...data},subscriptionIds:[subscriptions.get(event)]}});
 }
+function setModelFromEvent(session,current) {
+  const previous=settings[session];
+  settings[session]=current;
+  changed('agent.session.model.updated',{session,previous,current,changed:['model','effort'].filter(key=>previous[key]!==current[key])});
+}
 const el = selector=>document.querySelector(selector);
 const row = id=>el('[data-message-id="'+id+'"]');
 const button = label=>[...document.querySelectorAll('button')].find(b=>b.textContent===label);
@@ -119,9 +145,9 @@ try{
   startPanelConnection('user',()=>{});
   const root=createRoot(el('#root'));
   let permissionRevision=0;
-  const render=(lifecycle,newSession=false,key='existing')=>root.render(createElement(ChatPanel,{id:'app',key,catalog,permissionRevision,nodes:[
+  const render=(lifecycle,newSession=false,key='existing',sessionKey='default')=>root.render(createElement(ChatPanel,{id:'app',key,catalog,permissionRevision,nodes:[
     {id:'app',name:'Test agent'},{id:'user',name:'Alice'}
-  ],user:'user',sessionKey:'default',newSession,onAccepted:()=>{},lifecycle,startAgent:async()=>{starts++;render('working');}}));
+  ],user:'user',sessionKey,newSession,onAccepted:()=>{},lifecycle,startAgent:async()=>{starts++;render('working');}}));
   render('working');
   await until(()=>acknowledgeHistory,'history subscription request');
   await until(()=>cursors.length===1,'initial history request before subscription acknowledgement');
@@ -181,6 +207,7 @@ try{
   await until(()=>el('#chat-model-settings'),'model settings editor');
   choose('Effort','medium');
   await until(()=>exactChanges.length===1,'conditional exact permission');
+  assert(JSON.stringify(exactChanges[0])==='{"session":"default","effort":"medium"}','permission checks the selected session and changed field');
   assert(button('Apply').disabled && appliedChanges.length===0,'conditional denial keeps apply disabled');
   allowExact=true;
   choose('Model','beta');
@@ -188,28 +215,39 @@ try{
   const preflightCount=exactChanges.length;
   button('Apply').click();
   await until(()=>el('#message')?.value==='Draft' && modelButton.textContent==='Beta • high','atomic model update preserved draft');
-  assert(exactChanges.length===preflightCount && JSON.stringify(appliedChanges)==='[{"model":"beta","effort":"high"}]',
+  assert(exactChanges.length===preflightCount && JSON.stringify(appliedChanges)==='[{"session":"default","model":"beta","effort":"high"}]',
     'one atomic call with no Apply preflight');
-  settings={model:'alpha',effort:'low'}; changed('agent.model.updated',{current:settings});
+  const beforeOtherEvent=settingsReads;
+  setModelFromEvent('other',{model:'alpha',effort:'medium'});
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  assert(settingsReads===beforeOtherEvent && modelButton.textContent==='Beta • high','event from another session is ignored');
+  setModelFromEvent('default',{model:'alpha',effort:'low'});
   await until(()=>modelButton.textContent.includes('low'),'live model update');
   maySubscribe=false;
   denyContextEvents=true;
   const previousChecks=eventChecks;
   subscriptions.clear();
-  settings={model:null,effort:null};
+  settings.default={model:null,effort:null};
   socket.close();
   const refreshSettings=await until(()=>eventChecks>previousChecks && el('button[aria-label="Refresh agent details"]'),'fallback after reconnect');
   await until(()=>el('.chat-model-summary')?.textContent==='Unknown','both null display Unknown');
-  assert(!subscriptions.has('agent.model.updated'),'reconnect did not restore conditional subscription');
+  assert(!subscriptions.has('agent.session.model.updated'),'reconnect did not restore conditional subscription');
   assert(document.querySelectorAll('.chat-details-refresh').length===1 && !subscriptions.has('agent.session.context.updated'),
     'one refresh button for both non-live features');
+  el('button.chat-model-summary').click();
+  await until(()=>el('#chat-model-settings'),'unknown settings can be edited');
+  choose('Model','beta');
+  await until(()=>!button('Apply').disabled,'valid pair can be chosen for unknown settings');
+  button('Apply').click();
+  await until(()=>el('.chat-model-summary')?.textContent==='Beta • high','apply the advertised default to an existing session without saved settings');
+  assert(JSON.stringify(appliedChanges[1])==='{"session":"default","model":"beta"}','model-only write omits optional effort');
   const reads=[settingsReads,sessionReads,contextReads];
-  settings={effort:'low'};
+  settings.default={model:null,effort:'low'};
   session={...session,sizeBytes:2 * 1024 ** 3};
   contextMeasurement={usedTokens:66,windowTokens:100,ratio:0.66};
   refreshSettings.click();
   await until(()=>settingsReads>reads[0] && sessionReads>reads[1] && contextReads>reads[2] &&
-    el('.chat-model-summary')?.textContent==='low' && el('.chat-session-summary')?.textContent==='2 GiB' &&
+    el('.chat-model-summary')?.textContent==='Unknown • low' && el('.chat-session-summary')?.textContent==='2 GiB' &&
     el('.chat-context-bar')?.title.includes('66 used'),'one refresh reads all visible features');
   assert(!row(19),'latest page only');
   const viewport=el('.chat-timeline');
@@ -303,13 +341,36 @@ try{
   await until(()=>!row(39) && el('.chat-empty')?.textContent==='No messages yet.' &&
     el('.chat-session-summary')?.textContent==='No session','cleared chat history and session metadata');
   const beforeNewSession=cursors.length;
-  render('working',true,'provisional');
+  const beforeNewSettings=settingsReads;
+  render('working',true,'provisional','draft');
   await until(()=>!subscriptions.has('agent.session.historyChanged'),'no history subscription for a provisional chat');
-  assert(cursors.length===beforeNewSession,'provisional chat does not load history');
+  assert(cursors.length===beforeNewSession && settingsReads===beforeNewSettings && !el('.chat-model-summary'),
+    'provisional chat does not load history or model settings');
   messages.push({id:'first',role:'assistant',text:'First message'});
-  render('working',false,'provisional');
+  settings.draft={model:'beta',effort:'high'};
+  render('working',false,'provisional','draft');
   await until(()=>row('first'),'history loads after the provisional chat becomes a saved session');
   assert(cursors.length===beforeNewSession+1,'saved session loads history once');
+  await until(()=>el('.chat-model-summary')?.textContent==='Beta • high','saved session loads its settings');
+  pauseModelRead=true;
+  el('button[aria-label="Refresh agent details"]').click();
+  await until(()=>heldModelRead,'in-flight model read');
+  const beforeDeniedRead=settingsReads;
+  deniedModelSession='other';
+  render('working',false,'provisional','other');
+  await until(()=>!el('.chat-model-summary'),'switch hides previous settings');
+  heldModelRead();
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  assert(settingsReads===beforeDeniedRead && !el('.chat-model-summary'),'denied get omits settings after switch');
+  deniedModelSession=undefined;
+  permissionRevision++; render('working',false,'provisional','other');
+  const otherModel=await until(()=>el('button.chat-model-summary')?.textContent==='Alpha • medium' && el('button.chat-model-summary'),
+    'another session shows its settings');
+  otherModel.click();
+  await until(()=>el('#chat-model-settings'),'other session model editor');
+  choose('Effort','low');
+  await until(()=>exactChanges.some(data=>data.session==='other' && data.effort==='low'),'check other session write');
+  assert(button('Apply').disabled && appliedChanges.length===2,'denied write stays disabled for another session');
   el('output').textContent='pass';
 }catch(error){el('output').textContent=error.stack;}
 finally {await fetch('/test-finished');}

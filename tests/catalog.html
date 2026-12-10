@@ -82,6 +82,8 @@
     'agent.session.sendMessage':method({required:['session','input']},{required:['accepted','messageId']}),
     'agent.session.getHistory':method({type:'object'},{required:['messages','hasMoreBefore','hasMoreAfter']}),
     'agent.session.list':method({type:'object'},{required:['sessions']}),
+    'agent.session.model.get':method(true,true),
+    'agent.model.list':method(true,true),
   };
   catalogs.slow = catalogs.agent;
   let releaseHelp;
@@ -102,6 +104,10 @@
       }
       if (method === 'subscriptions.delete') for (const id of params.ids) subscriptions.delete(id);
       if (method === 'help') result = catalogs[params.node] ?? {};
+      if (method === 'help' && params.node === 'agent' && params.description === false) {
+        result = Object.fromEntries(Object.entries(result).filter(([name]) =>
+          params.features.some(filter => name === filter || filter.endsWith('.**') && name.startsWith(filter.slice(0,-2)))));
+      }
       if (method === 'help' && params.node === 'slow') {
         releaseHelp = () => this.onmessage?.({data:JSON.stringify({id,jsonrpc:'2.0',result})});
         return;
@@ -110,6 +116,8 @@
         calls.push(params);
         if (params.method === 'agent.session.getHistory') result = {messages:[],hasMoreBefore:false,hasMoreAfter:false};
         if (params.method === 'agent.session.list') result = {sessions:['default']};
+        if (params.method === 'agent.session.model.get') result = {model:'example',effort:'low'};
+        if (params.method === 'agent.model.list') result = {models:[{id:'example',name:'Example model',efforts:['low']}]};
         const node = nodes.find(node => node.id === params.node);
         if (params.method === '$.lifecycle.get') result = {status:node.status};
         if (params.method === '$.memberships.list') result = memberships;
@@ -119,6 +127,7 @@
           nodes.push({...result,parentId:params.node,type:'team',name:params.data.name});
         }
       }
+      if (method === 'checkPermissions') result = {allowed:true};
       queueMicrotask(() => this.onmessage?.({data:JSON.stringify({id,jsonrpc:'2.0',result})}));
     }
     close() {this.readyState = 3;}
@@ -338,6 +347,7 @@
     await click('[data-node=agent]');
     await wait(() => location.pathname === '/nodes/agent/chat/default' && el('#workspace[data-pane=action]'), 'automatic chat');
     await wait(() => el('#message'), 'chat composer');
+    await text('.chat-model-summary','Example model • low');
     fill('#message','unfinished message');
     assert(history.length === previousLength + 1, 'automatic chat added a history entry');
     await click('.breadcrumbs button:nth-of-type(2)');

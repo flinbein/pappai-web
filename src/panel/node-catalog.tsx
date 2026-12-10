@@ -56,7 +56,7 @@ export function NodeCatalogProvider({ id, user, revision, children }: { id: stri
     if (generation === null) return;
     try {
       const catalog = await rpc<Catalog>('help', {
-        node:id, features:['$.**','agent.session.**','codex.setup'], description:false, schema:true,
+        node:id, features:['$.**','agent.session.**','agent.model.list','codex.setup'], description:false, schema:true,
       });
       return {catalog, generation};
     } catch (reason) {

@@ -11,3 +11,5 @@ sample data for overview actions and named conversations.
 Try [Operations](http://127.0.0.1:5187/nodes/operations),
 [Maya Chen](http://127.0.0.1:5187/nodes/maya), or
 [Release assistant](http://127.0.0.1:5187/nodes/release-assistant).
+The Deployments APP starts with a 🚀 icon. To try editing or resetting it,
+select the node's icon in the overview or open **Change icon…** from its tree menu.

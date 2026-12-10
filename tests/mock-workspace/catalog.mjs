@@ -13,15 +13,20 @@ const scopedEvent = description => event(description, session);
 
 const method = (description, input = empty, output = {}, version = '1') =>
   ({type:'method', version, description, schema:{input,output}});
-const event = (description, data = {type:'object'}) =>
-  ({type:'event', version:'1', description, schema:{data}});
+const event = (description, data = {type:'object'}, version = '1') =>
+  ({type:'event', version, description, schema:{data}});
 const document = (description, version = '1') => ({type:'document',version,description,doc:description});
 
 const node = {
-  '$.node':document('Inspect this workspace node.'),
-  '$.node.get':method('Read the node identity.'),
+  '$.node':document('Inspect this workspace node.', '3'),
+  '$.node.get':method('Read the node identity.', empty, {type:'object',properties:{icon:text}}, '2'),
   '$.node.rename':method('Rename this node.', object({name:text})),
+  '$.node.setIcon':method('Set one emoji as this node’s icon, or send null to restore the default.',
+    object({icon:{type:['string','null']}}), object({icon:{type:['string','null']}})),
+  '$.node.iconChanged':event('The node icon changed.', object({icon:{type:['string','null']}})),
   '$.node.delete':method('Delete this node.', {type:'object',properties:{force:{type:'boolean'}}}),
+  '$.node.created':event('A node was created.', {type:'object',properties:{icon:text}}, '3'),
+  '$.node.deleted':event('A node was deleted.', {type:'object',properties:{icon:text}}, '2'),
   '$.node.contractChanged':event('The node feature catalog changed.'),
 };
 const permissionMethods = {
@@ -47,8 +52,9 @@ const lifecycle = {
   '$.lifecycle.statusChanged':event('The node status changed.'),
 };
 const memberships = {
-  '$.memberships':document('Review this node’s effective memberships.'),
-  '$.memberships.list':method('List the memberships that link this node to teams.'),
+  '$.memberships':document('Review this node’s effective memberships.', '2'),
+  '$.memberships.list':method('List the memberships that link this node to teams.', empty,
+    array({type:'object',properties:{icon:text}}), '2'),
   '$.memberships.changed':event('An effective membership changed.'),
 };
 const app = {

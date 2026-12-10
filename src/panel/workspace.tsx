@@ -21,6 +21,7 @@ import { compactSidebarWidth, readSidebarWidth, saveSidebarWidth, WorkspacePath,
 import { pruneMethodDrafts, pruneNodeDrafts } from './session-drafts';
 import { chatAction } from './chat-selection';
 import { ThemeSetting } from './theme-setting';
+import { NodeIconDialog, nodeIconEvent } from './node-icon-dialog';
 
 type Pane = 'tree' | 'node' | 'action';
 const draftSweepInterval = 30 * 60 * 1000;
@@ -46,6 +47,7 @@ export type Refresh = (preferred?: string) => Promise<void>;
 export function Workspace({ session, feedback, signOut }: { session: Session; feedback: Feedback; signOut: () => Promise<void> }) {
   const [nodes, setNodes] = useState<DirectoryNode[]>([]);
   const [permissionRevision, setPermissionRevision] = useState(0);
+  const [connection, setConnection] = useState<number | null>(null);
   const [directoryLoaded, setDirectoryLoaded] = useState(false);
   const location = useLocation();
   useEffect(() => setPanelWindowPath(location.pathname), [location.pathname]);
@@ -105,6 +107,8 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
   const [expanded, setExpanded] = useTreeExpansion(session.user, 'workspace', ['~']);
   const folded = useMemo(() => new Set(nodes.filter(node => !expanded.has(node.id)).map(node => node.id)), [expanded, nodes]);
   const directory = useRef<DirectoryNode[]>([]);
+  const directoryReads = useRef(0);
+  const [iconEditor, setIconEditor] = useState<{node: DirectoryNode; version: string; trigger: HTMLElement}>();
   const preferred = useRef<string | undefined>(undefined);
   const [creationNotice, setCreationNotice] = useState('');
   const mounted = useMounted();
@@ -126,7 +130,14 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
     return true;
   }, [navigate, setExpanded]);
   const readDirectory = useMemo(() => snapshotReader(
-    () => rpc<DirectoryNode[]>('discover', {}),
+    async () => {
+      directoryReads.current++;
+      try {
+        return await rpc<DirectoryNode[]>('discover', {});
+      } finally {
+        directoryReads.current--;
+      }
+    },
     snapshot => {
       if (!mounted.current) return;
       directory.current = snapshot;
@@ -189,8 +200,21 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
     void readDirectory().catch(error => { if (mounted.current) feedback(errorMessage(error)); });
   }, [readDirectory, feedback, mounted]);
   usePappaiEvent({ events: ['$.node.created', '$.node.deleted', '$.node.nameChanged', '$.permissions.changed',
-    '$.effectivePermissions.invalidated', '$.lifecycle.statusChanged'] },
+    '$.effectivePermissions.invalidated', '$.lifecycle.statusChanged', nodeIconEvent] },
     event => {
+      if (event.event === nodeIconEvent) {
+        const {from, data} = event;
+        if (!data || typeof data !== 'object' || !('icon' in data) ||
+          (typeof data.icon !== 'string' && data.icon !== null)) return;
+        const icon = data.icon ?? undefined;
+        if (directory.current.some(node => node.id === from && node.icon !== icon)) {
+          directory.current = directory.current.map(node => node.id === from ? {...node, icon} : node);
+          setNodes(directory.current);
+        }
+        // A read already underway may have captured the previous icon.
+        if (directoryReads.current) synchronize();
+        return;
+      }
       if (event.event === '$.effectivePermissions.invalidated' && event.from === session.user) {
         setPermissionRevision(revision => revision + 1);
       }
@@ -199,6 +223,7 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
       feedback('Could not subscribe to node tree updates: ' + errorMessage(error));
     } });
   useEffect(() => observePanelConnection(connection => {
+    setConnection(connection);
     if (connection !== null) synchronize();
   }), [synchronize]);
 
@@ -213,6 +238,9 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
     setCreationNotice('');
     feedback('');
     void navigate(nodePath(id));
+  }
+  function openIconEditor(node: DirectoryNode, version: string, trigger: HTMLElement) {
+    setIconEditor({node, version, trigger});
   }
   const selectedNode = nodes.find(node => node.id === selected);
   const hasAction = Boolean(paneAction && selectedNode);
@@ -250,7 +278,7 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
         onClick={() => {setTerminalTree(false); showPane('action');}}>{actionName(action)}</button></>}
     </nav>
     <aside id="workspace-sidebar" className="directory" aria-label="Workspace navigation">
-      {compactSidebar && <WorkspacePath path={compactPath} restore={() => rememberSidebarWidth()} choose={node => {
+      {compactSidebar && <WorkspacePath root={nodes.find(node => node.type === 'workspace')} path={compactPath} restore={() => rememberSidebarWidth()} choose={node => {
         rememberSidebarWidth();
         setSidebarTab('workspace');
         setExpanded(previous => {
@@ -276,8 +304,8 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
         </button>
       </nav>
       <div className="tree-scroll" hidden={compactSidebar || sidebarTab !== 'workspace'}><WorkspaceTree nodes={nodes} selected={selected} folded={folded} locationKey={location.key}
-        permissionRevision={permissionRevision} userId={session.user}
-        refresh={refresh} feedback={feedback} toggle={id => setExpanded(previous => treeBranch(previous, id))}
+        permissionRevision={permissionRevision} connection={connection} userId={session.user}
+        refresh={refresh} feedback={feedback} openIconEditor={openIconEditor} toggle={id => setExpanded(previous => treeBranch(previous, id))}
         expand={id => setExpanded(previous => treeBranch(previous, id, true))} choose={chooseNode} />
       {creationNotice && <p role="status">{creationNotice}</p>}</div>
       {filesVisited && <div className="tree-scroll" hidden={compactSidebar || sidebarTab !== 'files'}><FilesTree user={session.user} onTerminal={setFileRequest}/></div>}
@@ -298,7 +326,7 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
           action={action} chooseAction={next => {
             if (!action) patchView({pane:'node'});
             void navigate(nodePath(selected) + (next ? '/' + next : ''));
-          }} chooseNode={chooseNode} openDefaultChat={openDefaultChat} refresh={refresh} permissionRevision={permissionRevision} />
+          }} chooseNode={chooseNode} openDefaultChat={openDefaultChat} openIconEditor={openIconEditor} refresh={refresh} permissionRevision={permissionRevision} />
       : <section className={pane === 'action' ? 'action-column' : 'node-column'}><p id="pick-node" role="status">{
         !directoryLoaded ? 'Loading node tree…' : 'Select a node in the tree.'
       }</p></section>)}
@@ -307,5 +335,10 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
       refresh={refresh} feedback={feedback}/></section>}
     <section ref={setDrawer} className="terminal-column terminal-drawer" aria-label="Terminal"/>
     {!nodeRoute && !terminalRoute && !consoleRoute && <section className="node-column"><p>Page not found.</p><Link to="/">Workspace</Link></section>}
+    {iconEditor && <NodeIconDialog node={nodes.find(node => node.id === iconEditor.node.id) ?? iconEditor.node}
+      version={iconEditor.version} refresh={refresh} feedback={feedback} close={() => {
+        setIconEditor(undefined);
+        requestAnimationFrame(() => iconEditor.trigger.focus({preventScroll:true}));
+      }}/>}
   </div></RunnerInstallerProvider></TerminalProvider>;
 }

@@ -14,7 +14,7 @@ const initialNodes = [
   {id:'security', parentId:'~', type:'team', name:'Security'},
   {id:'maya', parentId:'operations', type:'user', name:'Maya Chen', status:'working'},
   {id:'maya-laptop', parentId:'maya', type:'client', name:'Maya’s laptop', status:'working'},
-  {id:'deployments', parentId:'operations', type:'app', name:'Deployments', status:'working'},
+  {id:'deployments', parentId:'operations', type:'app', name:'Deployments', status:'working', icon:'🚀'},
   {id:'release-assistant', parentId:'operations', type:'app', name:'Release assistant', status:'working'},
   {id:'release-profile', parentId:'operations', type:'profile', name:'Release tools', status:'working'},
   {id:'incident-response', parentId:'operations', type:'team', name:'Incident response'},
@@ -216,6 +216,18 @@ export function createWorkspace(publish) {
         entry.name = data.name;
         publish('$.node.nameChanged',id,{name:entry.name});
         return {};
+      case '$.node.setIcon': {
+        const icon = typeof data.icon === 'string' ? data.icon.trim() : data.icon;
+        if (icon !== null && (typeof icon !== 'string' || !/^\p{RGI_Emoji}$/v.test(icon))) {
+          throw Error('Enter one emoji.');
+        }
+        if ((entry.icon ?? null) !== icon) {
+          if (icon === null) delete entry.icon;
+          else entry.icon = icon;
+          publish('$.node.iconChanged',id,{icon});
+        }
+        return {icon};
+      }
       case '$.node.delete': return deleteNode(entry);
       case '$.children.move': {
         const source = nodes.get(data.source);
@@ -240,7 +252,7 @@ export function createWorkspace(publish) {
       }
       case '$.memberships.list': return [...nodes.values()]
         .filter(row => row.type === 'membership' && row.targetId === id && row.status === 'working')
-        .map(({id,parentId,type,name,status}) => ({id,parentId,type,name,status}));
+        .map(({id,parentId,type,name,status,icon}) => ({id,parentId,type,name,status,icon}));
       case '$.membership.get': return {targetId:entry.targetId};
       case '$.permissions.get': return {permissions:permissions.get(id) ?? null};
       case '$.permissions.set':

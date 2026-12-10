@@ -60,6 +60,7 @@ const icons = {
   show: 'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
   hide: 'm3 3 18 18 M9.5 6.2C10.3 6.1 11.1 6 12 6c6.5 0 10 6 10 6a17 17 0 0 1-3.2 3.5 M6 7.7A18 18 0 0 0 2 12s3.5 6 10 6c1.5 0 2.8-.3 4-.8 M9 10.5A3 3 0 0 0 13.5 15',
   rename: 'm4 16 11-11 4 4L8 20H4Z M13 7l4 4',
+  icon: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm-4-7a5 5 0 0 0 8 0M9 10h.01M15 10h.01',
   delete: 'M4 6h16 M9 6V3h6v3 M6 6l1 14h10l1-14 M10 10v6 M14 10v6',
   start: 'm7 4 13 8-13 8Z', stop: 'M6 6h12v12H6z',
   restart: 'M4 11a8 8 0 1 1 2.5 6.7 M4 5v6h6',
@@ -83,7 +84,7 @@ function QuickAction({label, icon, handle, disabled, danger}: {
     disabled={disabled} className={danger ? 'tree-danger' : undefined} onClick={handle}><TreeActionIcon name={icon} /></button>;
 }
 
-export function NodeTreeMenu({node, source, x, y, hidden, transfers, close, openDialog, lifecycle, toggleHidden, transfer}: {
+export function NodeTreeMenu({node, source, x, y, hidden, transfers, close, openDialog, changeIcon, lifecycle, toggleHidden, transfer}: {
   node: DirectoryNode;
   source?: DirectoryNode;
   x: number;
@@ -92,6 +93,7 @@ export function NodeTreeMenu({node, source, x, y, hidden, transfers, close, open
   transfers: TransferMode[];
   close: (restoreFocus: boolean) => void;
   openDialog: (command: NodeDialogAction) => void;
+  changeIcon?: () => void;
   lifecycle: (command: LifecycleCommand) => void;
   toggleHidden: () => void;
   transfer: (mode: TransferMode) => void;
@@ -100,6 +102,7 @@ export function NodeTreeMenu({node, source, x, y, hidden, transfers, close, open
     <div className="tree-quick-actions" role="group" aria-label="Node actions">
       {node.type !== 'workspace' && <QuickAction label={hidden ? 'Show' : 'Hide'} icon={hidden ? 'show' : 'hide'} handle={toggleHidden} />}
       {node.type !== 'user' && <QuickAction label="Rename…" icon="rename" handle={() => openDialog('rename')} />}
+      {changeIcon && <QuickAction label="Change icon…" icon="icon" handle={changeIcon} />}
       {node.type !== 'workspace' && <QuickAction label="Delete…" icon="delete" handle={() => openDialog('delete')} danger />}
     </div>
     {node.type !== 'team' && node.status && <div className="tree-menu-section tree-menu-status" role="group" aria-label="Lifecycle">
@@ -115,7 +118,7 @@ export function NodeTreeMenu({node, source, x, y, hidden, transfers, close, open
         onClick={() => openDialog(action)}>Create {action}</button>)}
     </div>}
     {source && !!transfers.length && <div className="tree-menu-section" role="group" aria-label="Selected node">
-      <p className="tree-menu-source"><TreeNodeIcon type={source.type} status={source.status}/>
+      <p className="tree-menu-source"><TreeNodeIcon {...source}/>
         <span className="tree-entry-label">{source.name}</span></p>
       {transfers.map(mode => <button key={mode} type="button" role="menuitem" tabIndex={-1}
         onClick={() => transfer(mode)}>{transferLabels[mode].menu}</button>)}

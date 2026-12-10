@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, ReactNode } from 'react';
-import { call, errorMessage } from './api';
-import type { DirectoryNode } from './api';
+import { call, errorMessage, rpc } from './api';
+import type { Catalog, DirectoryNode } from './api';
 import { useMounted } from './controls';
 import type { Feedback } from './controls';
 import { commandRequest, deleteWarnings, NodeTreeMenu, transferLabels, treeActionChecks, TreeActionDialog, TreeHiddenToggle } from './tree-controls';
@@ -14,6 +14,7 @@ import { transferMode, transferRequest } from './tree-actions';
 import type { TransferMode, TreeRequest } from './tree-actions';
 import {useMembershipTargets} from './tree-membership';
 import type { Refresh } from './workspace';
+import { canChangeNodeIcon, nodeIconMethod, type OpenNodeIcon } from './node-icon-dialog';
 
 const nodeDragType = 'application/x-pappai-node';
 const modes: TransferMode[] = ['move', 'clone', 'member'];
@@ -40,16 +41,18 @@ interface TreeProps {
   folded: Set<string>;
   locationKey: string;
   permissionRevision: number;
+  connection: number | null;
   userId: string | null;
   toggle: (id: string) => void;
   expand: (id: string) => void;
   choose: (id: string) => void;
   refresh: Refresh;
   feedback: Feedback;
+  openIconEditor: OpenNodeIcon;
 }
 
-export function WorkspaceTree({ nodes, selected, folded, locationKey, permissionRevision, userId,
-  toggle, expand, choose, refresh, feedback }: TreeProps) {
+export function WorkspaceTree({ nodes, selected, folded, locationKey, permissionRevision, connection, userId,
+  toggle, expand, choose, refresh, feedback, openIconEditor }: TreeProps) {
   const { index, children } = useMemo(() => {
     const index = new Map<string, DirectoryNode>();
     const children = new Map<string | null, DirectoryNode[]>();
@@ -69,6 +72,7 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
   const hidden = useMemo(() => hiddenState.user === userId ? hiddenState.nodes : readHiddenNodes(userId), [hiddenState, userId]);
   const [revealHidden, setRevealHidden] = useState(false);
   const [menu, setMenu] = useState<MenuPosition | null>(null);
+  const [iconCapability, setIconCapability] = useState<{menu: MenuPosition; revision: number; version: string; connection: number}>();
   const [dialog, setDialog] = useState<{source: DirectoryNode; action: NodeDialogAction} | null>(null);
   const [preview, setPreview] = useState<DragPreview>();
   const [dragSource, setDragSource] = useState<{id:string;membership?:string}>();
@@ -102,6 +106,18 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
     if (focus) restoreFocus();
   }, [mounted]);
   useEffect(() => { closeMenu(false); }, [locationKey, closeMenu]);
+  useEffect(() => {
+    if (!menu || connection === null) return;
+    let active = true;
+    // Keep the existing menu interactive while checking this optional method.
+    void rpc<Catalog>('help', {node: menu.id, features: nodeIconMethod, description: false}).then(async catalog => {
+      const feature = catalog[nodeIconMethod];
+      if (!active || feature?.type !== 'method') return;
+      const allowed = await canChangeNodeIcon(menu.id);
+      if (active && allowed) setIconCapability({menu, revision: permissionRevision, version: feature.version, connection});
+    }).catch(() => {});
+    return () => {active = false;};
+  }, [menu, permissionRevision, connection]);
 
   const menuNode = menu && index.get(menu.id);
   const source = selected ? index.get(selected) : undefined;
@@ -247,7 +263,7 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
     const target = targetId ? index.get(targetId) : undefined;
     const expanded = !folded.has(node.id);
     const canToggle = !!branch?.length || !!target;
-    const icon = <TreeNodeIcon type={node.type} status={node.status}/>;
+    const icon = <TreeNodeIcon {...node}/>;
     const draggable = !busy;
     const hint = preview?.id === node.id ? preview : undefined;
     const selectedMenu = menu?.id === node.id && (trigger.current?.dataset.alias ?? undefined) === membership;
@@ -300,6 +316,10 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
     <p id="tree-empty" hidden={nodes.length > 0}>No nodes available.</p>
     {menu && menuNode && <NodeTreeMenu
       key={menu.id} node={menuNode} source={source} x={menu.x} y={menu.y} hidden={hidden.has(menuNode.id)}
+      changeIcon={iconCapability?.menu === menu && iconCapability.revision === permissionRevision && iconCapability.connection === connection ? () => {
+        if (trigger.current) openIconEditor(menuNode, iconCapability.version, trigger.current);
+        closeMenu(false);
+      } : undefined}
       transfers={menuTransfers} close={closeMenu} toggleHidden={() => {
         updateHidden(menuNode);
         closeMenu(true);

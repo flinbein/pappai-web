@@ -10,6 +10,8 @@ The second column shows the selected node's identity and actions for its adverti
 
 The overview displays placeholders while it loads the node's contract. Once the actions appear, each summary updates as its own data arrives. **Unavailable** indicates that a value could not be read. To rename a supported node, hover over its name and select the pencil, focus **Rename node** with the keyboard, or press and hold the name on a touch screen. The tree menu opens the same rename dialog.
 
+If you have permission to change a node's icon, select it in the overview or choose **Change icon…** from the tree menu. Enter one emoji, check the preview and select **Save**. **Use default icon** restores the built-in type icon. Lifecycle markers remain visible beside custom icons.
+
 Open the account menu and choose **Light**, **Dark** or **System**. The browser remembers the setting. **System** follows changes to the device's appearance. JSON editors follow the interface theme. Terminals retain their own palette.
 
 Drag the sidebar's right edge to resize it on desktop. The browser remembers the width. Below 150 pixels, the sidebar shows the selected workspace node and its ancestors in a vertical path. Click the Workspace icon to restore the default width, or select a node in the path to open it and restore the width. With the divider focused, use Left and Right Arrow to resize.
@@ -41,8 +43,6 @@ Generated forms show a selector for `anyOf` and `oneOf` alternatives, including 
 Generated forms also follow local `$ref` links, such as `#/$defs/address`. This works for fields, array items and schema alternatives. External or unresolved references use a JSON editor. Recursive sections can be added as needed.
 
 Objects with `dependentRequired` or `not` can use the generated form. The input schema checks these constraints when you submit it.
-
-In the workspace tree, the icon shape identifies the node type. A green tile means Running, an amber tile means Stopping, a gray outline means Stopped, and a red outline means Error.
 
 ## Agent chat
 

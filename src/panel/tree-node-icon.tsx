@@ -37,9 +37,10 @@ export function NodeStatusMark({ status }: { status: Status }) {
   </svg>;
 }
 
-export function TreeNodeIcon({ type, status }: Pick<DirectoryNode, 'type' | 'status'>) {
+export function TreeNodeIcon({ type, status, icon }: Pick<DirectoryNode, 'type' | 'status' | 'icon'>) {
   const state = lifecycleStatus(type, status);
-  const symbol = <svg className="node-symbol" aria-hidden="true" viewBox="0 0 24 24">
+  const symbol = icon ? <span className="node-symbol node-emoji" aria-hidden="true">{icon}</span>
+    : <svg className="node-symbol" aria-hidden="true" viewBox="0 0 24 24">
     <path d={paths[type]}/>
   </svg>;
   return state ? <span className="node-icon-with-status">

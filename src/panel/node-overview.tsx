@@ -136,9 +136,9 @@ export function activeMemberships(items?: OverviewData['memberships']) {
     typeof item !== 'string' && item.type === 'membership' && item.status === 'working');
 }
 
-export function OverviewHeading({node, status, warning, start, stop, restart, rename, feedback}: {
+export function OverviewHeading({node, status, warning, start, stop, restart, rename, changeIcon, feedback}: {
   node: DirectoryNode; status?: Status; warning?: string; start?: () => Promise<void>; stop?: () => Promise<void>;
-  restart?: () => Promise<void>; rename?: () => void; feedback: Feedback;
+  restart?: () => Promise<void>; rename?: () => void; changeIcon?: (trigger: HTMLElement) => void; feedback: Feedback;
 }) {
   const press = useRef<{id: number; x: number; y: number; time: number} | null>(null);
   function moved(event: PointerEvent) {
@@ -164,11 +164,15 @@ export function OverviewHeading({node, status, warning, start, stop, restart, re
   const [copied, setCopied] = useState(false);
   const enabledLabel = ['user', 'client', 'profile', 'membership'].includes(node.type);
   const statusText = nodeStatusLabel(node.type, status);
+  const emblem = <TreeNodeIcon type={node.type} icon={node.icon}/>;
+  const typeLabel = node.type.toUpperCase();
   return <>
     <div className="overview-heading">
-      <span id="node-type" className="overview-emblem" role="img" aria-label={node.type.toUpperCase()} title={node.type.toUpperCase()}>
-        <TreeNodeIcon type={node.type}/>
-      </span>
+      {changeIcon
+        ? <button id="node-type" className="overview-emblem" type="button" aria-label="Change node icon"
+            aria-description={typeLabel} aria-haspopup="dialog" title={'Change icon · ' + typeLabel}
+            onClick={event => changeIcon(event.currentTarget)}>{emblem}</button>
+        : <span id="node-type" className="overview-emblem" role="img" aria-label={typeLabel} title={typeLabel}>{emblem}</span>}
       <div className="overview-identity">
         <div className="overview-name">
           <h1 id="node-name" {...touchRename} data-touch-rename={rename ? '' : undefined}>{node.name}</h1>
@@ -250,13 +254,13 @@ export function OverviewNodeLink({node, choose, children}: {
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     choose(node.id);
-  }}>{children ?? node.name} <ArrowUpRight className="overview-link-arrow" size={15} aria-hidden="true"/></a>;
+  }}>{children ?? <><TreeNodeIcon {...node}/> {node.name}</>} <ArrowUpRight className="overview-link-arrow" size={15} aria-hidden="true"/></a>;
 }
 
 export function OverviewNodeTable({title, nodes, choose}: {title: string; nodes: DirectoryNode[]; choose: (id: string) => void}) {
   return <section><h2>{title}</h2>
     {nodes.length ? <table className="overview-node-table" aria-label={title}><tbody>{nodes.map(node =>
-      <tr key={node.id}><td><TreeNodeIcon type={node.type} status={node.status}/></td><td><OverviewNodeLink node={node} choose={choose}/></td></tr>
+      <tr key={node.id}><td><TreeNodeIcon {...node}/></td><td><OverviewNodeLink node={node} choose={choose}>{node.name}</OverviewNodeLink></td></tr>
     )}</tbody></table> : <p>No visible nodes.</p>}
   </section>;
 }
@@ -264,15 +268,18 @@ export function OverviewNodeTable({title, nodes, choose}: {title: string; nodes:
 export function OverviewMembershipTable({memberships, nodes, choose}: {
   memberships: DirectoryNode[]; nodes: DirectoryNode[]; choose: (id: string) => void;
 }) {
-  const teams = new Map(nodes.filter(node => node.type === 'team').map(node => [node.id,node]));
+  const directory = new Map(nodes.map(node => [node.id,node]));
   return <section><h2>Active memberships</h2>
     {memberships.length ? <table className="overview-node-table overview-memberships" aria-label="Active memberships">
       <tbody>{memberships.map(membership=>{
-        const team = teams.get(membership.parentId ?? '');
+        const current = directory.get(membership.id);
+        const team = directory.get(membership.parentId ?? '');
         return <tr key={membership.id}><td>
           <OverviewNodeLink node={membership} choose={choose}>
-            <span className="overview-membership-node"><TreeNodeIcon type="membership" status={membership.status}/>{membership.name}</span>
-            {team && <span className="overview-membership-team"><TreeNodeIcon type="team" status={team.status}/>{team.name}</span>}
+            <span className="overview-membership-node">
+              <TreeNodeIcon {...membership} icon={current ? current.icon : membership.icon}/>{membership.name}
+            </span>
+            {team?.type === 'team' && <span className="overview-membership-team"><TreeNodeIcon {...team}/>{team.name}</span>}
           </OverviewNodeLink>
         </td></tr>;
       })}</tbody></table> : <p>No active memberships.</p>}

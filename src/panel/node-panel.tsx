@@ -28,6 +28,7 @@ import { lifecycleStatus, TreeNodeIcon } from './tree-node-icon';
 import { activeMemberships, manifestMissing, OverviewExecutors, OverviewHeading, OverviewMembershipTable, OverviewNodeLink,
   OverviewNodeTable, OverviewRow, permissionSummary, useOverview } from './node-overview';
 import { AgentSessions } from './agent-sessions';
+import { canChangeNodeIcon, nodeIconMethod, type OpenNodeIcon } from './node-icon-dialog';
 
 interface Props {
   user:string;
@@ -41,6 +42,7 @@ interface Props {
   chooseNode: (id: string) => void;
   refresh: Refresh;
   openDefaultChat: (session: string) => void;
+  openIconEditor: OpenNodeIcon;
 }
 
 function decodeAction(action: string) {
@@ -68,9 +70,9 @@ export function NodePanel({id, node, directoryLoaded, ...props}: Props) {
   </NodeCatalogProvider>;
 }
 
-function NodePanelContent({ user, node, nodes, permissionRevision, action, chooseAction, chooseNode, refresh, openDefaultChat }:
+function NodePanelContent({ user, node, nodes, permissionRevision, action, chooseAction, chooseNode, refresh, openDefaultChat, openIconEditor }:
   Omit<Props, 'id' | 'node' | 'directoryLoaded'> & {node: DirectoryNode}) {
-  const { catalog, error:catalogError, subscriptionError, connection, reload } = useNodeCatalog();
+  const { catalog, error:catalogError, subscriptionError, connection, reload, epoch } = useNodeCatalog();
   const [status, setStatus] = useState(node.status);
   const [error, setError] = useState('');
   const { id, type } = node;
@@ -211,6 +213,19 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
     : type === 'membership' && status === 'stopped' ? 'This membership is inactive.' : undefined;
   const usableContract = !!catalog && Object.keys(catalog).length > 0;
   const rename = usableContract && type !== 'user' && catalog['$.node.rename']?.type === 'method';
+  const iconMethod = catalog?.[nodeIconMethod];
+  const iconVersion = iconMethod?.type === 'method' ? iconMethod.version : undefined;
+  const [iconPermission, setIconPermission] = useState<{version: string; epoch: number; revision: number}>();
+  const changeIcon = iconPermission && iconPermission.version === iconVersion && iconPermission.epoch === epoch
+    && iconPermission.revision === permissionRevision;
+  useEffect(() => {
+    if (iconVersion === undefined) return;
+    let active = true;
+    void canChangeNodeIcon(id).then(allowed => {
+      if (active && allowed) setIconPermission({version:iconVersion, epoch, revision:permissionRevision});
+    }, () => {});
+    return () => {active = false;};
+  }, [id, iconVersion, epoch, permissionRevision]);
   const canImport = catalog?.['codex.setup']?.type === 'method' && catalog['codex.setup'].version === '1';
   const scopeLink = canImport || (catalog?.['$.profile.scope.get']?.type === 'method' && !failure('scope'));
   const scopeCount = overview.scope?.scope?.length;
@@ -297,6 +312,7 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
   return <>
     <section id="node-content" className="node-column overview-column" aria-labelledby="node-name">
       <OverviewHeading node={node} status={lifecycleStatus(type, status)} warning={warning} feedback={setError} rename={rename ? () => setRenaming(true) : undefined}
+        changeIcon={changeIcon ? trigger => openIconEditor(node, iconPermission.version, trigger) : undefined}
         start={lifecycle && catalog?.['$.lifecycle.start']?.type === 'method' ? async()=>{
           if (noManifest) chooseAction('configuration');
           else await changeLifecycle('start');

@@ -18,6 +18,11 @@
   const method = {type:'method',version:'1'};
   const calls = [];
   const requests = [];
+  let releasePermission;
+  let profileIconPermission = 'denied';
+  let releaseIconCatalog;
+  let holdNextDiscovery = false;
+  let releaseDiscovery;
   let socket;
   class Socket {
     readyState = 0;
@@ -28,18 +33,31 @@
       requests.push({operation, params});
       let result = {};
       let error;
-      if (operation === 'discover') result = nodes;
+      if (operation === 'discover') {
+        result = structuredClone(nodes);
+        if (holdNextDiscovery) {
+          holdNextDiscovery = false;
+          releaseDiscovery = () => this.receive({id,result});
+          return;
+        }
+      }
       else if (operation === 'help') result = {
         '$.node.get': method, '$.node.rename': method, '$.node.delete': method,
         '$.lifecycle.start': method, '$.lifecycle.stop': method,
         '$.children.createUser': method, '$.children.move': method, '$.children.clone': method,
         '$.children.createMembership': {...method,version:'2'},
         '$.user.recovery.email.get': method, '$.user.recovery.email.set': method,
+        ...(params.node !== 'blocked' && {'$.node.setIcon': method}),
       };
       else if (operation === 'subscriptions.add') this.subscriptions.push(...params.subscriptions);
       else if (operation === 'checkPermissions') {
         const {action} = params;
         result = {allowed: action.node !== 'blocked' && action.data?.target !== 'blocked'};
+        if (action.method === '$.node.setIcon') {
+          if (action.type !== 'call' || params.mode !== 'withoutData' || 'data' in action) {
+            error = {code:-32000,message:'Expected call permission check without data'};
+          } else result = {decision:action.node === 'profile' ? profileIconPermission : 'dependsOnData'};
+        }
       } else if (operation === 'call') {
         calls.push(params);
         const node = nodes.find(node => node.id === params.node);
@@ -55,6 +73,15 @@
         if (params.method === '$.user.recovery.email.set') node.email = params.data.email;
         if (params.method === '$.lifecycle.start') node.status = 'working';
         if (params.method === '$.node.rename') node.name = params.data.name;
+        if (params.method === '$.node.setIcon') {
+          const icon = params.data.icon;
+          if (icon !== null && !/^\p{RGI_Emoji}$/v.test(icon)) error = {code:-32000,message:'Enter one emoji.'};
+          else {
+            if (icon === null) delete node.icon;
+            else node.icon = icon;
+            result = {icon};
+          }
+        }
         if (params.method === '$.children.move' && !error) nodes.find(node => node.id === params.data.source).parentId = params.data.target;
         if (params.method === '$.children.createUser') {
           result = {id:'new-user'};
@@ -66,6 +93,15 @@
           nodes.splice(nodes.indexOf(node),1);
           result = {warnings:node.type === 'app' ? [{code:'STOP_UNCONFIRMED',appIds:['app']},{code:'CLEANUP_PENDING',runner:'runner-test'}] : []};
         }
+      }
+      if (operation === 'help' && params.node === 'app' && params.features === '$.node.setIcon' && !releaseIconCatalog) {
+        releaseIconCatalog = () => this.receive({id,result});
+        return;
+      }
+      if (operation === 'checkPermissions' && params.action.node === 'profile' &&
+        params.action.method === '$.node.setIcon' && !releasePermission) {
+        releasePermission = () => this.receive({id,...(error ? {error} : {result})});
+        return;
       }
       queueMicrotask(() => this.receive({id,...(error ? {error} : {result})}));
     }
@@ -88,6 +124,10 @@
   }
   function row(id) { return el(`[data-node="${id}"]`)?.closest('.tree-row'); }
   function fill(input, value) { input.value = value; input.dispatchEvent(new Event('change',{bubbles:true})); }
+  function typeText(input, value) {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  }
   const text = (selector, value) => wait(() => el(selector)?.textContent.includes(value), value);
   const click = async selector => (await wait(() => el(selector),selector)).click();
   const menuItem = async label => (await wait(() => [...document.querySelectorAll('[role=menuitem]')]
@@ -125,11 +165,73 @@
     assert(row('stopping-app').querySelector('.node-status-mark[data-state=stopping] circle[fill=none]'),
       'stopping uses an outlined circle');
     assert(!branch.querySelector('.node-status-mark'), 'TEAM has no status mark');
-    const requestCount = requests.length;
     context('app');
     await wait(() => el('#node-tree-menu'),'instant menu');
-    assert(!requests.slice(requestCount).some(({operation}) => ['help','checkPermissions'].includes(operation)),
-      'opening menu requested capabilities');
+    assert(!el('#node-tree-menu [aria-label="Change icon…"]'), 'the pending capability hid the icon action');
+    (await wait(() => releaseIconCatalog,'node icon capability'))();
+    await menuItem('Change icon…');
+    const iconInput = await wait(() => el('#node-icon-dialog input'),'the contextual icon input');
+    typeText(iconInput,'words');
+    await click('#node-icon-dialog [type=submit]');
+    await text('#node-icon-dialog [role=alert]','Enter one emoji.');
+    typeText(iconInput,'👩‍💻');
+    await text('#node-icon-dialog .node-symbol','👩‍💻');
+    await click('#node-icon-dialog [type=submit]');
+    await wait(() => row('app').querySelector('.node-symbol')?.textContent === '👩‍💻','customized tree icon without an event');
+    assert(row('app').querySelector('.node-status-mark[data-state=stopped]'),'custom icon replaced the lifecycle marker');
+    await click('[data-node=app]');
+    await text('#node-type .node-symbol','👩‍💻');
+    await click('#node-type[aria-label="Change node icon"]');
+    const reset = await wait(() => [...el('#node-icon-dialog').querySelectorAll('button')]
+      .find(button => button.textContent === 'Use default icon'),'reset button');
+    reset.click();
+    await wait(() => row('app').querySelector('svg.node-symbol') && el('#node-type svg.node-symbol'),'both default icons');
+    assert(calls.some(({method,data}) => method === '$.node.setIcon' && data.icon === null),'reset did not send null');
+
+    await wait(() => socket.subscriptions.some(subscription => subscription.events.includes('$.node.iconChanged')),'icon subscription');
+    const countDiscoveries = () => requests.filter(({operation}) => operation === 'discover').length;
+    const beforeEvent = countDiscoveries();
+    nodes.find(node => node.id === 'app').icon = '🪐';
+    socket.publish('app','$.node.iconChanged',{icon:'🪐'});
+    await text('#node-type .node-symbol','🪐');
+    assert(row('app').querySelector('.node-symbol')?.textContent === '🪐','remote icon did not reach the tree');
+    assert(countDiscoveries() === beforeEvent,'remote icon triggered a directory read');
+    holdNextDiscovery = true;
+    nodes.find(node => node.id === 'app').name = 'Snapshot read';
+    socket.publish('app','$.lifecycle.statusChanged',{status:'stopped'});
+    await wait(() => releaseDiscovery,'in-flight discovery snapshot');
+    delete nodes.find(node => node.id === 'app').icon;
+    socket.publish('app','$.node.iconChanged',{icon:null});
+    releaseDiscovery();
+    await text('#node-name','Snapshot read');
+    await wait(() => row('app').querySelector('svg.node-symbol') && el('#node-type svg.node-symbol'),
+      'remote reset survives an older discovery snapshot');
+    assert(countDiscoveries() === beforeEvent + 2,'overlap requires one trailing discovery read');
+    await click('.breadcrumbs button');
+    await wait(() => el('#workspace')?.dataset.pane === 'tree','tree pane before lifecycle actions');
+    context('blocked');
+    await wait(() => requests.some(({operation,params}) => operation === 'help' &&
+      params.node === 'blocked' && params.features === '$.node.setIcon'),'legacy controller capability response');
+    assert(!el('#node-tree-menu [aria-label="Change icon…"]'),'a legacy controller advertised no icon action');
+    context('profile');
+    (await wait(() => releasePermission,'context menu icon permission check'))();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    assert(el('#node-tree-menu'),'the tree menu stayed open after the denied permission check');
+    assert(!el('#node-tree-menu [aria-label="Change icon…"]'),'the tree menu has no icon action for a denied caller');
+    assert(!el('#node-icon-dialog'),'the tree menu opened a dialog for a denied caller');
+    await click('[data-node=profile]');
+    await text('#node-name','Test profile');
+    await wait(() => requests.filter(({operation,params}) => operation === 'checkPermissions' &&
+      params.action.node === 'profile' && params.action.method === '$.node.setIcon').length === 2,'overview icon permission check');
+    assert(el('#node-type[role=img]'),'the overview icon is not interactive for a denied caller');
+    el('#node-type').click();
+    assert(!el('#node-icon-dialog'),'the overview opened a dialog for a denied caller');
+    profileIconPermission = 'dependsOnData';
+    socket.publish('user','$.effectivePermissions.invalidated',{});
+    await wait(() => el('#node-type[aria-label="Change node icon"]'),'refreshed overview icon permission');
+    await click('.breadcrumbs button');
+    await wait(() => el('#workspace')?.dataset.pane === 'tree','tree pane after permission test');
+    context('app');
     assert(!app.querySelector('.tree-more'),'obsolete menu trigger');
     await menuItem('Start');
     await wait(() => app.querySelector('.node-status-mark[data-state=working] circle[fill="currentColor"]'),
@@ -194,7 +296,7 @@
     assert(!row('hidden-link').querySelector('.disclosure'),'hidden target could be expanded');
 
     await click('[data-node=link-app]');
-    await wait(() => el('#node-type')?.getAttribute('aria-label') === 'MEMBERSHIP', 'membership icon');
+    await wait(() => el('#node-type')?.title.includes('MEMBERSHIP'), 'membership icon');
     const linkRow = row('link-app');
     const disclosure = await wait(() => linkRow.querySelector('.disclosure'),'target disclosure');
     if (disclosure.getAttribute('aria-expanded') === 'true') disclosure.click();
@@ -283,16 +385,18 @@
     assert(!el('#node-tree-menu'),'touch drag opened the context menu');
     assert(row('target').draggable,'desktop dragging was not restored after touch');
     input.remove();
+    await click('[data-node=new-user]');
+    await click('#node-type[aria-label="Change node icon"]');
+    typeText(await wait(() => el('#node-icon-dialog input'),'USER icon input'),'🌱');
+    await click('#node-icon-dialog [type=submit]');
+    await wait(() => row('new-user').querySelector('.node-symbol')?.textContent === '🌱','USER icon');
     await click('[href$="recovery-email"]');
     const email = await wait(() => el('#recovery-email input:enabled'),'recovery email field');
-    const setInputValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
-    setInputValue.call(email,'user@example.test');
-    email.dispatchEvent(new Event('input',{bubbles:true}));
+    typeText(email,'user@example.test');
     await click('#recovery-email [type=submit]');
     await text('.action-column [role=status]','Recovery email saved.');
     assert(nodes.find(node => node.id === 'new-user').email === 'user@example.test','did not set recovery email');
-    setInputValue.call(email,'');
-    email.dispatchEvent(new Event('input',{bubbles:true}));
+    typeText(email,'');
     await click('#recovery-email [type=submit]');
     await text('.action-column [role=status]','Recovery email removed.');
     assert(nodes.find(node => node.id === 'new-user').email === null,'did not clear recovery email');

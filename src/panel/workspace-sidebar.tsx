@@ -110,19 +110,19 @@ export function workspacePath(nodes: DirectoryNode[], selected?: DirectoryNode) 
   return path.reverse();
 }
 
-export function WorkspacePath({path, restore, choose}: {
-  path: DirectoryNode[]; restore():void; choose(node:DirectoryNode):void;
+export function WorkspacePath({root, path, restore, choose}: {
+  root?: DirectoryNode; path: DirectoryNode[]; restore():void; choose(node:DirectoryNode):void;
 }) {
   return <nav className="workspace-path" aria-label="Selected workspace node path">
     <ol>
       <li><button type="button" aria-label="Restore default sidebar width" title="Restore default sidebar width" onClick={restore}>
-        <TreeNodeIcon type="workspace"/>
+        <TreeNodeIcon type="workspace" icon={root?.icon}/>
       </button></li>
       {path.map((node, index) => <li key={node.id}>
         <TreeChevron/>
         <button type="button" aria-current={index === path.length - 1 ? 'page' : undefined}
           title={node.name} onClick={() => choose(node)}>
-          <TreeNodeIcon type={node.type} status={node.status}/>
+          <TreeNodeIcon {...node}/>
           <span>{node.name}</span>
         </button>
       </li>)}

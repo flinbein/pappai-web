@@ -10,6 +10,7 @@ export interface DirectoryNode {
   parentId: string | null;
   type: NodeType;
   name: string;
+  icon?: string;
   status?: Status;
   targetId?: string;
 }

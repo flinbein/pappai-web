@@ -33,7 +33,7 @@ let allowClear = false, denySessionGet = false, denySessionEvents = false, denyC
 let session = {sessionId:'old-session',startedAt:'2026-11-30T16:00:00Z',sizeBytes:750};
 const settings={default:{model:'alpha',effort:'low'},other:{model:'beta',effort:'high'}};
 let maySubscribe=true, allowExact=false, eventChecks=0, settingsReads=0;
-let deniedModelSession, pauseModelRead=false, heldModelRead;
+let deniedModelSession, pauseModelRead=false, heldModelRead, pauseModelWrite=false, heldModelWrite;
 const exactChanges=[], appliedChanges=[];
 const subscriptions = new Map();
 const cursors = [];
@@ -83,6 +83,7 @@ class Socket {
       assert(session==='default','write used an authorized session');
       appliedChanges.push(params.data); settings[session]={...settings[session],...change}; result=settings[session];
       if (change.model==='beta' && result.effort===null) result.effort='high';
+      if (pauseModelWrite) {pauseModelWrite=false;heldModelWrite=()=>this.receive({id,result});return;}
     } else if(params.method==='agent.session.sendMessage') {
       assert(params.data.session==='default','send used the wrong session');
       acknowledge=value=>this.receive({id,result:value}); return;
@@ -223,6 +224,20 @@ try{
   assert(settingsReads===beforeOtherEvent && modelButton.textContent==='Beta • high','event from another session is ignored');
   setModelFromEvent('default',{model:'alpha',effort:'low'});
   await until(()=>modelButton.textContent.includes('low'),'live model update');
+  modelButton.click();
+  await until(()=>el('#chat-model-settings'),'editor for a concurrent model update');
+  choose('Effort','medium');
+  await until(()=>!button('Apply').disabled,'effort change allowed');
+  pauseModelWrite=true;
+  button('Apply').click();
+  await until(()=>heldModelWrite,'in-flight model write');
+  pauseModelRead=true;
+  setModelFromEvent('default',{model:'beta',effort:'high'});
+  await until(()=>heldModelRead,'in-flight read of the newer model');
+  heldModelWrite();
+  await until(()=>modelButton.textContent==='Alpha • medium','write response applies before the newer read returns');
+  heldModelRead(); heldModelRead=undefined;
+  await until(()=>modelButton.textContent==='Beta • high','newer event survives the write response');
   maySubscribe=false;
   denyContextEvents=true;
   const previousChecks=eventChecks;
@@ -240,7 +255,7 @@ try{
   await until(()=>!button('Apply').disabled,'valid pair can be chosen for unknown settings');
   button('Apply').click();
   await until(()=>el('.chat-model-summary')?.textContent==='Beta • high','apply the advertised default to an existing session without saved settings');
-  assert(JSON.stringify(appliedChanges[1])==='{"session":"default","model":"beta"}','model-only write omits optional effort');
+  assert(JSON.stringify(appliedChanges[2])==='{"session":"default","model":"beta"}','model-only write omits optional effort');
   const reads=[settingsReads,sessionReads,contextReads];
   settings.default={model:null,effort:'low'};
   session={...session,sizeBytes:2 * 1024 ** 3};
@@ -370,7 +385,7 @@ try{
   await until(()=>el('#chat-model-settings'),'other session model editor');
   choose('Effort','low');
   await until(()=>exactChanges.some(data=>data.session==='other' && data.effort==='low'),'check other session write');
-  assert(button('Apply').disabled && appliedChanges.length===2,'denied write stays disabled for another session');
+  assert(button('Apply').disabled && appliedChanges.length===3,'denied write stays disabled for another session');
   el('output').textContent='pass';
 }catch(error){el('output').textContent=error.stack;}
 finally {await fetch('/test-finished');}

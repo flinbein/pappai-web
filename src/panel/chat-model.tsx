@@ -19,6 +19,7 @@ export function useChatModel(id: string, session: string, catalog: Catalog, unav
   const observed = useRef<number | null | undefined>(undefined);
   const scope = useRef(0);
   const writeRevision = useRef(0);
+  const readRequests = useRef(0);
   const refresh = useRef<() => void>(() => {});
   const [saved, setSaved] = useState<{target: typeof target; snapshot: ModelSnapshot}>();
   const snapshot = saved?.target === target ? saved.snapshot : undefined;
@@ -71,7 +72,9 @@ export function useChatModel(id: string, session: string, catalog: Catalog, unav
       }
     });
     const refreshSettings = () => {
-      void read().catch(() => { if (active()) setSaved(undefined); });
+      const revision = writeRevision.current;
+      ++readRequests.current;
+      void read().catch(() => { if (active() && revision === writeRevision.current) setSaved(undefined); });
     };
     refresh.current = refreshSettings;
 
@@ -149,6 +152,7 @@ export function useChatModel(id: string, session: string, catalog: Catalog, unav
     setBusy(true);
     setIssue('');
     const activeScope = scope.current;
+    const readsBeforeWrite = readRequests.current;
     try {
       const result = await call(id, modelMethods.set, data, methods.set.version);
       if (!mounted.current || activeScope !== scope.current) return;
@@ -156,6 +160,8 @@ export function useChatModel(id: string, session: string, catalog: Catalog, unav
       const updated = modelSnapshot(result);
       ++writeRevision.current;
       setSaved({target, snapshot:updated});
+      // An update can request a newer snapshot before the write response arrives.
+      if (readRequests.current !== readsBeforeWrite) refresh.current();
       close();
     } catch (error) {
       if (mounted.current && activeScope === scope.current) setIssue(errorMessage(error));

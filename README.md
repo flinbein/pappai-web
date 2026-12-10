@@ -8,6 +8,8 @@ The panel saves method arguments and unsent chat messages in the current tab's s
 
 The second column shows the selected node's identity and actions for its advertised system interfaces. Nodes with a lifecycle show their status and available controls in one compact group. The Workspace tree marks the status with a small symbol beside the node's type icon. An active node has a filled circle, a stopping node has an outlined circle, a stopped node has an outlined square, and an error has a cross. On desktop, the third column remains in place when no detail is open. Creation buttons open a dialog. **Children** and **Clients** open tables with links to visible nodes. **Get memberships** lists active membership links and shows their receiving teams when those teams appear in the workspace tree. The count beside **Permissions** describes stored rules on the selected node. The controller checks each call against the current permissions. A service with an unfamiliar version can still be explored in **Features**.
 
+The overview displays placeholders while it loads the node's contract. Once the actions appear, each summary updates as its own data arrives. **Unavailable** indicates that a value could not be read. To rename a supported node, hover over its name and select the pencil, focus **Rename node** with the keyboard, or press and hold the name on a touch screen. The tree menu opens the same rename dialog.
+
 Open the account menu and choose **Light**, **Dark** or **System**. The browser remembers the setting. **System** follows changes to the device's appearance. JSON editors follow the interface theme. Terminals retain their own palette.
 
 Drag the sidebar's right edge to resize it on desktop. The browser remembers the width. Below 150 pixels, the sidebar shows the selected workspace node and its ancestors in a vertical path. Click the Workspace icon to restore the default width, or select a node in the path to open it and restore the width. With the divider focused, use Left and Right Arrow to resize.
@@ -88,7 +90,7 @@ usePappaiEvent(
 );
 ```
 
-The hook owns its subscription ID. It removes the listener on unmount and restores it on reconnect while the component is active. Changing the callback or passing an equivalent filter keeps the registration. `onSubscribed` is optional and runs after each successful registration. Use it to refresh data that may have changed while disconnected.
+The hook owns its subscription ID. It removes the listener on unmount and restores it on reconnect while the component is active. Changing the callback or passing an equivalent filter keeps the registration. `onSubscribed` is optional and runs after each successful registration. For the overview, reconnect starts a new read after registration is sent.
 
 Registration is queued synchronously in a layout effect. A `call` from a passive effect in the same mount follows the subscription on the wire, even while the socket is opening. The subscription call does not need to be acknowledged before making the initial read: WebSocket ordering preserves the subscription-before-call order. The acknowledgement marks the subscription active; it does not mean the underlying data changed. Disconnecting rejects interrupted calls. The panel refreshes its tree through `discover`; manual refresh also works when the USER can discover nodes but lacks permission for their events.
 

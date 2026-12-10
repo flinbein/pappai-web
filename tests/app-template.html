@@ -6,7 +6,7 @@ const nativeFetch=window.fetch.bind(window);
 window.fetch=(url,...args)=>url==='/api/session'?Promise.resolve(Response.json({user:'user'})):nativeFetch(url,...args);
 const feature=(type,version='1')=>({type,version,description:''});
 const catalog={'$.app':feature('document','2'),'$.app.manifest.get':feature('method'),'$.app.manifest.template.list':feature('method'),
-  '$.app.executors.get':feature('method'),'$.lifecycle':feature('document'),'$.lifecycle.get':feature('method'),'$.lifecycle.start':feature('method')};
+  '$.app.executors.get':feature('method'),'$.app.options.get':feature('method'),'$.lifecycle':feature('document'),'$.lifecycle.get':feature('method'),'$.lifecycle.start':feature('method')};
 const templates=[{runner:'test',template:'sample',name:'Sample template',type:'form'}];
 const form={elements:[
   {type:'checkbox',key:'enabled',label:'Enabled'},

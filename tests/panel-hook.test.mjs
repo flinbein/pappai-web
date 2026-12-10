@@ -27,6 +27,7 @@ for (const [fixture, title, reducedMotion] of [
   ['app-desktop','Desktop Custom JSON keeps the manifest editor mounted while switching the workspace theme'],
   ['app-template','Manifest preview, hidden values, secret references, file listing and staged option changes'],
   ['catalog', 'Feature tree, mobile navigation, interface versions and TEAM permission modes'],
+  ['overview', 'Overview reads independently and the rename dialog supports touch'],
   ['tree', 'Tree actions, membership targets, USER recovery email and force deletion'],
   ['files', 'Files tree selection, conflict resolution and terminal input drops'],
   ['auth', 'Passkey sign-in, email recovery and one-time registration links'],

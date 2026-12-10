@@ -8,7 +8,7 @@ import { FileAccess, type FileAccessRow } from './file-access';
 import { fileGrantsForCall } from './file-grants';
 import { MarkdownContent } from './markdown-content';
 import { NodeActionLink } from './node-action-link';
-import { useNodeCatalog } from './node-catalog';
+import { useFeatureHelp, useNodeCatalog } from './node-catalog';
 import { draftKey, useSessionDraft } from './session-drafts';
 import type { NodeNavigation } from './node-action-link';
 import type { Refresh } from './workspace';
@@ -32,8 +32,11 @@ function featureBadge(feature: Feature) {
 }
 
 export function FeatureLinks(navigation: NodeNavigation) {
-  const {catalog,error,reload} = useNodeCatalog();
+  const {reload} = useNodeCatalog();
   const [visible, setVisible] = useState(false);
+  const [visited, setVisited] = useState(false);
+  const index = useFeatureHelp(visited || navigation.action.startsWith('features/') ? true : undefined);
+  const catalog = index?.data;
   const branches = useMemo(() => {
     const tree = new Map<string, string[]>();
     if (!catalog) return tree;
@@ -49,6 +52,7 @@ export function FeatureLinks(navigation: NodeNavigation) {
     if (!catalog) return;
     const name = Object.keys(catalog).find(key => navigation.action === 'features/' + encodeURIComponent(key));
     if (name) {
+      setVisited(true);
       setVisible(true);
       setExpanded(previous => new Set([...previous, ...ancestorNames(name)]));
     }
@@ -82,11 +86,11 @@ export function FeatureLinks(navigation: NodeNavigation) {
   return <nav id="feature-panel" aria-labelledby="feature-title">
     <div className="feature-heading">
       <h2><button id="feature-title" type="button" aria-expanded={visible} aria-controls="feature-tree"
-        onClick={() => setVisible(open => !open)}>{visible ? <ChevronDown size={18} aria-hidden="true"/> : <ChevronRight size={18} aria-hidden="true"/>} Features</button></h2>
+        onClick={() => {setVisited(true); setVisible(open => !open);}}>{visible ? <ChevronDown size={18} aria-hidden="true"/> : <ChevronRight size={18} aria-hidden="true"/>} Features</button></h2>
       <button type="button" className="secondary" aria-label="Refresh features" title="Refresh features" onClick={reload}><RotateCw size={16} aria-hidden="true"/></button>
     </div>
     <div id="feature-tree" hidden={!visible}>
-      {branches.size ? rows('') : <p>{catalog ? 'No features available.' : error || 'Loading features…'}</p>}
+      {branches.size ? rows('') : <p>{catalog ? 'No features available.' : index?.error || 'Loading features…'}</p>}
     </div>
   </nav>;
 }

@@ -1,17 +1,19 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
-import { ArrowUpRight, Check, ChevronRight, Copy, Layers, Play, RotateCw, Square } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { PointerEvent, ReactNode } from 'react';
+import { ArrowUpRight, Check, ChevronRight, Copy, Layers, Pencil, Play, RotateCw, Square } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { call, errorMessage } from './api';
 import type { Catalog, DirectoryNode, Status } from './api';
 import type { ManifestSource } from './app-manifest';
-import { Action, useMounted } from './controls';
+import { Action } from './controls';
 import type { Feedback } from './controls';
 import { NodeActionLink } from './node-action-link';
 import type { NodeNavigation } from './node-action-link';
 import { snapshotReader } from './refresh-snapshot';
 import { NodeStatusMark, nodeStatusLabel, TreeNodeIcon } from './tree-node-icon';
-import { usePappaiEvent } from './use-pappai-event';
+import { useNodeCatalog, useNodeOverviewEvent } from './node-catalog';
+import { RpcError } from './transport';
+import type { Options } from './app-configuration';
 
 interface Pair { configuration: string; runner: string }
 export interface AppSummary {
@@ -24,49 +26,94 @@ export interface AppSummary {
 }
 
 interface OverviewData {
-  app?: AppSummary;
-  manifest?: ManifestSource;
-  permissions?: { permissions: unknown[] | null };
-  membership?: { targetId: string };
-  memberships?: (DirectoryNode | string)[];
-  scope?: { scope: string[] };
-  email?: { email: string | null };
-  environment?: { env: Record<string, string> };
+  app: AppSummary;
+  manifest: ManifestSource;
+  permissions: { permissions: unknown[] | null };
+  membership: { targetId: string };
+  memberships: (DirectoryNode | string)[];
+  scope: { scope: string[] };
+  email: { email: string | null };
+  environment: { env: Record<string, string> };
+  options: { options: Options };
+  executors: { snapshot: ExecutorSnapshot | null };
 }
 
 const methods = {
   app: '$.app.get', manifest: '$.app.manifest.get',
   permissions: '$.permissions.get', membership: '$.membership.get', memberships: '$.memberships.list',
   scope: '$.profile.scope.get', email: '$.user.recovery.email.get', environment: '$.user.env.list',
-} as const;
+  options: '$.app.options.get', executors: '$.app.executors.get',
+} satisfies Record<keyof OverviewData, string>;
 
-const changes = [
-  '$.lifecycle.statusChanged', '$.node.contractChanged', '$.app.restarted', '$.app.lastIssueChanged',
-  '$.app.manifest.sourceChanged', '$.permissions.changed', '$.memberships.changed', '$.user.recovery.email.changed',
-];
+type Field = keyof OverviewData;
+type Failure = {error: string; retryable: boolean};
+type Results = Partial<Record<Field, {value: unknown} | Failure>>;
+const changes: Record<string, Field[]> = {
+  '$.lifecycle.statusChanged': ['app','executors'],
+  '$.app.restarted': ['app','manifest','options','executors'],
+  '$.app.lastIssueChanged': ['app'],
+  '$.app.manifest.sourceChanged': ['app','manifest','options'],
+  '$.permissions.changed': ['permissions'],
+  '$.memberships.changed': ['memberships'],
+  '$.user.recovery.email.changed': ['email'],
+};
 
 export function useOverview(id: string, catalog: Catalog | undefined, revision: number) {
-  const enabled = useMemo(() => Object.entries(methods).flatMap(([key, name]) =>
-    catalog?.[name]?.type === 'method' ? [[key, name, catalog[name].version] as const] : []), [catalog]);
-  const active = useRef<typeof enabled | undefined>(enabled);
-  useLayoutEffect(()=>{
-    active.current = enabled;
-    return ()=>{active.current = undefined;};
-  },[enabled]);
-  const [snapshot, setSnapshot] = useState<{ enabled: typeof enabled; data: OverviewData }>();
-  const reader = useMemo(() => snapshotReader(async () => Object.fromEntries((await Promise.all(enabled.map(
-    async ([key, name, version]) => {
-      try { return [key, await call(id, name, {}, version)] as const; }
-      catch { return [key, undefined] as const; }
-    }))).filter(([, value]) => value !== undefined)), data=>{
-      if (active.current === enabled) setSnapshot({enabled,data});
-    }), [id, enabled]);
-  const refresh = useCallback(() => reader(), [reader]);
-  useEffect(() => { void refresh(); }, [refresh, revision]);
-  const events = changes.filter(name => catalog?.[name]?.type === 'event');
-  const synchronize = useCallback(()=>{void refresh();}, [refresh]);
-  usePappaiEvent({node:id, events}, synchronize, { disabled:events.length === 0, onSubscribed:synchronize });
-  return { data: snapshot?.enabled === enabled ? snapshot.data : {}, refresh };
+  const {connection} = useNodeCatalog();
+  const versions = JSON.stringify(Object.values(methods).map(name => catalog?.[name]?.type === 'method'
+    ? catalog[name].version : null));
+  const [results, setResults] = useState<{owner: object; fields: Results}>();
+  const active = useRef<object | undefined>(undefined);
+  const fields = useMemo(() => {
+    const owner = {};
+    const advertised: (string | null)[] = JSON.parse(versions);
+    const readers = new Map<Field, () => Promise<void>>();
+    for (const [index, field] of (Object.keys(methods) as Field[]).entries()) {
+      const version = advertised[index];
+      if (version === null) continue;
+      readers.set(field, snapshotReader(async () => {
+        try {
+          return {value: await call(id, methods[field], {}, version)};
+        } catch (reason) {
+          const error = errorMessage(reason);
+          const denied = reason instanceof RpcError && ['Permission denied','Unknown system method'].includes(error);
+          return {error, retryable:!denied};
+        }
+      }, result => {
+        if (active.current !== owner) return;
+        setResults(previous => ({owner, fields:{
+          ...(previous?.owner === owner ? previous.fields : {}), [field]:result,
+        }}));
+      }));
+    }
+    const refresh = async (keys: Iterable<Field> = readers.keys()) => {
+      await Promise.all(Array.from(keys, key => readers.get(key)?.()));
+    };
+    return {owner, readers, refresh};
+  }, [id, versions]);
+
+  useLayoutEffect(() => {
+    active.current = fields.owner;
+    return () => {active.current = undefined;};
+  }, [fields]);
+  useEffect(() => { if (connection !== null) void fields.refresh(); }, [fields, connection, revision]);
+  useNodeOverviewEvent(event => {
+    const keys = changes[event.event];
+    if (event.event === '$.effectivePermissions.invalidated') void fields.refresh();
+    else if (keys) void fields.refresh(keys);
+  });
+
+  const current = results?.owner === fields.owner ? results.fields : {};
+  const data = Object.fromEntries(Object.entries(current).flatMap(([key, result]) =>
+    'value' in result ? [[key, result.value]] : [])) as Partial<OverviewData>;
+  return {
+    data, refresh:fields.refresh,
+    failure: (key: Field) => {
+      const result = current[key];
+      return result && 'error' in result ? result : undefined;
+    },
+    pending: (key: Field) => fields.readers.has(key) && !current[key],
+  };
 }
 
 export function manifestMissing(source: ManifestSource | undefined) {
@@ -74,7 +121,7 @@ export function manifestMissing(source: ManifestSource | undefined) {
   return !source.manifest || !Object.keys(source.manifest).length;
 }
 
-export function permissionSummary(data: OverviewData['permissions']) {
+export function permissionSummary(data?: OverviewData['permissions']) {
   if (!data) return;
   if (data.permissions === null) return 'allow all';
   const count = Array.isArray(data.permissions) ? data.permissions.length : undefined;
@@ -82,17 +129,38 @@ export function permissionSummary(data: OverviewData['permissions']) {
   return count ? count + (count === 1 ? ' rule' : ' rules') : 'not set ⚠️';
 }
 
-export function activeMemberships(items: OverviewData['memberships']) {
+export function activeMemberships(items?: OverviewData['memberships']) {
   // Older controllers returned team IDs. They cannot identify membership nodes.
   if (!Array.isArray(items) || items.some(item => typeof item === 'string')) return;
   return items.filter((item): item is DirectoryNode =>
     typeof item !== 'string' && item.type === 'membership' && item.status === 'working');
 }
 
-export function OverviewHeading({node, status, warning, start, stop, restart, feedback}: {
+export function OverviewHeading({node, status, warning, start, stop, restart, rename, feedback}: {
   node: DirectoryNode; status?: Status; warning?: string; start?: () => Promise<void>; stop?: () => Promise<void>;
-  restart?: () => Promise<void>; feedback: Feedback;
+  restart?: () => Promise<void>; rename?: () => void; feedback: Feedback;
 }) {
+  const press = useRef<{id: number; x: number; y: number; time: number} | null>(null);
+  function moved(event: PointerEvent) {
+    const start = press.current;
+    return !start || start.id !== event.pointerId || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10;
+  }
+  const touchRename = rename ? {
+    onPointerDown: (event: PointerEvent) => {
+      press.current = event.pointerType === 'touch' && event.isPrimary
+        ? {id:event.pointerId, x:event.clientX, y:event.clientY, time:performance.now()} : null;
+    },
+    onPointerMove: (event: PointerEvent) => {if (moved(event)) press.current = null;},
+    onPointerCancel: () => {press.current = null;},
+    onLostPointerCapture: () => {press.current = null;},
+    onPointerUp: (event: PointerEvent) => {
+      const start = press.current;
+      const held = start && !moved(event) && performance.now() - start.time >= 500;
+      press.current = null;
+      if (held) rename();
+    },
+    onContextMenu: (event: React.MouseEvent) => {if (press.current) event.preventDefault();},
+  } : undefined;
   const [copied, setCopied] = useState(false);
   const enabledLabel = ['user', 'client', 'profile', 'membership'].includes(node.type);
   const statusText = nodeStatusLabel(node.type, status);
@@ -102,7 +170,11 @@ export function OverviewHeading({node, status, warning, start, stop, restart, fe
         <TreeNodeIcon type={node.type}/>
       </span>
       <div className="overview-identity">
-        <h1 id="node-name">{node.name}</h1>
+        <div className="overview-name">
+          <h1 id="node-name" {...touchRename} data-touch-rename={rename ? '' : undefined}>{node.name}</h1>
+          {rename && <button type="button" className="overview-icon-button overview-rename" aria-label="Rename node"
+            title="Rename node" onClick={rename}><Pencil size={15} aria-hidden="true"/></button>}
+        </div>
         <div className="overview-identity-line">
           <code id="node-id" title={node.id}>{node.id}</code>
           <Action className="overview-icon-button" aria-label="Copy ID" title="Copy ID" feedback={feedback} run={async () => {
@@ -128,14 +200,16 @@ export function OverviewHeading({node, status, warning, start, stop, restart, fe
   </>;
 }
 
-export function OverviewRow({icon: Icon, label, value, navigation, path, id}: {
-  icon: LucideIcon; label: string; value?: ReactNode; navigation?: NodeNavigation; path?: string; id?: string;
+export function OverviewRow({icon: Icon, label, value, navigation, path, id, retry}: {
+  icon: LucideIcon; label: string; value?: ReactNode; navigation?: NodeNavigation; path?: string; id?: string; retry?: () => void;
 }) {
   const contents = <><Icon className="overview-row-icon" size={18} aria-hidden="true"/><span>{label}</span>
     <span className="overview-value">{value}</span>{path && <ChevronRight size={13} aria-hidden="true"/>}</>;
   return <li className="overview-row">{navigation && path
     ? <NodeActionLink {...navigation} path={path} id={id}>{contents}</NodeActionLink>
-    : <div id={id}>{contents}</div>}</li>;
+    : <div id={id}>{contents}</div>}
+    {retry && <button type="button" className="overview-row-retry overview-icon-button" title={'Retry ' + label}
+      aria-label={'Retry ' + label} onClick={retry}><RotateCw size={14} aria-hidden="true"/></button>}</li>;
 }
 
 interface ExecutorSnapshot {
@@ -144,23 +218,15 @@ interface ExecutorSnapshot {
   queue?: { pending: number; limit?: number };
 }
 
-export function OverviewExecutors({id, version}: {id: string; version: string}) {
-  const [snapshot, setSnapshot] = useState<ExecutorSnapshot | null>();
-  const [error, setError] = useState('');
-  const mounted = useMounted();
-  const read = useCallback(async () => {
-    const result = await call<{snapshot: ExecutorSnapshot | null}>(id, '$.app.executors.get', {}, version);
-    if (mounted.current) setSnapshot(result.snapshot);
-  }, [id, version, mounted]);
-  useEffect(() => {
-    void read().catch(reason => { if (mounted.current) setError(errorMessage(reason)); });
-  }, [read, mounted]);
+export function OverviewExecutors({snapshot, pending, failure, refresh}: {
+  snapshot?: ExecutorSnapshot | null; pending: boolean; failure?: Failure; refresh: () => Promise<void>;
+}) {
   return <li className="overview-executors">
     <div className="overview-executors-heading">
       <Layers className="overview-row-icon" size={18} aria-hidden="true"/>
       <span>Executors</span>
       <Action className="overview-icon-button" aria-label="Refresh executor data" title="Refresh executor data"
-        disabled={snapshot === undefined && !error} feedback={setError} run={read}>
+        disabled={pending} feedback={() => {}} run={refresh}>
         <RotateCw size={15} aria-hidden="true"/>
       </Action>
     </div>
@@ -172,8 +238,8 @@ export function OverviewExecutors({id, version}: {id: string; version: string}) 
       </dd></div>}
     </dl>}
     {snapshot === null && <p id="executor-data" role="status">Executor data unavailable</p>}
-    {snapshot === undefined && !error && <p id="executor-data" role="status">Loading executor data…</p>}
-    {error && <p id="executor-data-error" role="alert">{error}</p>}
+    {pending && <p id="executor-data" role="status">Loading executor data…</p>}
+    {failure && <p id="executor-data-error" role="status" title={failure.error}>Executor data unavailable</p>}
   </li>;
 }
 

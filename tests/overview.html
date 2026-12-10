@@ -1,0 +1,143 @@
+<!doctype html>
+<div id="root"></div><output></output><img hidden src="/test-pending" alt="">
+<script type="module">
+  const fetchNative = fetch.bind(window);
+  window.fetch = (url, options) => url === '/api/session'
+    ? Promise.resolve(Response.json({user:'user'})) : fetchNative(url, options);
+  history.replaceState(null, '', '/nodes/profile');
+  const profile = {id:'profile',parentId:'~',type:'profile',name:'Build profile'};
+  const root = {id:'~',parentId:null,type:'workspace',name:'Workspace'};
+  const method = {type:'method',version:'1'};
+  const catalog = {
+    '$.profile':{type:'document',version:'2'},
+    '$.profile.scope.get':method,
+    '$.profile.scope.set':method,
+    '$.permissions':{type:'document',version:'1'},
+    '$.permissions.get':method,
+    '$.node.rename':method,
+  };
+  const requests = [];
+  let releaseDirectory, releaseHelp, releasePermissions, acknowledge, releaseScope, activeSocket;
+  let holdScope = false;
+  let permissionsError = 'Permission denied';
+  let scope = ['one','two'];
+  class Socket {
+    readyState = 0;
+    constructor() {
+      activeSocket = this;
+      queueMicrotask(() => { this.readyState = 1; this.onopen(); });
+    }
+    publish(event) {
+      this.onmessage({data:JSON.stringify({jsonrpc:'2.0', method:'event',
+        params:{from:profile.id,event,subscriptionIds:[this.overviewSubscription]}})});
+    }
+    send(raw) {
+      const {id,method,params} = JSON.parse(raw);
+      requests.push({method,params});
+      const reply = (result = {}, error) => queueMicrotask(() => this.onmessage({
+        data:JSON.stringify({jsonrpc:'2.0', id, ...(error ? {error} : {result})}),
+      }));
+      if (method === 'discover' && !releaseDirectory) {
+        releaseDirectory = () => reply([root,profile]);
+        return;
+      }
+      if (method === 'help' && params.node === profile.id && !releaseHelp) {
+        releaseHelp = () => reply(catalog);
+        return;
+      }
+      if (method === 'subscriptions.add' && params.subscriptions.some(s => s.node === profile.id)) {
+        this.overviewSubscription = params.subscriptions.find(s => s.node === profile.id).id;
+        acknowledge = reply;
+        return;
+      }
+      if (method === 'discover') return reply([root,profile]);
+      if (method === 'help') return reply(params.node === profile.id ? catalog : {});
+      if (params.method === '$.profile.scope.get') {
+        const result = {scope};
+        if (!holdScope) return reply(result);
+        releaseScope = () => reply(result);
+        return;
+      }
+      if (params.method === '$.permissions.get') {
+        releasePermissions = () => reply(null, {code:-32000,message:permissionsError});
+        return;
+      }
+      if (params.method === '$.node.rename') profile.name = params.data.name;
+      reply();
+    }
+    close() {this.readyState = 3; this.onclose({code:1006});}
+  }
+  window.WebSocket = Socket;
+  const el = selector => document.querySelector(selector);
+  function assert(value, message) { if (!value) throw Error(message); }
+  async function wait(fn, message) {
+    for (let i=0; i<180; i++) {
+      const value = fn(); if (value) return value;
+      await new Promise(resolve => setTimeout(resolve,15));
+    }
+    throw Error('Timed out: ' + message);
+  }
+  try {
+    await import('../src/panel/main.tsx');
+    await wait(() => releaseHelp && releaseDirectory && acknowledge, 'subscribe and read before discover completes');
+    const registration = request => request.method === 'subscriptions.add' && request.params.subscriptions.some(s => s.node === profile.id);
+    assert(requests.findIndex(registration) < requests.findIndex(request => request.method === 'help'), 'subscription preceded help');
+    releaseDirectory();
+    await wait(() => el('#node-name')?.textContent === profile.name && el('.overview-skeleton'), 'identity and skeleton');
+    releaseHelp();
+    await wait(() => el('#show-profile')?.textContent.includes('2 selectors') && releasePermissions, 'independent scope response');
+    const count = requests.length;
+    assert([...document.querySelectorAll('.overview-row')].some(row => /Permissions\s*…/.test(row.textContent)), 'permission summary pending');
+    acknowledge();
+    await new Promise(resolve => setTimeout(resolve,100));
+    assert(requests.length === count && requests.filter(registration).length === 1, 'subscription acknowledgement started more reads');
+    releasePermissions();
+    await wait(() => [...document.querySelectorAll('.overview-row')].some(row => /Permissions\s*Unavailable/.test(row.textContent)), 'unavailable summary');
+    assert(!el('[aria-label="Retry Permissions"]'), 'permission denial offered a retry');
+    permissionsError = 'Temporary read error';
+    const baseline = requests.length;
+    activeSocket.publish('$.permissions.changed');
+    assert(!el('.overview-skeleton'), 'an event replaced the overview with a skeleton');
+    await wait(() => requests.length > baseline, 'targeted event refresh');
+    assert(requests.slice(baseline).every(request => request.method !== 'call'
+      || request.params.method === '$.permissions.get'), 'permission event refreshed unrelated rows');
+    releasePermissions();
+    (await wait(() => el('[aria-label="Retry Permissions"]'), 'retry after a temporary server failure')).click();
+    await wait(() => requests.slice(baseline).filter(request => request.method === 'call'
+      && request.params.method === '$.permissions.get').length === 2, 'retry was sent');
+    permissionsError = 'Permission denied';
+    releasePermissions();
+    holdScope = true;
+    const beforeReconnect = requests.length;
+    activeSocket.close();
+    await wait(() => releaseScope, 'read after reconnect');
+    const reconnect = requests.slice(beforeReconnect);
+    assert(reconnect.findIndex(registration) >= 0
+      && reconnect.findIndex(registration) < reconnect.findIndex(request => request.method === 'help'),
+      'reconnect read before restoring its subscription');
+    assert(el('#show-profile').textContent.includes('2 selectors'), 'reconnect cleared the shown summary');
+    scope = ['one'];
+    holdScope = false;
+    activeSocket.publish('$.effectivePermissions.invalidated');
+    releaseScope();
+    releasePermissions();
+    await wait(() => el('#show-profile')?.textContent.includes('1 selector'), 'trailing read after an event during reconnect');
+    const heading = el('#node-name');
+    const pointer = (type, x) => heading.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerType:'touch',pointerId:5,isPrimary:true,clientX:x}));
+    pointer('pointerdown',10);
+    pointer('pointermove',40);
+    pointer('pointerup',40);
+    assert(!el('#node-tree-dialog'), 'a swipe opened the rename dialog');
+    pointer('pointerdown',10);
+    await new Promise(resolve => setTimeout(resolve,600));
+    pointer('pointerup',10);
+    await wait(() => el('#node-tree-dialog input'), 'touch hold opens rename');
+    el('#node-tree-dialog button.secondary').click();
+    (await wait(() => el('button[aria-label="Rename node"]'), 'rename button')).click();
+    (await wait(() => el('#node-tree-dialog input'), 'rename input')).value = 'New profile name';
+    el('#node-tree-dialog [type=submit]').click();
+    await wait(() => el('#node-name')?.textContent === 'New profile name', 'renamed heading');
+    el('output').textContent = 'pass';
+  } catch (error) { el('output').textContent = error.stack; }
+  await fetch('/test-finished');
+</script>

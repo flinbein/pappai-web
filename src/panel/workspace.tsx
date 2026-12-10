@@ -1,7 +1,7 @@
 import { Link, useLocation, useMatch, useNavigate } from 'react-router';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
-import { errorMessage, rpc, setPanelWindowPath } from './api';
+import { errorMessage, observePanelConnection, rpc, setPanelWindowPath } from './api';
 import { DebugConsole } from './debug-console';
 import type { Catalog, DirectoryNode, Session } from './api';
 import { Action, useMounted } from './controls';
@@ -195,13 +195,12 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
         setPermissionRevision(revision => revision + 1);
       }
       synchronize();
-    }, { onSubscribed: () => {
-      setPermissionRevision(revision => revision + 1);
-      synchronize();
-    }, onError: error => {
+    }, { onError: error => {
       feedback('Could not subscribe to node tree updates: ' + errorMessage(error));
-      synchronize();
     } });
+  useEffect(() => observePanelConnection(connection => {
+    if (connection !== null) synchronize();
+  }), [synchronize]);
 
   function chooseNode(id: string) {
     const selection = workspaceSelection(selected, id);
@@ -294,14 +293,14 @@ export function Workspace({ session, feedback, signOut }: { session: Session; fe
       </details>
       {!narrow && <WorkspaceSplitter hasDetailsColumn={nodeRoute} resize={setSidebarWidth} save={rememberSidebarWidth}/>}
     </aside>
-    {nodeRoute && (selectedNode
-      ? <NodePanel key={selectedNode.id} node={selectedNode} nodes={nodes} user={session.user!}
+    {nodeRoute && (selected
+      ? <NodePanel key={selected} id={selected} node={selectedNode} directoryLoaded={directoryLoaded} nodes={nodes} user={session.user!}
           action={action} chooseAction={next => {
             if (!action) patchView({pane:'node'});
-            void navigate(nodePath(selectedNode.id) + (next ? '/' + next : ''));
+            void navigate(nodePath(selected) + (next ? '/' + next : ''));
           }} chooseNode={chooseNode} openDefaultChat={openDefaultChat} refresh={refresh} permissionRevision={permissionRevision} />
       : <section className={pane === 'action' ? 'action-column' : 'node-column'}><p id="pick-node" role="status">{
-        !directoryLoaded ? 'Loading node tree…' : selected ? 'Node unavailable.' : 'Select a node in the tree.'
+        !directoryLoaded ? 'Loading node tree…' : 'Select a node in the tree.'
       }</p></section>)}
     {nodeRoute && !hasAction && <div className="node-detail-placeholder" aria-hidden="true"/>}
     {consoleRoute && <section id="rpc-panel" className="node-column"><DebugConsole initial={location.pathname==='/rpc' ? 'RPC' : 'Log'}

@@ -306,10 +306,15 @@ export function createWorkspace(publish) {
 
   return {
     discover:() => [...nodes.values()],
-    help({node,features}) {
+    help({node,features,description=true,doc=false,schema=false}) {
       const catalog = catalogFor(nodes.get(node));
-      const names = typeof features === 'string' ? [features] : features;
-      return Array.isArray(names) ? Object.fromEntries(names.filter(name => catalog[name]).map(name => [name,catalog[name]])) : catalog;
+      const filters = Array.isArray(features) ? features : typeof features === 'string' ? [features] : null;
+      return Object.fromEntries(Object.entries(catalog).flatMap(([name, entry]) => {
+        if (filters && !filters.some(filter => filter === name || filter.endsWith('.**') && name.startsWith(filter.slice(0,-2)))) return [];
+        const {description:summary, doc:manual, schema:shape, ...reference} = entry;
+        return [[name, {...reference, ...(description && {description:summary}),
+          ...(doc && manual && {doc:manual}), ...(schema && shape && {schema:shape})}]];
+      }));
     },
     call,
   };

@@ -4,8 +4,7 @@ import { call, errorMessage, formatJSON, streamed, supports } from './api';
 import type { DirectoryNode, Status } from './api';
 import { Action, Dialog, useMounted } from './controls';
 import { snapshotReader } from './refresh-snapshot';
-import { usePappaiEvent } from './use-pappai-event';
-import {OptionsEditor,optionsNeedingAttention,type Options} from './app-configuration';
+import {OptionsEditor,optionsNeedingAttention} from './app-configuration';
 import {ManifestEditor,type Template} from './app-manifest';
 import {manifestInputSchema} from './schema-contracts';
 import {propsOf} from './schema-draft';
@@ -15,7 +14,7 @@ import { AppManagement } from './app-management';
 import { canCreate, choices } from './create-node';
 import { FeatureLinks, FeatureReference, Method } from './features';
 import { EventLog } from './event-log';
-import { NodeCatalogProvider, useNodeCatalog } from './node-catalog';
+import { NodeCatalogProvider, useFeatureHelp, useNodeCatalog, useNodeOverviewEvent } from './node-catalog';
 import { TerminalSlot } from './terminal-slot';
 import { Profile } from './profile';
 import { Permissions } from './permissions';
@@ -32,7 +31,9 @@ import { AgentSessions } from './agent-sessions';
 
 interface Props {
   user:string;
-  node: DirectoryNode;
+  id: string;
+  node?: DirectoryNode;
+  directoryLoaded: boolean;
   nodes: DirectoryNode[];
   permissionRevision: number;
   action: string;
@@ -50,16 +51,26 @@ function decodeAction(action: string) {
   }
 }
 
-export function NodePanel(props: Props) {
+function OverviewSkeleton({label = 'Loading node actions…'}: {label?: string}) {
+  return <div className="overview-skeleton" role="status" aria-label={label} aria-busy="true">
+    <span/><span/><span/>
+  </div>;
+}
+
+export function NodePanel({id, node, directoryLoaded, ...props}: Props) {
   const runnerRevision = useContext(RunnerCatalogRevision);
-  const revision = props.permissionRevision + (props.node.type === 'workspace' ? runnerRevision : 0);
-  return <NodeCatalogProvider key={props.node.id} id={props.node.id} user={props.user} revision={revision}>
-    <NodePanelContent {...props} />
+  const revision = props.permissionRevision + (id === '~' ? runnerRevision : 0);
+  return <NodeCatalogProvider key={id} id={id} user={props.user} revision={revision}>
+    {node ? <NodePanelContent {...props} node={node}/> :
+      <section className={props.action ? 'action-column' : 'node-column overview-column'}>
+        {directoryLoaded ? <p id="pick-node" role="status">Node unavailable.</p> : <OverviewSkeleton label="Loading node…"/>}
+      </section>}
   </NodeCatalogProvider>;
 }
 
-function NodePanelContent({ user, node, nodes, permissionRevision, action, chooseAction, chooseNode, refresh, openDefaultChat }: Props) {
-  const { catalog, error:catalogError, reload } = useNodeCatalog();
+function NodePanelContent({ user, node, nodes, permissionRevision, action, chooseAction, chooseNode, refresh, openDefaultChat }:
+  Omit<Props, 'id' | 'node' | 'directoryLoaded'> & {node: DirectoryNode}) {
+  const { catalog, error:catalogError, subscriptionError, connection, reload } = useNodeCatalog();
   const [status, setStatus] = useState(node.status);
   const [error, setError] = useState('');
   const { id, type } = node;
@@ -72,25 +83,39 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
   const createChoices = catalog ? choices.filter(([kind]) => canCreate(kind, catalog)) : [];
   const [create, setCreate] = useState<typeof choices[number][0]>();
   const [creating, setCreating] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   const lifecycle = type !== 'team' && type !== 'workspace' && supports(catalog, '$.lifecycle');
   const manageApp = supports(catalog, '$.app');
   const executors = catalog?.['$.app.executors.get'];
   const [revision,setRevision]=useState(0);
-  const {data:overview, refresh:refreshOverview} = useOverview(id, catalog, revision + permissionRevision);
-  const [templates,setTemplates]=useState<Template[]>([]);
-  const [options,setOptions]=useState<Options>();
-  const [optionsError,setOptionsError]=useState('');
+  const overviewState = useOverview(id, catalog, revision + permissionRevision + runnerRevision);
+  const {data:overview, refresh:refreshOverview, pending, failure} = overviewState;
+  function summary(field: Parameters<typeof pending>[0], value: React.ReactNode, unavailable = 'Unavailable') {
+    return {
+      value: value ?? (pending(field)
+        ? <span aria-label="Loading">…</span>
+        : <span title={failure(field)?.error}>{unavailable}</span>),
+      retry: failure(field)?.retryable ? () => { void refreshOverview([field]); } : undefined,
+    };
+  }
+  const [templates,setTemplates]=useState<Template[]>();
+  const [templatesError, setTemplatesError] = useState('');
+  const templateVersion = catalog?.['$.app.manifest.template.list']?.version;
+  const needsTemplates = action === 'configuration' || action.startsWith('template/');
+  const options = overview.options?.options;
   const optionIssues = options ? optionsNeedingAttention(options) : 0;
   const optionCount = options && Object.keys(options).length;
   useEffect(()=>{
-    if(!manageApp) return;
+    if (!manageApp || !templateVersion || !needsTemplates) return;
     let active=true;
-    if(catalog?.['$.app.manifest.template.list']) call<Template[]>(id,'$.app.manifest.template.list')
-      .then(t=>{if(active)setTemplates(t);}).catch(e=>{if(active)setError(errorMessage(e));});
-    call<{options:Options}>(id,'$.app.options.get').then(r=>{if(active){setOptions(r.options);setOptionsError('');}})
-      .catch(e=>{if(active){setOptions(undefined);setOptionsError(errorMessage(e));}});
+    void call<Template[]>(id,'$.app.manifest.template.list',{},templateVersion)
+      .then(value => {
+        if (active) {setTemplates(value); setTemplatesError('');}
+      }, reason => {
+        if (active) setTemplatesError(errorMessage(reason));
+      });
     return ()=>{active=false;};
-  },[id,manageApp,catalog,revision,runnerRevision]);
+  },[id,manageApp,templateVersion,needsTemplates,revision,runnerRevision,connection]);
   const getRecoveryEmail = catalog?.['$.user.recovery.email.get'];
   const setRecoveryEmail = catalog?.['$.user.recovery.email.set'];
   const canReadRecoveryEmail = getRecoveryEmail?.type === 'method';
@@ -102,15 +127,18 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
   const editPermissions = supports(catalog, '$.permissions') && (setPermissions?.type === 'method' || getPermissions?.type === 'method');
   const manageRunners = supports(catalog, '$.runners') && (catalog?.['$.runners.add']?.type === 'method'
     || (catalog?.['$.runners.list']?.type === 'method' && ['$.runners.restart', '$.runners.delete'].some(key => catalog[key]?.type === 'method')));
+  const lifecycleVersion = catalog?.['$.lifecycle.get']?.version;
   const readStatus = useMemo(() => snapshotReader(
-    () => call<{status: Status}>(id, '$.lifecycle.get'),
+    () => call<{status: Status}>(id, '$.lifecycle.get', {}, lifecycleVersion),
     result => { if (mounted.current) setStatus(result.status); },
-  ), [id, mounted]);
-  function synchronizeStatus() {
-    void readStatus().catch(reason => { if (mounted.current) setError(errorMessage(reason)); });
-  }
-  usePappaiEvent({ node: id, events: '$.lifecycle.statusChanged' }, synchronizeStatus,
-    { disabled: !lifecycle, onSubscribed: synchronizeStatus, onError: synchronizeStatus });
+  ), [id, lifecycleVersion, mounted]);
+  const synchronizeStatus = useCallback(() => {
+    if (lifecycle && lifecycleVersion) void readStatus().catch(() => { /* Keep the directory status when this method is unavailable. */ });
+  }, [lifecycle, lifecycleVersion, readStatus]);
+  useEffect(synchronizeStatus, [synchronizeStatus, connection, permissionRevision]);
+  useNodeOverviewEvent(event => {
+    if (event.event === '$.lifecycle.statusChanged') synchronizeStatus();
+  });
   async function changeLifecycle(command: 'start' | 'stop') {
     await call(id, '$.lifecycle.' + command, {}, catalog?.['$.lifecycle.' + command]?.version);
     if (mounted.current) await Promise.all([readStatus(), refresh(), refreshOverview()]);
@@ -140,15 +168,17 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
       if (mounted.current) { setChats(undefined); setChatsError(errorMessage(error)); }
     });
   }, [canListChats, mounted, readChats]);
-  useEffect(refreshChats, [refreshChats, permissionRevision, status]);
-  const chatEvents = ['agent.session.historyChanged','agent.session.deleted']
-    .filter(name => catalog?.[name]?.type === 'event');
-  usePappaiEvent({node:id,events:chatEvents}, refreshChats, {
-    disabled:!canListChats || chatEvents.length === 0,
-    onSubscribed:refreshChats,
+  useEffect(refreshChats, [refreshChats, permissionRevision, connection]);
+  useNodeOverviewEvent(event => {
+    if (event.event === 'agent.session.historyChanged' || event.event === 'agent.session.deleted'
+      || event.event === '$.lifecycle.statusChanged') refreshChats();
   });
   const segments = decodeAction(action);
   const [section, name] = segments;
+  const featureName = section === 'features' && segments.length === 2 ? name : undefined;
+  const featureHelp = useFeatureHelp(featureName);
+  const contract = featureName && featureHelp?.data && Object.hasOwn(featureHelp.data, featureName)
+    ? featureHelp.data[featureName] : undefined;
   const selectedChat = chat && section === 'chat' && segments.length === 2 && name ? chatSession(name) : undefined;
   const preferredChat = selectedChat ?? (managedChat !== undefined && chats?.includes(managedChat) ? managedChat : undefined)
     ?? (chats && defaultChat(chats, lastChat(user, id))) ?? chats?.[0];
@@ -177,11 +207,15 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
   const noManifest = manageApp && manifestMissing(overview.manifest);
   const warning = (status === 'error' || status === 'stopped') && overview.app?.lastIssue
     ? overview.app.lastIssue : noManifest ? 'Configure the manifest before starting this APP.'
-    : type === 'profile' && overview.scope?.scope.length === 0 ? 'This profile has no scope. No consumers can use it.'
+    : type === 'profile' && overview.scope?.scope?.length === 0 ? 'This profile has no scope. No consumers can use it.'
     : type === 'membership' && status === 'stopped' ? 'This membership is inactive.' : undefined;
-  const contract = catalog && name && Object.hasOwn(catalog, name) ? catalog[name] : undefined;
+  const usableContract = !!catalog && Object.keys(catalog).length > 0;
+  const rename = usableContract && type !== 'user' && catalog['$.node.rename']?.type === 'method';
+  const canImport = catalog?.['codex.setup']?.type === 'method' && catalog['codex.setup'].version === '1';
+  const scopeLink = canImport || (catalog?.['$.profile.scope.get']?.type === 'method' && !failure('scope'));
+  const scopeCount = overview.scope?.scope?.length;
 
-  const selectedTemplate=section==='template' && segments.length===3 ? templates.find(t=>t.runner===name && t.template===segments[2]):undefined;
+  const selectedTemplate=section==='template' && segments.length===3 ? templates?.find(t=>t.runner===name && t.template===segments[2]):undefined;
   const cliInput=useMemo(()=>selectedTemplate?{runner:selectedTemplate.runner,template:selectedTemplate.template}:undefined,[selectedTemplate]);
   function saved(){setRevision(n=>n+1);reload();}
   function startNewChat() { setNewChatName(''); setNewChat(true); }
@@ -193,6 +227,11 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
       if (section === 'memberships' && memberships) return <OverviewMembershipTable memberships={memberships} nodes={nodes} choose={chooseNode}/>;
     }
     if (!catalog) return catalogError ? null : <p role="status">Loading actions…</p>;
+    if (!usableContract) return <p role="status">Actions unavailable.</p>;
+    if (section === 'template' && manageApp && templateVersion && !templates) {
+      return <p role="status">{templatesError || 'Loading templates…'}</p>;
+    }
+    if (featureName && !featureHelp?.data) return <p role="status">{featureHelp?.error || 'Loading feature…'}</p>;
     if(manageApp && (selectedTemplate || section==='manifest' && segments.length===2 && ['file','json'].includes(name) || section==='manage' && segments.length===1)) {
       if(selectedTemplate?.type==='cli') return <TerminalSlot node={id} method="$.app.manifest.template.setup"
         feature={catalog['$.app.manifest.template.setup']} input={cliInput}/>;
@@ -218,7 +257,7 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
     }
     if (segments.length === 1) {
       if (section === 'configuration' && manageApp) return <AppManagement id={id} nodes={nodes} navigation={navigation}
-        revision={revision} templates={templates} options={options} summary={overview.app} manifest={overview.manifest} saved={saved}/>;
+        revision={revision} templates={templates ?? []} options={options} summary={overview.app} manifest={overview.manifest} saved={saved}/>;
       if (section === 'sessions' && chat) return <AgentSessions id={id} catalog={catalog} sessions={chats}
         error={chatsError} selected={preferredChat} select={setManagedChat} newChat={startNewChat} open={session=>chooseAction(chatAction(session))}
         refresh={async()=>{if(canListChats)await readChats();}}/>;
@@ -230,7 +269,7 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
         getVersion={catalog['$.user.env.list'].version} setVersion={catalog['$.user.env.set']?.type === 'method' ? catalog['$.user.env.set'].version : undefined}
         updated={refreshOverview}/>;
       if(section==='options' && manageApp) return options ? <OptionsEditor id={id} options={options} saved={saved}/> :
-        <p role="status">{optionsError||'Loading options…'}</p>;
+        <p role="status">{pending('options') ? 'Loading options…' : failure('options')?.error || 'Options unavailable.'}</p>;
       if (section === 'runners' && manageRunners) return <RunnerInstallerSlot node={id} catalog={catalog} />;
       if (section === 'permissions' && editPermissions && setPermissions?.type === 'method') {
         return <Permissions id={id} getVersion={getPermissions?.type === 'method' ? getPermissions.version : undefined}
@@ -241,7 +280,7 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
         {overview.permissions ? <pre>{formatJSON(overview.permissions.permissions)}</pre> : <p>Stored rules unavailable.</p>}</>;
       if (section === 'profile' && manageProfile) {
         return <Profile id={id} nodes={nodes} feedback={setError} schema={propsOf(catalog['$.profile.scope.set']?.schema?.input).scope}
-          canImport={catalog['codex.setup']?.type === 'method' && catalog['codex.setup'].version === '1'} saved={refreshOverview} />;
+          canImport={canImport} saved={()=>refreshOverview(['scope'])} />;
       }
     }
     if (segments.length === 2) {
@@ -257,7 +296,7 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
 
   return <>
     <section id="node-content" className="node-column overview-column" aria-labelledby="node-name">
-      <OverviewHeading node={node} status={lifecycleStatus(type, status)} warning={warning} feedback={setError}
+      <OverviewHeading node={node} status={lifecycleStatus(type, status)} warning={warning} feedback={setError} rename={rename ? () => setRenaming(true) : undefined}
         start={lifecycle && catalog?.['$.lifecycle.start']?.type === 'method' ? async()=>{
           if (noManifest) chooseAction('configuration');
           else await changeLifecycle('start');
@@ -267,6 +306,9 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
           await call(id,'$.app.restart',{},catalog['$.app.restart'].version);
           await Promise.all([readStatus(),refresh(),refreshOverview()]);
         } : undefined}/>
+      {catalog === undefined && !catalogError && <OverviewSkeleton/>}
+      {catalogError && !usableContract && <button type="button" className="secondary" onClick={reload}>Retry actions</button>}
+      {catalog && !usableContract && <p role="status">Actions unavailable.</p>}
       {createChoices.length > 0 && <div className="overview-create" aria-label="Create child node">
         {createChoices.map(([value], index) => <button key={value} type="button" className="secondary"
           data-action={'create/'+value} id={index === 0 ? 'new-node' : undefined} onClick={()=>setCreate(value)}>
@@ -276,30 +318,39 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
       <ul className="overview-rows">
         {chat && <OverviewRow {...{navigation}} icon={MessagesSquare} label="Open chat" id="show-chat" path={preferredChat !== undefined ? chatAction(preferredChat) : 'sessions'}
           value={preferredChat}/>}
-        {chat && <OverviewRow {...{navigation}} icon={ScrollText} label="Manage sessions" path="sessions" value={chats?.length}/>}
+        {chat && <OverviewRow {...{navigation}} icon={ScrollText} label="Manage sessions" path="sessions" value={chats?.length ?? (canListChats ? (chatsError ? 'Unavailable' : '…') : undefined)}/>}
         {hasChildren && <OverviewRow {...{navigation}} icon={ListTree} label="Children" id="child-count" path="children" value={directChildren.length+' visible'}/>}
         {type==='user' && <OverviewRow {...{navigation}} icon={Plug} label="Clients" path="clients" value={clients.length+' visible'}/>}
-        {memberships && <OverviewRow {...{navigation}} icon={Link2} label="Get memberships" path="memberships" value={memberships.length+' active'}/>}
+        {catalog?.['$.memberships.list']?.type === 'method' && <OverviewRow {...{navigation}} icon={Link2} label="Get memberships"
+          path={memberships ? 'memberships' : undefined} {...summary('memberships', memberships && memberships.length+' active')}/>}
         {type==='client' && <OverviewRow icon={UserRound} label="Owner" value={owner ? <OverviewNodeLink node={owner} choose={chooseNode}/> : 'Unavailable'}/>}
-        {type==='membership' && <OverviewRow icon={Crosshair} label="Target" value={target ? <OverviewNodeLink node={target} choose={chooseNode}/> : 'Unavailable'}/>}
-        {manageApp && executors?.type === 'method' && <OverviewExecutors key={executors.version} id={id} version={executors.version}/>}
-        {manageApp && <OverviewRow {...{navigation}} icon={Settings} label="Configuration" path="configuration" value={overview.app?.selected?.runner}/>}
-        {manageApp && <OverviewRow {...{navigation}} icon={SlidersHorizontal} label="Options" path="options"
-          value={optionIssues > 0
+        {type==='membership' && <OverviewRow icon={Crosshair} label="Target"
+          {...summary('membership', target ? <OverviewNodeLink node={target} choose={chooseNode}/> : undefined)}/>}
+        {manageApp && executors?.type === 'method' && <OverviewExecutors snapshot={overview.executors?.snapshot} pending={pending('executors')}
+          failure={failure('executors')} refresh={()=>refreshOverview(['executors'])}/>}
+        {manageApp && <OverviewRow {...{navigation}} icon={Settings} label="Configuration" path="configuration" {...summary('app', overview.app?.selected?.runner, overview.app ? 'Unassigned' : 'Unavailable')}/>}
+        {manageApp && catalog?.['$.app.options.get']?.type === 'method' && <OverviewRow {...{navigation}}
+          icon={SlidersHorizontal} label="Options" path={!failure('options') ? 'options' : undefined}
+          {...summary('options', optionIssues > 0
             ? <span className="overview-option-alert"><TriangleAlert size={14} aria-hidden="true"/>{optionIssues} {optionIssues === 1 ? 'needs' : 'need'} attention</span>
-            : optionCount === undefined ? undefined : optionCount + (optionCount === 1 ? ' option' : ' options')}/>}
-        {manageApp && <OverviewRow icon={UserRound} label="Authorization profile" value={profile
-          ? <OverviewNodeLink node={profile} choose={chooseNode}/> : overview.app?.profile ? 'Unavailable' : overview.app && 'Unassigned'}/>}
-        {manageProfile && <OverviewRow {...{navigation}} icon={Crosshair} label="Scope" id="show-profile" path="profile"
-          value={Array.isArray(overview.scope?.scope) ? (overview.scope.scope.length ? overview.scope.scope.length+' selectors' : 'Empty') : undefined}/>}
+            : optionCount === undefined ? undefined : optionCount + (optionCount === 1 ? ' option' : ' options'))}/>}
+        {manageApp && <OverviewRow icon={UserRound} label="Authorization profile"
+          {...summary('app', profile ? <OverviewNodeLink node={profile} choose={chooseNode}/> :
+            overview.app?.profile ? 'Unavailable' : overview.app && 'Unassigned')}/>}
+        {manageProfile && <OverviewRow {...{navigation}} icon={Crosshair} label="Scope" id="show-profile"
+          path={scopeLink ? 'profile' : undefined}
+          {...summary('scope', scopeCount === undefined ? undefined : scopeCount === 0 ? 'Empty' :
+            scopeCount + (scopeCount === 1 ? ' selector' : ' selectors'))}/>}
         {manageRunners && <OverviewRow {...{navigation}} icon={Server} label="Runners" id="show-runners" path="runners"/>}
         {showRecoveryEmail && <OverviewRow {...{navigation}} icon={Mail} label="Email" path="recovery-email"
-          value={overview.email && (overview.email.email || 'not set')}/>}
+          {...summary('email', overview.email && (overview.email.email || 'not set'))}/>}
         {type==='user' && catalog?.['$.user.env.list']?.type === 'method' && <OverviewRow {...{navigation}} icon={Terminal} label="Terminal environment" path="environment"
-          value={overview.environment && Object.keys(overview.environment.env).length+' variables'}/>}
-        {editPermissions && <OverviewRow {...{navigation}} icon={ShieldCheck} label="Permissions" path="permissions" value={permissionSummary(overview.permissions)}/>}
+          {...summary('environment', overview.environment && Object.keys(overview.environment.env).length+' variables')}/>}
+        {editPermissions && <OverviewRow {...{navigation}} icon={ShieldCheck} label="Permissions" path={setPermissions?.type === 'method' || overview.permissions ? 'permissions' : undefined}
+          {...summary('permissions', permissionSummary(overview.permissions))}/>}
       </ul>
-      <FeatureLinks {...navigation} />
+      {usableContract && <FeatureLinks {...navigation} />}
+      {subscriptionError && <p role="status">Live updates unavailable.</p>}
       {(!action || legacyCreateRoute) && <p id="node-error" role="alert">{error || catalogError ||
         (legacyCreateRoute && catalog && !legacyCreate ? 'Creation is unavailable for this node.' : '')}</p>}
     </section>
@@ -307,7 +358,7 @@ function NodePanelContent({ user, node, nodes, permissionRevision, action, choos
       {renderAction()}
       <p id="node-error" role="alert">{error || catalogError}</p>
     </section>}
-    {createKind && <TreeActionDialog source={node} action={createKind} busy={creating} close={closeCreate}
+    {(createKind || renaming && rename) && <TreeActionDialog source={node} action={createKind ?? 'rename'} busy={creating} close={createKind ? closeCreate : () => setRenaming(false)}
       run={(operation, fail)=>{
         if (creating) return;
         setCreating(true);

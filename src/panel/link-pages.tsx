@@ -4,15 +4,12 @@ import { KeyRound, MailCheck } from 'lucide-react';
 import { confirmEmail, enroll, enrollOptions } from './auth';
 import { errorMessage } from './api';
 import { Action } from './controls';
-import { leaveNotice, passkeyName, takeToken } from '../logic/link-pages';
+import { leaveNotice, passkeyName, tokenReader } from '../logic/link-pages';
 
-// The token leaves the address bar before anything else happens.
+// The token leaves the address bar before anything else happens. Every link page is a document load of its own.
+const readToken = tokenReader();
 function useToken() {
-  const [token] = useState(() => {
-    const {token, clean} = takeToken(location.href);
-    history.replaceState(history.state, '', clean);
-    return token;
-  });
+  const [token] = useState(() => readToken(() => location.href, clean => history.replaceState(history.state, '', clean)));
   return token;
 }
 const toSignIn = (text: string) => { leaveNotice(sessionStorage, text); location.assign('/'); };

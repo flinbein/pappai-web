@@ -7,7 +7,21 @@ export function takeToken(href: string): {token: string | null; clean: string} {
   return {token: token && /^[A-Za-z0-9_-]{16,}$/.test(token) ? token : null, clean: url.pathname + url.search + url.hash};
 }
 
-type Store = {getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void};
+// The token of a link page, taken once per document. React may render a component from scratch again before it
+// commits (calling a state initializer twice); the first call already removed the token from the address.
+export function tokenReader() {
+  let taken: {token: string | null} | undefined;
+  return (href: () => string, replace: (clean: string) => void): string | null => {
+    if (!taken) {
+      const {token, clean} = takeToken(href());
+      taken = {token};
+      replace(clean);
+    }
+    return taken.token;
+  };
+}
+
+type Store ={getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void};
 const KEY = 'pappai.signInNotice';
 // A message for the sign-in page after a link page sends the person there; read once.
 export function leaveNotice(store: Store, text: string) {

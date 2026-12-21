@@ -21,3 +21,16 @@
 .files-conflict-choice { display: flex; flex-direction: row; align-items: center; gap: .5rem; }
 #files-operation-dialog .files-replace, #files-prompt .files-replace { background: var(--danger); color: var(--on-danger-solid); }
 @media (pointer: coarse) { .files-selection-toggle { min-height: 2.55rem; min-width: 2.25rem; } }
+
+/* The operations bar of file batches, at the bottom of the Files sidebar. */
+.files-operations { position:sticky; bottom:0; margin:.6rem .4rem 0; padding:.55rem .65rem; border:1px solid var(--line); border-radius:.5rem;
+  background:var(--surface); box-shadow:0 3px 12px var(--shadow); font-size:.85rem; display:grid; gap:.4rem; }
+.files-operations[data-phase=done] { border-color:var(--solid); }
+.files-operations[data-phase=cancelled] { border-color:var(--notice-line); }
+.files-operations-line { display:flex; align-items:center; gap:.45rem; }
+.files-operations-line [role=status] { flex:1; min-width:0; overflow-wrap:anywhere; }
+.files-operations-line button { padding:.25rem .55rem; }
+.files-operations progress { width:100%; }
+.files-operations ul { margin:.3rem 0 0; padding-left:1rem; }
+.files-conflicts { max-height:40vh; overflow:auto; }
+.files-conflicts code { font-size:.8rem; overflow-wrap:anywhere; }

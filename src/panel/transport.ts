@@ -271,8 +271,13 @@ export class PanelConnection {
   }
 
   rpc<T = unknown>(method: string, params: unknown, signal?: AbortSignal): Promise<T> {
-    if (signal?.aborted) return Promise.reject(disconnected());
-    let id: number;
+    return this.rpcWithId<T>(method, params, signal).result;
+  }
+
+  // A request and its ID on this connection, for operations that name it (resize of a terminal call).
+  rpcWithId<T = unknown>(method: string, params: unknown, signal?: AbortSignal): {id: number; result: Promise<T>} {
+    if (signal?.aborted) return {id: 0, result: Promise.reject(disconnected())};
+    let id = 0;
     const cancel = () => {
       const request = this.requests.get(id);
       if (!request) return;
@@ -285,9 +290,9 @@ export class PanelConnection {
     const result = new Promise<T>((resolve, reject) => {
       id = this.request(method, params, value => resolve(value as T), reject);
     });
-    if (!signal) return result;
+    if (!signal) return {id, result};
     signal.addEventListener('abort', cancel, {once: true});
-    return result.finally(() => signal.removeEventListener('abort', cancel));
+    return {id, result: result.finally(() => signal.removeEventListener('abort', cancel))};
   }
 
   private add(id: string, listener: Registration) {

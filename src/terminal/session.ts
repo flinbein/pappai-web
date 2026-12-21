@@ -1,7 +1,9 @@
 import {browserDownload,fileTransfers,launchPayload,redirects,terminalKeyboard} from './file-transfers';
 import {bindSharedScreen, type SharedScreen} from './shared-screen';
 import {activeTerminalPort} from '../panel/shared-client';
-import {panelConnectionKey} from '../panel/api';
+import {panelConnectionKey, panelRequestWithId} from '../panel/api';
+import {methodDeps, openMethod} from './method-deps';
+import {terminalArgv} from '../logic/terminal-argv';
 import type {TerminalStart} from './launch-input';
 import {terminalPixels, type OutputChoice} from './protocol';
 import {FitAddon} from '@xterm/addon-fit';
@@ -35,10 +37,13 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: Ter
   term.loadAddon(new ImageAddon());
   term.loadAddon(new WebLinksAddon());
   const shared = 'port' in command ? bindSharedScreen(screen,term,fit,command) : undefined;
-  function openSocket() {
+  // Without a shared worker the tab talks to the terminal socket itself (and calls methods on its own connection).
+  function openSocket(): WebSocket {
+    const key = panelConnectionKey();
+    if (launch && 'cli' in launch && key) return openMethod(launch, methodDeps(key, panelRequestWithId,
+      (blob, name) => browserDownload(URL.createObjectURL(blob), name))) as unknown as WebSocket;
     const url = new URL('/api/ws/terminal', location.href);
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const key = panelConnectionKey();
     if (key) url.searchParams.set('as', key.actingAs ?? key.identity);
     if (key?.elevation) url.searchParams.set('elevation', key.elevation);
     const socket = new WebSocket(url);
@@ -63,7 +68,7 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: Ter
     const size = fit.proposeDimensions();
     if (!size || !Number.isFinite(size.cols) || !Number.isFinite(size.rows)) return;
     term.resize(Math.min(1000, size.cols), Math.min(1000, size.rows));
-    const message = JSON.stringify({cols: term.cols, rows: term.rows, ...terminalPixels(term,term.cols,term.rows)});
+    const message = JSON.stringify({resize: {rows: term.rows, cols: term.cols}});
     if (socket && online() && message !== lastSize) {
       socket.send(message);
       lastSize = message;
@@ -129,10 +134,12 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: Ter
   });
   observer.observe(screen);
   resize();
+  // {start: {rows, cols, argv}} begins the terminal; there is no separate start acknowledgement.
   if (socket && launch) socket.onopen = () => {
-    const dimensions = {cols: term.cols, rows: term.rows};
-    lastSize = JSON.stringify(dimensions);
-    socket.send(JSON.stringify({...launchPayload(launch), ...dimensions, ...('cli' in launch && launch.cli.mode!=='pipe' && {sixel:true})}));
+    lastSize = JSON.stringify({resize: {rows: term.rows, cols: term.cols}});
+    socket.send(JSON.stringify({start: {rows: term.rows, cols: term.cols, ...('argv' in launch && terminalArgv(launch) ? {argv: terminalArgv(launch)} : {})}}));
+    started = true;
+    events.started('argv' in launch ? launch.argv[0] : launch.cli.method);
   };
   function finish(result: TerminalEnd) {
     if (finished) return;
@@ -147,11 +154,11 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: Ter
     if (data instanceof ArrayBuffer) {
       const bytes = new Uint8Array(data);
       events.output?.(bytes);
-      term.write(bytes, () => {
-        if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({rendered: data.byteLength}));
-      });
+      term.write(bytes);
     } else if (typeof data === 'string') {
       const info = JSON.parse(data);
+      if (info.exit) { finish(typeof info.exit.exitCode === 'number' ? {exitCode: info.exit.exitCode} : {error: 'Killed by ' + info.exit.signal}); return; }
+      if (info.error) { finish({error: info.error.message ?? info.error.code ?? 'Could not start terminal'}); return; }
       files?.receive(info);
       if (typeof info.ioError==='string') term.writeln('\r\n'+info.ioError);
       if (typeof info.confirmOutput==='string') events.confirmOutput?.(info.confirmOutput);

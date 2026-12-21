@@ -309,7 +309,7 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
   const receive = useRef<(event: TerminalEvent) => void>(() => {});
   useLayoutEffect(() => {
     receive.current = event => {
-      if (event.type === 'terminal.download') browserDownload(event.url);
+      if (event.type === 'terminal.download') browserDownload(event.url, event.name);
       else if (event.type === 'terminal.created') {
         const request = launches.current.get(event.requestId);
         launches.current.delete(event.requestId);

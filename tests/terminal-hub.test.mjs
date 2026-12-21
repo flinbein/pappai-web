@@ -46,7 +46,9 @@ function setup(t) {
     const socket = new Socket();
     sockets.push(socket);
     return socket;
-  });
+  }, {identify: () => 'Window', record() {}, changed() {},
+    // A method terminal: the worker hands the hub a socket-shaped call (tested in method-socket.test.mjs).
+    method: command => { const socket = new Socket(); socket.method = command.cli; sockets.push(socket); return socket; }});
   t.after(() => hub.dispose());
   function page(autoAck = true) {
     const messages = [];
@@ -90,7 +92,7 @@ test('one PTY per launch, private launch fields, port and epoch fenced handoff a
   const socket = launch();
   socket.start();
   // The terminal socket starts with {start: {rows, cols, argv}} (docs/transports.md).
-  assert.deepEqual(socket.controls[0], {start:{rows:22, cols:90, argv:['/bin/sh','secret']}});
+  assert.deepEqual(socket.controls[0], {start:{rows:22, cols:90, argv:['env','TOKEN=private','/bin/sh','secret']}});
   owner.send('watch');
   mirror.send('watch');
   const first = await until(() => owner.frames('snapshot')[0]);
@@ -129,14 +131,16 @@ test('one PTY per launch, private launch fields, port and epoch fenced handoff a
   await until(() => owner.frames('registry').at(-1).entries.length === 0);
 });
 
-test('a method terminal is refused until terminal methods are available', async t => {
+test('a method terminal starts its call with the size and no argv', async t => {
   const {owner, launch} = setup(t);
   const socket = launch({cli:{node:'app',method:'tool.terminal',mode:'terminal'}});
+  assert.deepEqual(socket.method, {node:'app',method:'tool.terminal',mode:'terminal'});
   socket.readyState = 1;
   socket.onopen();
+  assert.deepEqual(socket.controls[0], {start:{rows:22, cols:90}});
+  await until(() => owner.frames('registry').at(-1)?.entries[0]?.state === 'online');
+  socket.onmessage({data:JSON.stringify({error:{message:'pappai.app_stopped'}})});
   await until(() => owner.frames('registry').at(-1)?.entries[0]?.state === 'failed');
-  assert.equal(socket.controls.length, 0);
-  assert.match(owner.frames('registry').at(-1).entries[0].detail, /not available/);
 });
 
 test('registry preserves CLI grouping, failure details and independent terminal lifetimes', async t => {
@@ -146,6 +150,7 @@ test('registry preserves CLI grouping, failure details and independent terminal 
   const first = launch({cli}), second = launch();
   first.readyState = 1;
   first.onopen();
+  first.onmessage({data:JSON.stringify({error:{message:'Executable unavailable'}})});
   first.close();
   second.start();
   second.output('done');
@@ -154,7 +159,7 @@ test('registry preserves CLI grouping, failure details and independent terminal 
   await until(() => mirror.frames('registry').at(-1).entries[1]?.state === 'nonzero');
   const entries = mirror.frames('registry').at(-1).entries;
   assert.deepEqual(entries.map(e => [e.id, e.state, e.detail]), [
-    [1,'failed','Terminal methods are not available in this version yet.'], [2,'nonzero','exit code 2'],
+    [1,'failed','Executable unavailable'], [2,'nonzero','exit code 2'],
   ]);
   assert.deepEqual(entries[0].cli, {node:'editor', method:'open'});
   assert.doesNotMatch(JSON.stringify(entries), /confidential|private|TOKEN/);
@@ -185,7 +190,7 @@ test('Run again opens a fresh connection in the same tab and preserves previous 
   const second = await until(() => sockets[1]);
   assert.equal(sockets.length,2,'two rapid requests open only one connection');
   second.start();
-  assert.deepEqual(second.controls[0],{start:{rows:22, cols:90, argv:['/bin/sh','private argument']}});
+  assert.deepEqual(second.controls[0],{start:{rows:22, cols:90, argv:['env','TOKEN=private','/bin/sh','private argument']}});
   second.output('\x1b[2J\x1b[Hnew output');
   observer.send('watch');
   const snapshot = await until(() => observer.frames('snapshot').find(frame=>frame.data.includes('new output')));

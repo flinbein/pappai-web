@@ -2,10 +2,10 @@ import type {TerminalStart} from './launch-input';
 
 // Files and handles can cross a MessagePort using structured clone. Only the
 // method request may cross the network. The worker owns the HTTP transfers.
-export function browserDownload(url:string) {
+export function browserDownload(url:string, name = 'stdout.bin') {
   const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = 'stdout.bin';
+  anchor.download = name;
   anchor.click();
 }
 export function launchPayload(command: TerminalStart) {

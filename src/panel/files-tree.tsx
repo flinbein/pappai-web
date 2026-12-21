@@ -1,8 +1,10 @@
 import {createContext, useCallback, useContext, useEffect, useRef, useState} from 'react';
 import type {DragEvent, FormEvent, MouseEvent, ReactNode} from 'react';
-import {errorMessage, rpc} from './api';
+import {errorMessage, panelConnectionKey, rpc} from './api';
 import {Dialog, field, useMounted} from './controls';
-import {useFilesOperation} from './files-operation';
+import {useFileBatches} from './file-batches';
+import {fileUrl, zipUrl} from '../logic/files-logic';
+import {fromDataTransfer, fromFileList} from '../logic/files-upload';
 import {canTransferTo, chooseFile, fileChild, fileDragPaths, fileInputFor, fileName, fileParent, isHiddenFilePath} from './files-tree-state';
 import type {FileKind} from './files-tree-state';
 import {treeBranch, useTreeExpansion} from './tree-expansion';
@@ -17,15 +19,25 @@ export type FilesTerminalRequest = {action: 'shell' | 'run' | 'edit'; path: stri
 type Entry = {name: string; type: FileKind; executable?: boolean};
 type Listing = {entries?: Entry[]; error?: string};
 type Menu = {path: string; entry: Entry; row: HTMLDivElement; x: number; y: number};
-type Prompt = {action: 'mkdir' | 'rename'; path: string} | {action: 'delete'; paths: string[]};
+type Prompt = {action: 'mkdir' | 'rename'; path: string} | {action: 'delete'; paths: string[]} | {action: 'move' | 'copy'; paths: string[]};
 type Transfer = {type: FileKind; paths: string[]};
 type Hover = {path: string; effect: 'move' | 'copy'; input: boolean};
 
-function download(path: string) {
+// Downloads go through /api/files as the tab's identity (an elevated owner passes its token in the URL, which the
+// controller accepts for downloads only).
+function save(url: string, name: string) {
   const link = document.createElement('a');
-  link.href = '/files' + path.split('/').map(encodeURIComponent).join('/') + '?sandbox=1';
-  link.download = fileName(path);
+  link.href = url;
+  link.download = name;
   link.click();
+}
+function download(path: string) {
+  const key = panelConnectionKey();
+  if (key) save(fileUrl(path, key.identity, key.elevation), fileName(path));
+}
+function downloadZip(paths: string[]) {
+  const key = panelConnectionKey();
+  if (key) save(zipUrl(paths, key.identity, key.elevation), 'files.zip');
 }
 
 const icons = {
@@ -69,6 +81,9 @@ function FileMenu({menu, selection, close, prompt, refresh, upload, run, transfe
   return <TreeMenu id="files-tree-menu" x={x} y={y} label={'Actions for ' + entry.name} close={close}>
     {group ? <>
       <p className="files-menu-selection">{selection.length} selected items</p>
+      <MenuButton icon="download" run={doAction(() => downloadZip(selection))}>Download as zip</MenuButton>
+      <MenuButton run={doAction(() => prompt({action: 'move', paths: selection}), false)}>Move to…</MenuButton>
+      <MenuButton run={doAction(() => prompt({action: 'copy', paths: selection}), false)}>Copy to…</MenuButton>
       <MenuButton icon="delete" danger run={doAction(() => prompt({action: 'delete', paths: selection}), false)}>Delete items…</MenuButton>
     </> : <>
       <div className="files-menu-quick" role="group" aria-label="Quick actions">
@@ -89,6 +104,11 @@ function FileMenu({menu, selection, close, prompt, refresh, upload, run, transfe
           <MenuButton icon="terminal" run={doAction(() => run({action: 'edit', path}), false)}>Edit</MenuButton>
         </>}
       </div>}
+      {!root && <div className="files-menu-section" role="group" aria-label="Transfer">
+        {directory && <MenuButton icon="download" run={doAction(() => downloadZip([path]))}>Download as zip</MenuButton>}
+        <MenuButton run={doAction(() => prompt({action: 'move', paths: [path]}), false)}>Move to…</MenuButton>
+        <MenuButton run={doAction(() => prompt({action: 'copy', paths: [path]}), false)}>Copy to…</MenuButton>
+      </div>}
       {directory && !root && <div className="files-menu-section" role="group" aria-label="Folder actions">
         <MenuButton icon="rename" run={doAction(() => prompt({action: 'rename', path}), false)}>Rename…</MenuButton>
         <MenuButton icon="delete" danger run={doAction(() => prompt({action: 'delete', paths: [path]}), false)}>Delete…</MenuButton>
@@ -106,11 +126,20 @@ function FilePrompt({prompt, close, submit}: {prompt: Prompt; close: () => void;
   const [error, setError] = useState('');
   const deleting = prompt.action === 'delete';
   const renaming = prompt.action === 'rename';
-  const title = deleting ? (prompt.paths.length > 1 ? `Delete ${prompt.paths.length} items?` : `Delete ${fileName(prompt.paths[0])}?`)
-    : renaming ? `Rename ${fileName(prompt.path)}` : 'New folder';
+  const transfer = prompt.action === 'move' || prompt.action === 'copy';
+  const items = 'paths' in prompt ? prompt.paths : [];
+  const what = items.length > 1 ? `${items.length} items` : fileName(items[0] ?? '');
+  const title = deleting ? `Delete ${what}?` : transfer ? `${prompt.action === 'move' ? 'Move' : 'Copy'} ${what} to…`
+    : renaming ? `Rename ${fileName((prompt as {path: string}).path)}` : 'New folder';
   function confirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const name = field(event.currentTarget, 'name');
+    if (transfer) {
+      const folder = name.trim().replace(/(.)\/+$/, '$1');
+      if (!folder.startsWith('/')) { setError('Enter an absolute folder path.'); return; }
+      submit(folder);
+      return;
+    }
     if (!deleting && (!name.trim() || name === '.' || name === '..' || name.includes('/'))) {
       setError('Enter a name without slashes.');
       return;
@@ -121,11 +150,12 @@ function FilePrompt({prompt, close, submit}: {prompt: Prompt; close: () => void;
     <h2 id="files-prompt-title">{title}</h2>
     <form onSubmit={confirm}>
       {deleting ? <p>This permanently deletes the selected items and their contents.</p>
-        : <label>Name <input name="name" required defaultValue={renaming ? fileName(prompt.path) : ''} autoFocus onChange={() => setError('')}/></label>}
+        : transfer ? <label>Destination folder <input name="name" required defaultValue={fileParent(items[0] ?? '/')} autoFocus spellCheck={false} onChange={() => setError('')}/></label>
+        : <label>Name <input name="name" required defaultValue={renaming ? fileName((prompt as {path: string}).path) : ''} autoFocus onChange={() => setError('')}/></label>}
       {error && <p role="alert">{error}</p>}
       <div className="app-actions">
         <button type="button" className="secondary" onClick={close} autoFocus={deleting}>Cancel</button>
-        <button className={deleting ? 'files-replace' : undefined} type="submit">{deleting ? 'Delete' : renaming ? 'Rename' : 'Create'}</button>
+        <button className={deleting ? 'files-replace' : undefined} type="submit">{deleting ? 'Delete' : renaming ? 'Rename' : transfer ? (prompt.action === 'move' ? 'Move' : 'Copy') : 'Create'}</button>
       </div>
     </form>
   </Dialog>;
@@ -193,13 +223,6 @@ function FileBranch({path}: {path: string}) {
   return <ul className="tree-entry-list">{visible.map(entry => <FileRow key={entry.name} path={fileChild(path, entry.name)} entry={entry}/>)}</ul>;
 }
 
-function localFiles(data: DataTransfer) {
-  const items = [...data.items].filter(item => item.kind === 'file');
-  return items.length ? items.flatMap(item => {
-    const file = item.webkitGetAsEntry?.()?.isDirectory ? null : item.getAsFile();
-    return file ? [file] : [];
-  }) : [...data.files];
-}
 
 export function FilesTree(props: {user: string | null; onTerminal?: (request: FilesTerminalRequest) => void}) {
   return <FilesSidebar key={props.user} {...props}/>;
@@ -238,12 +261,15 @@ function FilesSidebar({user, onTerminal}: {user: string | null; onTerminal?: (re
         setSelection(previous => fileParent(previous[0] ?? '/') === path ? previous.filter(item => available.has(item)) : previous);
       }
     };
-    void rpc<{entries: Entry[]}>('files.list', {path, sandbox: true}).then(
+    void rpc<{entries: Entry[]}>('files.list', {path}).then(
       listing => accept({entries: listing.entries}), reason => accept({error: errorMessage(reason)}),
     );
   }, [mounted]);
 
-  const operations = useFilesOperation(paths => {for (const path of new Set(paths)) load(path);});
+  // Batches reload the folders they touched (those the tree has listed).
+  const listed = useRef(listings);
+  listed.current = listings;
+  const batches = useFileBatches(paths => {for (const path of new Set(paths)) if (listed.current.has(path)) load(path);});
 
   function closeMenu(restoreFocus: boolean) {
     if (restoreFocus) menu?.row.querySelector<HTMLButtonElement>('.tree-entry-name')?.focus({preventScroll: true});
@@ -266,12 +292,16 @@ function FilesSidebar({user, onTerminal}: {user: string | null; onTerminal?: (re
 
   function transfer(operation: 'copy' | 'move', paths: string[], directory: string) {
     if (!canTransferTo(paths, directory)) return;
-    operations.start({command: {operation, paths, directory}, refresh: [directory, ...(operation === 'move' ? paths.map(fileParent) : [])]});
+    void batches.plan(operation, paths, directory);
   }
 
-  function upload(directory: string, files: File[]) {
-    if (!files.length) return;
-    operations.start({command: {operation: 'upload', directory, uploads: files.map(({name, size}) => ({name, size}))}, files, refresh: [directory]});
+  function upload(directory: string, picked: ReturnType<typeof fromFileList>) {
+    if (picked.length) batches.upload(picked, directory);
+  }
+
+  async function single(run: () => Promise<unknown>, folder: string) {
+    try { await run(); } catch (reason) { setNotice(errorMessage(reason)); }
+    load(folder);
   }
 
   function chooseUploads(path: string) {
@@ -284,13 +314,17 @@ function FilesSidebar({user, onTerminal}: {user: string | null; onTerminal?: (re
     setPrompt(undefined);
     switch (prompt.action) {
       case 'mkdir':
-        operations.start({command: {operation: 'mkdir', directory: prompt.path, name}, refresh: [prompt.path]});
+        void single(() => rpc('files.mkdir', {path: fileChild(prompt.path, name)}), prompt.path);
         break;
       case 'rename':
-        if (name !== fileName(prompt.path)) operations.start({command: {operation: 'rename', paths: [prompt.path], name}, refresh: [fileParent(prompt.path)]});
+        if (name !== fileName(prompt.path)) void single(() => rpc('files.move', {from: prompt.path, to: fileChild(fileParent(prompt.path), name)}), fileParent(prompt.path));
         break;
       case 'delete':
-        operations.start({command: {operation: 'delete', paths: prompt.paths}, refresh: prompt.paths.map(fileParent)});
+        void batches.plan('remove', prompt.paths);
+        break;
+      case 'move':
+      case 'copy':
+        transfer(prompt.action, prompt.paths, name);
     }
   }
 
@@ -327,14 +361,17 @@ function FilesSidebar({user, onTerminal}: {user: string | null; onTerminal?: (re
     const external = event.dataTransfer.types.includes('Files');
     if (!source && !external) return;
     event.preventDefault();
-    const files = external ? localFiles(event.dataTransfer) : [];
+    const dropped = external ? [...event.dataTransfer.files] : [];
+    // Folders dropped from the system keep their structure (read before the event ends).
+    const picked = external && entry.type === 'directory' ? fromDataTransfer(event.dataTransfer) : undefined;
+    const items = event.dataTransfer.items.length;
     endDrag();
     if (entry.type === 'directory') {
       if (source) transfer(event.ctrlKey ? 'copy' : 'move', source.paths, path);
-      else upload(path, files);
+      else void picked?.then(list => upload(path, list), reason => setNotice(errorMessage(reason)));
     } else if (entry.executable) {
-      const oneLocalFile = files.length === 1 && event.dataTransfer.items.length <= 1;
-      const stdin = source ? fileInputFor(path, source.paths, source.type) : oneLocalFile ? files[0] : undefined;
+      const oneLocalFile = dropped.length === 1 && items <= 1;
+      const stdin = source ? fileInputFor(path, source.paths, source.type) : oneLocalFile ? dropped[0] : undefined;
       if (stdin) onTerminal?.({action: 'run', path, stdin});
     }
   }
@@ -363,13 +400,13 @@ function FilesSidebar({user, onTerminal}: {user: string | null; onTerminal?: (re
       {notice && <p className="tree-notice" role="status" onClick={() => setNotice('')}>{notice}</p>}
       <ul className="tree-entry-list tree-entry-root"><FileRow path="/" entry={{name: '/', type: 'directory'}}/></ul>
       <input ref={uploadInput} type="file" hidden multiple onChange={event => {
-        upload(uploadPath.current, [...(event.currentTarget.files ?? [])]);
+        upload(uploadPath.current, fromFileList(event.currentTarget.files ?? []));
         event.currentTarget.value = '';
       }}/>
       {menu && <FileMenu menu={menu} selection={selection} close={closeMenu} prompt={setPrompt} refresh={load} upload={chooseUploads}
         run={onTerminal} transfer={transfer} copyPath={path => void copyPath(path)}/>}
       {prompt && <FilePrompt prompt={prompt} close={() => setPrompt(undefined)} submit={submitPrompt}/>}
-      {operations.dialog}
+      {batches.view}
     </div>
   </FilesContext.Provider>;
 }

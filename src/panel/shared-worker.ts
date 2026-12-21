@@ -6,6 +6,7 @@ import { TerminalHub } from '../terminal/hub';
 import type { TerminalRequest } from '../terminal/protocol';
 import { consoleChannel, eventRecord, subscriptionInfo, subscriptionNode, type ConsoleMessage, type ConsoleRecord, type ConsoleState, type ConsoleStatus } from './console-log';
 import { identityUsable, prelude, readWorkerName, socketUrl } from './connection-key';
+import { methodDeps, openMethod } from '../terminal/method-deps';
 
 type PanelRequest =
   | {type: 'panel.detach' | 'panel.logout'}
@@ -60,6 +61,11 @@ const terminals = new TerminalHub(key, undefined, {
   identify:port => initiator(Array.from(clients).find(client=>client.port===port)),
   record,
   changed:changedConsoleState,
+  // A method terminal calls on this worker's connection and opens its stream sockets as the same identity.
+  method:(command, download) => openMethod(command, methodDeps(key, (method, params, signal) => {
+    panel ??= connectPanel();
+    return panel.rpcWithId(method, params, signal);
+  }, download)) as unknown as WebSocket,
 });
 let panel: PanelConnection | undefined;
 let idle: ReturnType<typeof setTimeout> | undefined;

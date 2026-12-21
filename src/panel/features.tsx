@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowLeftRight, BookOpen, ChevronDown, ChevronRight, Code2, RotateCw, Terminal, Zap } from 'lucide-react';
-import { call, formatJSON } from './api';
+import { formatJSON, rpc } from './api';
+import { FileAccess, type FileAccessRow } from './file-access';
+import { callLease, type Source } from '../logic/call-lease';
 import type { Catalog, Feature } from './api';
 import { Form, Submit, useMounted } from './controls';
 import { initialSchemaText, readSchemaInput, SchemaInput, type MethodInputDraft } from './schema-input';
@@ -131,6 +133,7 @@ export function FeatureReference({ feature }: { feature: Feature }) {
 
 export function Method({ user, id, name, feature, refresh }: MethodProps) {
   const [result, setResult] = useState('');
+  const [files, setFiles] = useState<FileAccessRow[]>([]);
   const schema=feature.schema?.input;
   const storesDraft=!(schema && typeof schema==='object' && 'writeOnly' in schema && schema.writeOnly===true);
   const [draft, setDraft] = useSessionDraft<MethodInputDraft>(storesDraft ? draftKey(user,id,name) : undefined);
@@ -140,14 +143,17 @@ export function Method({ user, id, name, feature, refresh }: MethodProps) {
     <FeatureReference feature={feature} />
     <Form id="method-call" feedback={setResult} submit={async () => {
       const data = readSchemaInput(draft?.text ?? initialSchemaText(schema),schema);
+      // File access for this call: an ephemeral lease whose keys name the chosen paths (system methods take none).
+      const lease = feature.system ? undefined : await callLease(files, path => rpc<{sources: Source[]}>('files.access', {path}));
       setResult('Running…');
-      const value = await call(id, name, data);
+      const value = await rpc('call', {node: id, method: name, input: data, ...(lease ? {lease} : {})});
       setResult(formatJSON(value));
       if (!storesDraft) setDraft(undefined);
       if (mounted.current && name.startsWith('$.') && !feature.readOnly) await refresh();
     }}>
       <SchemaInput id="arguments" label="Method arguments" schema={schema} value={draft?.text}
-        change={(text,form)=>setDraft({text,form})} compactJson saveForm savedForm={draft?.form}/>
+        change={(text,form)=>setDraft({text,form})} compactJson saveForm savedForm={draft?.form}
+        afterInput={feature.system ? undefined : values=><FileAccess values={values} rows={files} change={setFiles}/>}/>
       <Submit>Call method</Submit>
     </Form>
     <pre id="method-result" role="status">{result}</pre>

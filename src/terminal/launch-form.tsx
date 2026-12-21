@@ -125,7 +125,7 @@ export function LaunchForm({action, preset, idPrefix = '', startLabel, visible, 
       ...(stdio.stdin==='server' && {inputPath:stdio.inputPath}),...(stdio.stdout==='server' && {outputPath:stdio.outputPath})},
       ...(stdio.stdin==='file' && {upload})} : {};
     const command:TerminalStart=action ? {cli:{node:action.node,method:action.method,input:methodInput,
-      ...(stream && {mode:pipe?'pipe':'terminal'})},...routing} :
+      ...(stream && {mode:pipe?'pipe':'terminal'}),...(currentFeature?.streams && {streams:currentFeature.streams})},...routing} :
       {argv:administrator && commandDraft===undefined?[defaultShell]:words,env:variables,...(cwd && {cwd}),
         ...(administrator && preset && {fileView:'sandbox'}),...routing};
     start(command,!action && !administrator);

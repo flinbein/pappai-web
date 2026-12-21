@@ -7,6 +7,7 @@ import { Dialog, useMounted } from './controls';
 import { snapshotReader } from './refresh-snapshot';
 import { FeatureLinks, FeatureReference, Method } from './features';
 import { EventLog } from './event-log';
+import { TerminalSlot } from './terminal-slot';
 import { NodeCatalogProvider, useNodeCatalog, useNodeOverviewEvent } from './node-catalog';
 import type { Refresh } from './workspace';
 import { createActions, TreeActionDialog, type CreateAction } from './tree-controls';
@@ -142,21 +143,20 @@ function NodePanelContent({ user, session, node, nodes, permissionRevision, acti
       if (section === 'children' && hasChildren) return <OverviewNodeTable title="Children" nodes={directChildren} choose={chooseNode}/>;
       if (section === 'memberships' && memberships) return <OverviewIdTable title="Active memberships" ids={memberships} nodes={nodes} choose={chooseNode} empty="No active memberships."/>;
       if (section === 'members' && offered('$.members.get')) return <MembersEditor key={id} id={id} nodes={nodes} choose={chooseNode}/>;
-      if (section === 'permissions' && offered('$.permissions.get')) return <PermissionsEditor key={id} id={id}/>;
+      if (section === 'permissions' && offered('$.permissions.get')) return <PermissionsEditor key={id} id={id} catalog={catalog}/>;
       if (section === 'files' && offered('$.files.get')) return <FilesEditor key={id} id={id} node={node} nodes={nodes} choose={chooseNode}/>;
       if (section === 'environment' && offered('$.env.get')) return <EnvironmentEditor key={id} id={id}/>;
       if (section === 'limits' && offered('$.limits.get') && catalog) return <LimitsEditor key={id} id={id} catalog={catalog}/>;
       if (section === 'secrets' && offered('$.secrets.list')) return <SecretsEditor key={id} id={id}/>;
       if (section === 'lease' && offered('$.lease.get')) return <LeaseEditor key={id} id={id} nodes={nodes} choose={chooseNode} refresh={() => refresh()}/>;
-      if (section === 'app' && offered('$.app.manifest.get')) return <AppEditor key={id} id={id} status={status}
+      if (section === 'app' && offered('$.app.manifest.get')) return <AppEditor key={id} id={id} status={status} catalog={catalog}
         start={lifecycle && allowed.start ? () => changeLifecycle('start') : undefined} stop={lifecycle && allowed.stop ? () => changeLifecycle('stop') : undefined}/>;
     }
     if (!catalog) return catalogError ? null : <p role="status">Loading actions…</p>;
     if (segments.length === 2 && section === 'features' && name) {
       const feature = catalog[name];
       if (!feature) return <p role="status">This method is unavailable for this node.</p>;
-      if (streamed(feature)) return <><h2>{name}</h2><FeatureReference feature={feature}/>
-        <p className="setting-note">Methods with a terminal or streams open in a later version of the panel.</p></>;
+      if (streamed(feature)) return <TerminalSlot node={id} method={name} feature={feature} />;
       if (feature.type === 'method') return <Method key={name} user={user} id={id} name={name} feature={feature} refresh={refresh} />;
       return <><h2>{name}</h2><FeatureReference feature={feature} /><EventLog key={name} node={id} name={name} /></>;
     }

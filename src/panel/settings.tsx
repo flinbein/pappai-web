@@ -29,9 +29,18 @@ function useNodeData<T>(id: string, method: string, events: string[], input: unk
   return {...state, reload: load};
 }
 
+// A schema from help (the controller's own, when it publishes one), otherwise the panel's bundled one.
+function helpSchema(catalog: Catalog | undefined, method: string, field: string, fallback: unknown) {
+  const schema = propsOf(catalog?.[method]?.schema?.input)[field];
+  return schema && typeof schema === 'object' && Object.keys(schema).length ? schema : fallback;
+}
+
 // ---- Permissions ----
 
-export function PermissionsEditor({id}: {id: string}) {
+export function PermissionsEditor({id, catalog}: {id: string; catalog?: Catalog}) {
+  const schema = helpSchema(catalog, '$.permissions.set', 'permissions', permissionsSchema);
+  // The form edits the list of rules; null (unrestricted) has its own button.
+  const layout = (schema as {anyOf?: unknown[]}).anyOf?.find(branch => (branch as {type?: string})?.type === 'array') ?? permissionsLayout;
   const setting = useVersionedSetting<unknown[] | null>({id, get: '$.permissions.get', set: '$.permissions.set', field: 'permissions', events: ['$.permissions.changed']});
   if (setting.error && !setting.loaded) return <p role="alert">{setting.error}</p>;
   if (setting.text === undefined) return <p role="status">Loading permissions…</p>;
@@ -41,12 +50,12 @@ export function PermissionsEditor({id}: {id: string}) {
     <p className="setting-help">The first rule that matches an action decides it. Every level of a permission path must allow the action.</p>
     {unrestricted ? <p className="setting-unrestricted">No restrictions at this level.{' '}
       <button type="button" className="secondary" onClick={() => setting.setText('[]')}>Add rules</button></p>
-      : <SchemaInput label="Permission rules" schema={permissionsSchema} layout={permissionsLayout} value={setting.text}
+      : <SchemaInput label="Permission rules" schema={schema} layout={layout} value={setting.text}
         change={setting.setText} compactJson seedOptional={false}/>}
     {!unrestricted && <p><button type="button" className="secondary" onClick={() => setting.setText('null')}>No restrictions</button>{' '}
       <small>Removes this node’s own limits. Other levels on its permission paths still apply their rules.</small></p>}
     <SettingActions setting={setting} save={() => {
-      try { void setting.save(readSchemaInput(setting.text ?? '', permissionsSchema)); }
+      try { void setting.save(readSchemaInput(setting.text ?? '', schema)); }
       catch (reason) { setting.setMessage(errorMessage(reason)); }
     }}/>
   </section>;
@@ -424,7 +433,8 @@ export function LeaseEditor({id, nodes, choose, refresh}: {id: string; nodes: Di
 
 // ---- APP ----
 
-export function AppEditor({id, status, start, stop}: {id: string; status?: Status; start?: () => Promise<void>; stop?: () => Promise<void>}) {
+export function AppEditor({id, status, start, stop, catalog}: {id: string; status?: Status; start?: () => Promise<void>; stop?: () => Promise<void>; catalog?: Catalog}) {
+  const schema = helpSchema(catalog, '$.app.configure', 'manifest', manifestSchema);
   const setting = useVersionedSetting<unknown>({id, get: '$.app.manifest.get', set: '$.app.configure', field: 'manifest', events: ['$.app.manifest.changed'], fallback: emptyManifest});
   const app = useNodeData<{status: Status; reason?: string | null; manifestVersion: number}>(id, '$.app.get', ['$.lifecycle.changed', '$.app.manifest.changed']);
   const http = useNodeData<{url: string | null}>(id, '$.app.http.get', ['$.permissions.changed', '$.access.changed']);
@@ -443,9 +453,9 @@ export function AppEditor({id, status, start, stop}: {id: string; status?: Statu
       <span role="status">{message}</span>
     </div>
     {setting.error && !setting.loaded ? <p role="alert">{setting.error}</p> : setting.text === undefined ? <p role="status">Loading manifest…</p> : <>
-      <SchemaInput label="Manifest" schema={manifestSchema} value={setting.text} change={setting.setText} seedOptional={false}/>
+      <SchemaInput label="Manifest" schema={schema} value={setting.text} change={setting.setText} seedOptional={false}/>
       <SettingActions setting={setting} save={() => {
-        try { void setting.save(readSchemaInput(setting.text ?? '', manifestSchema)); } catch (reason) { setting.setMessage(errorMessage(reason)); }
+        try { void setting.save(readSchemaInput(setting.text ?? '', schema)); } catch (reason) { setting.setMessage(errorMessage(reason)); }
       }}/>
       <p className="setting-help">A new manifest restarts a running APP.</p>
     </>}

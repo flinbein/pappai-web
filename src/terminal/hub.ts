@@ -5,6 +5,7 @@ import type {Size, TerminalEntry, TerminalEvent, TerminalPixels, TerminalRequest
 import type {TerminalStart} from './launch-input';
 import type {ConsoleRecord, ConsoleTerminal} from '../panel/console-log';
 import type {ConnectionKey} from '../panel/connection-key';
+import {terminalArgv} from '../logic/terminal-argv.ts';
 
 type Port = {postMessage(message: TerminalEvent): void};
 type Launch = Extract<TerminalRequest, {type: 'terminal.launch'}>;
@@ -126,7 +127,9 @@ export class TerminalHub {
   private browserSession?: ConnectionKey;
   private connect: typeof terminalSocket;
 
-  private observe?: {identify(port:Port):string; record(row:ConsoleRecord):void; changed():void};
+  private observe?: {identify(port:Port):string; record(row:ConsoleRecord):void; changed():void;
+    // A method call with streams (a CLI command): a socket-shaped call on the identity's connection.
+    method?(command:Extract<TerminalStart,{cli:unknown}>, download:(blob:Blob,name:string)=>void):WebSocket};
 
   constructor(browserSession?: ConnectionKey, connect = terminalSocket,
     observe?: TerminalHub['observe']) {
@@ -398,7 +401,7 @@ export class TerminalHub {
           if (this.sessions.get(s.entry.id) !== s) return;
           s.restoring = false;
           for (const [viewer, watch] of s.watches) this.snapshot(s,viewer,watch);
-          try { this.bindRun(s,this.connect(this.browserSession,s.requestSandbox)); }
+          try { this.bindRun(s,this.open(s.command,s.requestSandbox,s)); }
           catch {
             Object.assign(s.entry,{state:'failed',detail:'Could not connect to the terminal'});
             this.report(s,s.entry.detail);
@@ -407,6 +410,18 @@ export class TerminalHub {
         });
       });
     });
+  }
+  private open(command:TerminalStart, sandbox:boolean, s?:Session):WebSocket {
+    if ('cli' in command) {
+      if (!this.observe?.method) throw Error('Method terminals need the workspace connection');
+      return this.observe.method(command, (blob,name) => {
+        const url = URL.createObjectURL(blob);
+        const port = s?.owner ?? this.ports.keys().next().value;
+        port?.postMessage({type:'terminal.download', url, name} as TerminalEvent);
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      });
+    }
+    return this.connect(this.browserSession, sandbox);
   }
   private launch(port: Port, m: Launch) {
     const {command} = m;
@@ -420,7 +435,7 @@ export class TerminalHub {
     const initiator=this.observe?.identify(port) ?? 'Shared worker';
     let socket:WebSocket;
     try {
-      socket=this.connect(this.browserSession, m.sandbox);
+      socket=this.open(command, m.sandbox);
     } catch (error) {
       model.dispose();
       this.observe?.record({id:'terminal-'+id+'-1',type:'terminal',time,end:Date.now(),initiator,status:'error',
@@ -469,13 +484,9 @@ export class TerminalHub {
       url => (s.owner ?? this.ports.keys().next().value)?.postMessage({type:'terminal.download', url}));
     socket.onopen = () => {
       socket.onopen = null;
-      if (!('argv' in command)) {
-        finish('failed', 'Terminal methods are not available in this version yet.');
-        socket.close();
-        return;
-      }
-      // The terminal socket starts with {start: {rows, cols, argv}} and has no separate start acknowledgement.
-      socket.send(JSON.stringify({start:{rows:model.rows, cols:model.cols, argv:command.argv}}));
+      // The terminal socket starts with {start: {rows, cols, argv}} and has no separate start acknowledgement; a method
+      // socket starts its call with the same frame.
+      socket.send(JSON.stringify({start:{rows:model.rows, cols:model.cols, ...('argv' in command && terminalArgv(command) ? {argv:terminalArgv(command)} : {})}}));
       Object.assign(s.entry, {state:'online', detail:'working'});
       this.changed();
     };

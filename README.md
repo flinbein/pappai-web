@@ -25,7 +25,11 @@ The overview of a node shows its icon, name, type, ID and description. Select th
 
 The account menu opens **Account** (email change by link, passkeys, sessions, your users) and, for owners and USERs allowed to, **Accounts**: search by email, an account's card with **Send sign-in link**, owner flag, email change, revocation and deletion with confirmation, and **New account**.
 
-Open **Terminals** in the sidebar to start a shell as the tab's identity. Terminals live in the shared worker: they survive a reload and can be watched from other tabs with the same identity. Methods with a terminal or streams are not available yet.
+**Files** in the sidebar shows what the tab's identity sees. Select items (Shift adds, the check boxes toggle), then use the menu: **Download** (a folder or several items as a zip), **Move to…**, **Copy to…**, **Delete…**, **Rename…**, **New folder…** and **Upload…**. Drag items onto a folder to move them (Ctrl copies); drop files or folders from the computer onto a folder to upload them. Moving, copying, deleting and uploading run as one batch: when items already exist, one dialog asks once for all of them and, where needed, per path (Merge only for a folder over a folder). The operations bar under the tree shows progress, **Cancel**, the result and **Retry failed**; the folders the batch touched are read again. A reload attaches to a running batch.
+
+Open **Terminals** in the sidebar to start a shell as the tab's identity. Terminals live in the shared worker: they survive a reload, can be watched from other tabs with the same identity and opened in Picture-in-Picture. A method with a terminal or streams opens its launch form beside the method: in terminal mode the method runs on a PTY; with pipes, stdin comes from the keyboard, a local file or a server file and stdout goes to the screen, a download or a server file.
+
+**File access** under a method's form lends paths for that one call: choose read, write or create beside a path (create lends the folder that will hold it; a path ending in / includes its contents). The panel sends them as an ephemeral lease whose keys derive from the keys that give you access there; paths in /tmp are lent from your /tmp.
 
 The panel saves method arguments in the tab's session storage for a week.
 

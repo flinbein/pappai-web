@@ -24,6 +24,8 @@ export interface Feature {
   pipe?: boolean;
   doc?: string;
   schema?: {input?: unknown; result?: unknown; data?: unknown};
+  // The streams an APP feature declares: stdin, stdout and terminal, each optional or required.
+  streams?: Record<string, 'optional' | 'required'>;
 }
 export function streamed(feature?: Feature) {
   return feature?.type === 'method' && !!(feature.terminal || feature.pipe);
@@ -128,7 +130,7 @@ export function call<T = unknown>(node: string, method: string, input: unknown =
 
 type Help = {node: {id: string; type: string; name: string}; methods: Record<string, {readOnly: boolean; schema?: unknown}>;
   features: Record<string, {type?: string; description?: string; readOnly?: boolean; doc?: string; schema?: Feature['schema'];
-    streams?: Record<string, string>}>};
+    streams?: Record<string, 'optional' | 'required'>}>};
 
 // help({node}) as one catalog: the system methods that apply to the node's type, then the APP's features.
 export function catalogOf(help: Help): Catalog {
@@ -139,7 +141,7 @@ export function catalogOf(help: Help): Catalog {
   for (const [name, feature] of Object.entries(help.features ?? {})) {
     const streams = feature.streams ?? {};
     catalog[name] = {type: feature.type === 'event' ? 'event' : 'method', description: feature.description, readOnly: feature.readOnly,
-      doc: feature.doc, schema: feature.schema, ...(streams.terminal && {terminal: true}), ...((streams.stdin || streams.stdout) && {pipe: true})};
+      doc: feature.doc, schema: feature.schema, ...(feature.streams && {streams: feature.streams}), ...(streams.terminal && {terminal: true}), ...((streams.stdin || streams.stdout) && {pipe: true})};
   }
   return catalog;
 }
@@ -151,4 +153,10 @@ export async function getCatalog(node: string) {
 export async function checkCall(node: string, method: string) {
   const result = await rpc<{decision: string}>('checkPermissions', {action: {type: 'call', node, method}, mode: 'withoutData'});
   return result.decision !== 'denied';
+}
+
+// A request and its ID on the tab's own connection (without a shared worker), for a method terminal's resize.
+export function panelRequestWithId(method: string, params: unknown, signal: AbortSignal): {id: number; result: Promise<unknown>} {
+  if (active?.connection instanceof PanelConnection) return active.connection.rpcWithId(method, params, signal);
+  return {id: 0, result: rpc(method, params)};
 }

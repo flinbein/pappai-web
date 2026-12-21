@@ -20,7 +20,7 @@ export function methodLaunch(command: Extract<TerminalStart, {cli: unknown}>): M
   const {cli} = command;
   return {node: cli.node, method: cli.method, input: cli.input, mode: cli.mode === 'pipe' ? 'pipe' : 'terminal',
     declared: cli.streams ?? {terminal: 'optional'}, stdio: command.stdio, upload: command.upload, destination: command.destination,
-    ...(cli.lease ? {lease: cli.lease} : {})};
+    ...(cli.lease ? {lease: cli.lease} : {}), ...(cli.version ? {version: cli.version} : {})};
 }
 
 export const openMethod = (command: Extract<TerminalStart, {cli: unknown}>, deps: MethodDeps) => new MethodSocket(methodLaunch(command), deps);

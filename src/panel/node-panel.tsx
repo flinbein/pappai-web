@@ -8,7 +8,7 @@ import { snapshotReader } from './refresh-snapshot';
 import { FeatureLinks, FeatureReference, Method } from './features';
 import { EventLog } from './event-log';
 import { TerminalSlot } from './terminal-slot';
-import { NodeCatalogProvider, useNodeCatalog, useNodeOverviewEvent } from './node-catalog';
+import { NodeCatalogProvider, useFeatureHelp, useNodeCatalog, useNodeOverviewEvent } from './node-catalog';
 import type { Refresh } from './workspace';
 import { createActions, TreeActionDialog, type CreateAction } from './tree-controls';
 import { lifecycleStatus, TreeNodeIcon } from './tree-node-icon';
@@ -125,6 +125,7 @@ function NodePanelContent({ user, session, node, nodes, permissionRevision, acti
   // Your own account opens from one of your USERs, or from the workspace while you act as its owner.
   const ownAccount = (type === 'user' && session.account.users.includes(id)) || (id === '~' && session.kind === 'owner');
   const segments = decodeAction(action);
+  const featureHelp = useFeatureHelp(segments[0] === 'features' && segments.length === 2 ? segments[1] : undefined);
   const [section, name] = segments;
   const navigation = { nodeId: id, action: segments.map(encodeURIComponent).join('/'), chooseAction };
   const directChildren = nodes.filter(child => child.parentId === id);
@@ -160,11 +161,12 @@ function NodePanelContent({ user, session, node, nodes, permissionRevision, acti
     }
     if (!catalog) return catalogError ? null : <p role="status">Loading actions…</p>;
     if (segments.length === 2 && section === 'features' && name) {
-      const feature = catalog[name];
-      if (!feature) return <p role="status">This method is unavailable for this node.</p>;
+      // The opened feature with its documentation (read when it opens), else the catalog's entry.
+      const feature = featureHelp?.data?.[name] ?? catalog[name];
+      if (!feature) return <p role="status">This feature is unavailable for this node.</p>;
       if (streamed(feature)) return <TerminalSlot node={id} method={name} feature={feature} />;
       if (feature.type === 'method') return <Method key={name} user={user} id={id} name={name} feature={feature} refresh={refresh} />;
-      return <><h2>{name}</h2><FeatureReference feature={feature} /><EventLog key={name} node={id} name={name} /></>;
+      return <><h2>{name}</h2><FeatureReference feature={feature} />{feature.type === 'event' && <EventLog key={name} node={id} name={name} />}</>;
     }
     return <p role="status">This action is unavailable for this node.</p>;
   }

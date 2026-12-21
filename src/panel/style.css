@@ -472,3 +472,4 @@ label.checkbox input { width:auto; }
 .accounts-table .console-row-link:hover { text-decoration:underline; }
 .account-owner-toggle { margin:0; }
 .account-back { margin-bottom:.6rem; padding:.3rem .7rem; }
+.feature-readonly { margin-left:.35rem; padding:0 .3rem; border:1px solid var(--line); border-radius:.25rem; color:var(--muted); font-size:.68rem; text-transform:lowercase; }

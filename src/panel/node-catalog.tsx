@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { errorMessage, getCatalog, observePanelConnection, type Catalog } from './api';
+import { errorMessage, getCatalog, getFeatureHelp, observePanelConnection, type Catalog } from './api';
 import { snapshotReader } from './refresh-snapshot';
 import type { PappaiEvent } from './transport';
 import { usePappaiEvent } from './use-pappai-event';
@@ -92,9 +92,20 @@ export function NodeCatalogProvider({ id, user, revision, children }: { id: stri
   }}>{children}</NodeCatalogContext.Provider>;
 }
 
-// One help answer carries every method with its schema: a feature's details come from the node's catalog.
+// The catalog for the tree (true), or one feature with its documentation and schema, read when it opens.
 export function useFeatureHelp(feature: true | string | undefined) {
-  const {catalog, error} = useNodeCatalog();
+  const {id, catalog, error, epoch} = useNodeCatalog();
+  const [detail, setDetail] = useState<{name: string; epoch: number; data?: Catalog; error?: string}>();
+  useEffect(() => {
+    if (typeof feature !== 'string' || !catalog || !Object.hasOwn(catalog, feature)) return;
+    let active = true;
+    getFeatureHelp(id, feature).then(entry => { if (active) setDetail({name: feature, epoch, data: {...catalog, ...(entry ? {[feature]: entry} : {})}}); },
+      reason => { if (active) setDetail({name: feature, epoch, error: errorMessage(reason)}); });
+    return () => { active = false; };
+  }, [id, feature, catalog, epoch]);
   if (feature === undefined) return undefined;
+  if (feature === true) return catalog ? {feature, data: catalog} : error ? {feature, error} : undefined;
+  if (detail?.name === feature && detail.epoch === epoch) return detail;
+  // Until the documentation arrives, show what the catalog already has.
   return catalog ? {feature, data: catalog} : error ? {feature, error} : undefined;
 }

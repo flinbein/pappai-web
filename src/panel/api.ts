@@ -14,9 +14,11 @@ export interface DirectoryNode {
   description?: string | null;
   status?: Status;
 }
-// A system method (`$.…`, from help.methods) or a feature of an APP's contract (help.features), in one shape.
+// One entry of a node's catalog (help, docs/workspace.md "Browse a node's contract"): a document, a method or an event,
+// system ($.…) or of the APP's contract, keyed by its dotted name.
 export interface Feature {
-  type: 'method' | 'event';
+  type: 'method' | 'event' | 'document';
+  version: string;
   system?: boolean;
   description?: string;
   readOnly?: boolean;
@@ -26,6 +28,7 @@ export interface Feature {
   schema?: {input?: unknown; result?: unknown; data?: unknown};
   // The streams an APP feature declares: stdin, stdout and terminal, each optional or required.
   streams?: Record<string, 'optional' | 'required'>;
+  provides?: {methods?: number; events?: number; documents?: number};
 }
 export function streamed(feature?: Feature) {
   return feature?.type === 'method' && !!(feature.terminal || feature.pipe);
@@ -36,6 +39,8 @@ export const statusLabel: Record<Status, string> = {
 };
 
 export function errorMessage(error: unknown) {
+  const failure = error as {code?: string; data?: {version?: string}};
+  if (failure?.code === 'pappai.version_mismatch') return `This method changed (now version ${failure.data?.version ?? 'unknown'}). Reload.`;
   return error instanceof Error ? error.message : String(error);
 }
 
@@ -128,26 +133,31 @@ export function call<T = unknown>(node: string, method: string, input: unknown =
   return rpc<T>('call', { node, method, input });
 }
 
-type Help = {node: {id: string; type: string; name: string}; methods: Record<string, {readOnly: boolean; schema?: unknown}>;
-  features: Record<string, {type?: string; description?: string; readOnly?: boolean; doc?: string; schema?: Feature['schema'];
-    streams?: Record<string, 'optional' | 'required'>}>};
+type HelpEntry = Omit<Feature, 'system' | 'terminal' | 'pipe'>;
 
-// help({node}) as one catalog: the system methods that apply to the node's type, then the APP's features.
-export function catalogOf(help: Help): Catalog {
+// help as the panel uses it: system entries marked, and the TTY and pipe marks of v1 from the declared streams.
+export function catalogOf(help: Record<string, HelpEntry>): Catalog {
   const catalog: Catalog = {};
-  for (const [name, method] of Object.entries(help.methods ?? {})) {
-    catalog[name] = {type: 'method', system: true, readOnly: method.readOnly, schema: {input: method.schema}};
-  }
-  for (const [name, feature] of Object.entries(help.features ?? {})) {
-    const streams = feature.streams ?? {};
-    catalog[name] = {type: feature.type === 'event' ? 'event' : 'method', description: feature.description, readOnly: feature.readOnly,
-      doc: feature.doc, schema: feature.schema, ...(feature.streams && {streams: feature.streams}), ...(streams.terminal && {terminal: true}), ...((streams.stdin || streams.stdout) && {pipe: true})};
+  for (const [name, entry] of Object.entries(help ?? {})) {
+    const streams = entry.streams ?? {};
+    catalog[name] = {...entry, version: entry.version ?? '1', ...(name.startsWith('$.') && {system: true}),
+      ...(streams.terminal && {terminal: true}), ...((streams.stdin || streams.stdout) && {pipe: true})};
   }
   return catalog;
 }
 
+// The whole catalog with schemas (documents' markdown is read when one opens: useFeatureHelp).
 export async function getCatalog(node: string) {
-  return catalogOf(await rpc<Help>('help', { node }));
+  return catalogOf(await rpc<Record<string, HelpEntry>>('help', { node, features: true, schema: true }));
+}
+
+export async function getFeatureHelp(node: string, name: string) {
+  return catalogOf(await rpc<Record<string, HelpEntry>>('help', { node, features: name, schema: true, doc: true }))[name];
+}
+
+// A call of a feature at the version the panel showed: a changed contract fails with pappai.version_mismatch.
+export function callFeature<T = unknown>(node: string, method: string, input: unknown, version?: string, extra: Record<string, unknown> = {}) {
+  return rpc<T>('call', { node, method, input, ...(version ? {version} : {}), ...extra });
 }
 
 export async function checkCall(node: string, method: string) {

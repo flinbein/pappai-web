@@ -6,7 +6,7 @@ import { methodStreams, screenBytes, streamKey, type Declared, type Routing } fr
 import type { Stdio } from './launch-input.ts';
 
 export type MethodLaunch = {node: string; method: string; input: unknown; mode: 'terminal' | 'pipe'; declared: Declared;
-  stdio?: Stdio; upload?: File; destination?: FileSystemFileHandle; lease?: unknown};
+  stdio?: Stdio; upload?: File; destination?: FileSystemFileHandle; lease?: unknown; version?: string};
 export type MethodDeps = {
   // A request on the identity's connection: its ID (for resize) and its result. Aborting the signal cancels the call.
   request(method: string, params: unknown, signal: AbortSignal): {id: Promise<number>; result: Promise<unknown>};
@@ -79,13 +79,13 @@ export class MethodSocket {
   #control(frame: object) { if (this.readyState === 1) this.onmessage?.({data: JSON.stringify(frame)}); }
 
   #begin({rows, cols}: {rows: number; cols: number}) {
-    const {node, method, input, mode, declared, lease} = this.#launch;
+    const {node, method, input, mode, declared, lease, version} = this.#launch;
     let channels: string[];
     try { channels = methodStreams(declared, mode, this.#routing); }
     catch (error) { this.#finish({error: {message: (error as Error).message}}); return; }
     const key = streamKey();
     const {id, result} = this.#deps.request('call', {node, method, input, streamKey: key, streams: channels,
-      ...(mode === 'terminal' ? {terminal: {rows, cols}} : {}), ...(lease ? {lease} : {})}, this.#abort.signal);
+      ...(mode === 'terminal' ? {terminal: {rows, cols}} : {}), ...(lease ? {lease} : {}), ...(version ? {version} : {})}, this.#abort.signal);
     this.#callId = id;
     for (const channel of channels) this.#connect(key, channel, 0);
     result.then(async value => {
@@ -93,7 +93,12 @@ export class MethodSocket {
       if (value !== undefined && value !== null && !(typeof value === 'object' && !Array.isArray(value) && !Object.keys(value as object).length))
         this.#text('\r\nResult: ' + JSON.stringify(value) + '\r\n');
       this.#finish({exit: {exitCode: 0, signal: null}});
-    }, error => this.#finish({error: {message: (error as Error).message, code: (error as {code?: string}).code}}));
+    }, error => {
+      const failure = error as {code?: string; message: string; data?: {version?: string}};
+      // A changed contract: say which version the method has now.
+      const message = failure.code === 'pappai.version_mismatch' ? `This method changed (now version ${failure.data?.version ?? 'unknown'}). Reload.` : failure.message;
+      this.#finish({error: {message, code: failure.code}});
+    });
   }
 
   // The controller pairs a stream socket with the call once the call is registered; a socket that arrives first is

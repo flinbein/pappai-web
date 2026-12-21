@@ -53,3 +53,19 @@ export async function checkIdentity(identity: string, elevation?: string): Promi
   const body = await response.json().catch(() => ({}));
   return response.ok ? {ok: true, name: body.name ?? identity} : {ok: false, status: response.status, message: body.message};
 }
+
+export async function createPasskey(options: unknown): Promise<unknown> {
+  const credential = await navigator.credentials.create({
+    publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options as PublicKeyCredentialCreationOptionsJSON),
+  });
+  if (!(credential instanceof PublicKeyCredential)) throw new RpcError('No passkey was created.', 'pappai.cancelled');
+  return credential.toJSON();
+}
+export { usePasskey as confirmPasskey };
+
+// An emailed enroll link: check it (without using it), create the passkey, store it. No session is opened.
+export const enrollOptions = (token: string) => post<{challengeId: string; options: unknown; email: string}>('/api/auth/enroll/options', {token});
+export async function enroll(token: string, start: {challengeId: string; options: unknown}, name: string) {
+  await post('/api/auth/enroll/verify', {token, challengeId: start.challengeId, response: await createPasskey(start.options), name});
+}
+export const confirmEmail = (token: string) => post<{email?: string}>('/api/auth/email/confirm', {token});

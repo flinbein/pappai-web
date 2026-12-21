@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FileKey, FolderTree, KeyRound, Link2, ListTree, Mail, Pencil, ShieldCheck, SlidersHorizontal, Terminal, Users } from 'lucide-react';
-import { call, checkCall, errorMessage, formatJSON, streamed } from './api';
+import { AppWindow, FileKey, FolderTree, KeyRound, Link2, ListTree, Mail, Pencil, ShieldCheck, SlidersHorizontal, Terminal, UserCog, Users } from 'lucide-react';
+import { call, checkCall, errorMessage, streamed } from './api';
+import { AppEditor, EnvironmentEditor, FilesEditor, LeaseEditor, LimitsEditor, MembersEditor, PermissionsEditor, SecretsEditor } from './settings';
 import type { DirectoryNode, Status } from './api';
 import { Dialog, useMounted } from './controls';
 import { snapshotReader } from './refresh-snapshot';
@@ -28,6 +29,7 @@ interface Props {
   chooseNode: (id: string) => void;
   refresh: Refresh;
   openIconEditor: OpenNodeIcon;
+  openAccounts: () => void;
 }
 
 function decodeAction(action: string) {
@@ -60,11 +62,8 @@ const settings: {field: Field; path: string; label: string; icon: typeof ShieldC
   {field: 'env', path: 'environment', label: 'Environment', icon: Terminal, summary: envSummary},
   {field: 'limits', path: 'limits', label: 'Limits', icon: SlidersHorizontal, summary: limitsSummary},
 ];
-const settingValue: Partial<Record<Field, (data: any) => unknown>> = {
-  permissions: data => data.permissions, files: data => data.files, env: data => data.env, limits: data => data.limits, lease: data => data,
-};
 
-function NodePanelContent({ user, session, node, nodes, permissionRevision, action, chooseAction, chooseNode, refresh, openIconEditor }:
+function NodePanelContent({ user, session, node, nodes, permissionRevision, action, chooseAction, chooseNode, refresh, openIconEditor, openAccounts }:
   Omit<Props, 'id' | 'node' | 'directoryLoaded'> & {node: DirectoryNode}) {
   const { catalog, error:catalogError, subscriptionError, connection, reload } = useNodeCatalog();
   const [status, setStatus] = useState<Status | undefined>(node.status);
@@ -142,16 +141,15 @@ function NodePanelContent({ user, session, node, nodes, permissionRevision, acti
     if (segments.length === 1) {
       if (section === 'children' && hasChildren) return <OverviewNodeTable title="Children" nodes={directChildren} choose={chooseNode}/>;
       if (section === 'memberships' && memberships) return <OverviewIdTable title="Active memberships" ids={memberships} nodes={nodes} choose={chooseNode} empty="No active memberships."/>;
-      if (section === 'members' && members) return <OverviewIdTable title="Members" ids={members} nodes={nodes} choose={chooseNode} empty="No members."/>;
-      const setting = [...settings, {field: 'lease' as Field, path: 'lease', label: 'Lease'}].find(item => item.path === section);
-      if (setting && offered(`$.${setting.field === 'env' ? 'env' : setting.field}.get`)) {
-        const data = overview[setting.field];
-        return <section><h2>{setting.label}</h2>
-          {data ? <pre className="setting-json">{formatJSON(settingValue[setting.field]?.(data) ?? data)}</pre>
-            : <p role="status">{pending(setting.field) ? 'Loading…' : failure(setting.field)?.error ?? 'Unavailable.'}</p>}
-          <p className="setting-note">Editing this setting comes back in a later version of the panel. Until then use the method <code>{`$.${setting.field}.set`}</code> under Methods.</p>
-        </section>;
-      }
+      if (section === 'members' && offered('$.members.get')) return <MembersEditor key={id} id={id} nodes={nodes} choose={chooseNode}/>;
+      if (section === 'permissions' && offered('$.permissions.get')) return <PermissionsEditor key={id} id={id}/>;
+      if (section === 'files' && offered('$.files.get')) return <FilesEditor key={id} id={id} node={node} nodes={nodes} choose={chooseNode}/>;
+      if (section === 'environment' && offered('$.env.get')) return <EnvironmentEditor key={id} id={id}/>;
+      if (section === 'limits' && offered('$.limits.get') && catalog) return <LimitsEditor key={id} id={id} catalog={catalog}/>;
+      if (section === 'secrets' && offered('$.secrets.list')) return <SecretsEditor key={id} id={id}/>;
+      if (section === 'lease' && offered('$.lease.get')) return <LeaseEditor key={id} id={id} nodes={nodes} choose={chooseNode} refresh={() => refresh()}/>;
+      if (section === 'app' && offered('$.app.manifest.get')) return <AppEditor key={id} id={id} status={status}
+        start={lifecycle && allowed.start ? () => changeLifecycle('start') : undefined} stop={lifecycle && allowed.stop ? () => changeLifecycle('stop') : undefined}/>;
     }
     if (!catalog) return catalogError ? null : <p role="status">Loading actions…</p>;
     if (segments.length === 2 && section === 'features' && name) {
@@ -187,6 +185,8 @@ function NodePanelContent({ user, session, node, nodes, permissionRevision, acti
         </button>)}
       </div>}
       <ul className="overview-rows">
+        {offered('$.app.manifest.get') && <OverviewRow {...{navigation}} icon={AppWindow} label="Application" path="app"
+          value={status === 'unconfigured' ? 'not configured' : status}/>}
         {hasChildren && <OverviewRow {...{navigation}} icon={ListTree} label={type === 'app' || type === 'user' ? 'Leases' : 'Children'} id="child-count" path="children" value={directChildren.length+' visible'}/>}
         {type === 'user' && <OverviewRow icon={Mail} label="Account" value={account ? email ?? <code>{account}</code> : summary('node', undefined).value}/>}
         {offered('$.lease.get') && <OverviewRow {...{navigation}} icon={KeyRound} label="Lease" path="lease"
@@ -198,7 +198,10 @@ function NodePanelContent({ user, session, node, nodes, permissionRevision, acti
         {settings.filter(setting => offered(`$.${setting.field}.get`)).map(setting => <OverviewRow key={setting.field} {...{navigation}}
           icon={setting.icon} label={setting.label} path={overview[setting.field] ? setting.path : undefined}
           {...summary(setting.field, setting.summary(overview[setting.field as keyof OverviewData]))}/>)}
-        {offered('$.secrets.list') && <OverviewRow {...{navigation}} icon={FileKey} label="Secrets" path={'features/' + encodeURIComponent('$.secrets.list')}/>}
+        {offered('$.secrets.list') && <OverviewRow {...{navigation}} icon={FileKey} label="Secrets" path="secrets"/>}
+        {id === '~' && offered('$.accounts.list') && <li className="overview-row"><a className="action-link" href="/accounts" onClick={event => {
+          if (event.button !== 0 || event.ctrlKey || event.metaKey) return; event.preventDefault(); openAccounts();
+        }}><UserCog className="overview-row-icon" size={18} aria-hidden="true"/><span>Accounts</span><span className="overview-value"/></a></li>}
       </ul>
       {usableContract && <FeatureLinks {...navigation} />}
       {subscriptionError && <p role="status">Live updates unavailable.</p>}

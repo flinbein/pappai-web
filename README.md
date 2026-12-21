@@ -4,7 +4,7 @@ The workspace panel and interactive terminal for [pappai](https://github.com/fli
 
 ## Signing in and choosing an identity
 
-Sign in with a passkey. Without one, open **Email me a sign-in link**: the link lets you create a passkey on that device, and you then sign in with it. (The page behind the link, `/enroll`, arrives in a later version of the panel.)
+Sign in with a passkey. Without one, open **Email me a sign-in link**. The link opens `/enroll`, where you create a passkey on that device; the page then sends you to sign in with it. The same link recovers an account that lost its passkeys. A link to confirm a new email address opens `/confirm-email`.
 
 An account acts through its USER nodes. Each tab picks who it acts as: the identity it used before, then the last one chosen in this browser, then the only USER; otherwise the panel asks. The account menu at the bottom left lists your USERs and, under each, the leases it holds. An inactive lease is grey and shows why (`suspended`, `lessor stopped`, `lessor unavailable`). Owners also see **Act as owner…**, which confirms a passkey again: the menu turns red and shows the time left. The controller extends an owner session on activity; when it lapses the tab returns to its usual identity and says so in a banner. An owner can choose **Act as this node** in a node's tree menu. An owner session is never restored after a reload.
 
@@ -14,7 +14,16 @@ The tree shows the nodes your identity may discover. Right-click a row (or press
 
 Creation dialogs offer the templates of the controller's spec: Full access, Local administration (TEAMs only: the panel creates the home directory first), Read-only and Isolated. A USER needs an account: enter its ID, or an email address to find it (tick **Create an account for this email** to create one; no email is sent).
 
-The overview of a node shows its icon, name, type, ID and description. Select the icon to change it and the pencil to rename the node or edit its description. Rows summarize the node's settings (permissions, files, environment, limits, members, memberships, a lease's lessor); their pages show the stored value read-only for now. **Methods** lists the node's system methods grouped by interface and, for an APP, the features of its contract. A method opens a form generated from its input schema; an event opens a live log of up to 1,000 deliveries.
+The overview of a node shows its icon, name, type, ID and description. Select the icon to change it and the pencil to rename the node or edit its description. Rows summarize the node's settings and open their editors in the third column. Every editor saves the whole setting with the version it read: when someone else changed it meanwhile, saving is refused and the editor offers **Reload**, which discards your edits.
+
+- **Permissions**: the rules in a generated form or as JSON, or **No restrictions**.
+- **Files**: **Settings** lists the received keys with Read & Write, Read-only, None or Default, the Default row and the node's own keys (source, path, mode, exclusions), with the controller's warnings; **Access** shows the resulting access by path and, on selection, where it comes from. Rules the form cannot express are edited as JSON.
+- **Environment**: the node's own variables (write `{{env.NAME}}` for the parent's value and `{{key:NAME}}` for the root of an open key; ⊘ unsets, the bin icon inherits again), **Inherit** and the inherited variables.
+- **Limits**, **Members** (search by name), **Memberships**, **Secrets** of an APP, **Lease** (holders, processes, delegation, expiry, suspend and revoke; only changed fields are sent) and **Application** (status, public HTTP address, the manifest as a form or JSON).
+
+**Methods** lists the node's system methods grouped by interface and, for an APP, the features of its contract. A method opens a form generated from its input schema; an event opens a live log of up to 1,000 deliveries.
+
+The account menu opens **Account** (email change by link, passkeys, sessions, your users) and, for owners and USERs allowed to, **Accounts**: search by email, an account's card with **Send sign-in link**, owner flag, email change, revocation and deletion with confirmation, and **New account**.
 
 Open **Terminals** in the sidebar to start a shell as the tab's identity. Terminals live in the shared worker: they survive a reload and can be watched from other tabs with the same identity. Methods with a terminal or streams are not available yet.
 

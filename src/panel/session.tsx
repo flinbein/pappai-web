@@ -7,6 +7,7 @@ import { flushSync } from 'react-dom';
 import { checkIdentity, elevate, getSession, signOut as endSession, type Account, type Elevation } from './auth';
 import { errorMessage, onPanelNotification, rpc, startPanelConnection, stopPanelConnection } from './api';
 import { type ConnectionKey } from './connection-key';
+import { takeNotice } from '../logic/link-pages';
 import { activeLeaseIds, chooseIdentity, identityKind, rememberIdentity, storedIdentity, switcherChoices, touchElevation,
   type Choice, type HeldLease } from '../logic/identity';
 
@@ -43,7 +44,8 @@ export function usePanelSession() {
   const [elevation, setElevation] = useState<Elevation | null>(null);
   const [actingAs, setActingAs] = useState<string | null>(null);
   const [me, setMe] = useState<Me | null>(null);
-  const [notice, setNotice] = useState('');
+  // A link page (/enroll) may have left a message for the sign-in page.
+  const [notice, setNotice] = useState(() => takeNotice(sessionStorage));
   // Identity changes the tab made by itself (an elevation ended, an identity went away), shown as a banner.
   const [banner, setBanner] = useState('');
   const [connected, setConnected] = useState<string>();

@@ -19,6 +19,7 @@ import { compactSidebarWidth, readSidebarWidth, saveSidebarWidth, WorkspacePath,
 import { pruneNodeDrafts } from './session-drafts';
 import { NodeIconDialog } from './node-icon-dialog';
 import { IdentityMenu } from './identity-menu';
+import { AccountPage, AccountsPage } from './account-pages';
 import type { Session } from './session';
 
 type Pane = 'tree' | 'node' | 'action';
@@ -198,10 +199,13 @@ export function Workspace({ session, feedback }: { session: Session; feedback: F
     setIconEditor({node, trigger});
   }
   const selectedNode = nodes.find(node => node.id === selected);
-  const hasAction = Boolean(paneAction && selectedNode);
+  // /account and /accounts(/ID): the account pages share the node columns (an account's card is the detail column).
+  const accountMatch = useMatch('/accounts/:accountId');
+  const accountRoute = location.pathname === '/account' ? 'account' : location.pathname === '/accounts' || accountMatch ? 'accounts' : undefined;
+  const hasAction = Boolean(paneAction && selectedNode) || !!accountMatch;
   const compactPath = compactSidebar ? workspacePath(nodes, selectedNode) : [];
   const nodeRoute = !!match || location.pathname === '/' || terminalRoute;
-  const title = terminalRoute ? 'Terminal' : selectedNode?.name ?? selected;
+  const title = terminalRoute ? 'Terminal' : accountRoute === 'account' ? 'Account' : accountRoute ? 'Accounts' : selectedNode?.name ?? selected;
   return <TerminalProvider nodes={nodes} user={viewer} canChooseSandbox={false}
     fileRequest={fileRequest} onFileRequestHandled={() => setFileRequest(undefined)}
     sidebar={sidebar} drawer={drawer} drawerRequested={drawerRequested} narrow={narrow}
@@ -221,7 +225,7 @@ export function Workspace({ session, feedback }: { session: Session; feedback: F
     }}
     onShowTree={() => {setSidebarTab('terminals'); setTerminalTree(true); navigationIntent.current++; setDrawerRequested(false);}}
     onHide={() => {navigationIntent.current++; setDrawerRequested(false);}}>
-    <div id="workspace" data-pane={narrow && terminalTree ? 'tree' : pane} data-action={hasAction} data-layout={nodeRoute ? 'nodes' : undefined}
+    <div id="workspace" data-pane={narrow && terminalTree ? 'tree' : pane} data-action={hasAction} data-layout={nodeRoute || accountRoute ? 'nodes' : undefined}
       style={sidebarWidth === undefined ? undefined : {'--workspace-sidebar-width':sidebarWidth + 'px'} as CSSProperties}>
     <nav ref={breadcrumbs} className="breadcrumbs" aria-label="Workspace panes">
       <button aria-current={pane === 'tree' ? 'step' : undefined} onClick={() => {setTerminalTree(false); showPane('tree');}}>Workspace</button>
@@ -264,20 +268,25 @@ export function Workspace({ session, feedback }: { session: Session; feedback: F
       {filesVisited && <div className="tree-scroll" hidden={compactSidebar || sidebarTab !== 'files'}><FilesTree user={viewer} onTerminal={setFileRequest}/></div>}
       <div ref={setSidebar} className="tree-scroll terminal-tree-slot" hidden={compactSidebar || sidebarTab !== 'terminals'}/>
       <IdentityMenu session={session} feedback={feedback} hidden={compactSidebar}/>
-      {!narrow && <WorkspaceSplitter hasDetailsColumn={nodeRoute} resize={setSidebarWidth} save={rememberSidebarWidth}/>}
+      {!narrow && <WorkspaceSplitter hasDetailsColumn={nodeRoute || !!accountRoute} resize={setSidebarWidth} save={rememberSidebarWidth}/>}
     </aside>
     {nodeRoute && (selected
       ? <NodePanel key={selected} id={selected} node={selectedNode} directoryLoaded={directoryLoaded} nodes={nodes} user={viewer} session={session}
           action={action} chooseAction={next => {
             if (!action) patchView({pane:'node'});
             void navigate(nodePath(selected) + (next ? '/' + next : ''));
-          }} chooseNode={chooseNode} openIconEditor={openIconEditor} refresh={refresh} permissionRevision={permissionRevision} />
+          }} chooseNode={chooseNode} openIconEditor={openIconEditor} refresh={refresh} permissionRevision={permissionRevision}
+          openAccounts={() => void navigate('/accounts')} />
       : <section className={pane === 'action' ? 'action-column' : 'node-column'}><p id="pick-node" role="status">{
         !directoryLoaded ? 'Loading node tree…' : 'Select a node in the tree.'
       }</p></section>)}
     {nodeRoute && !hasAction && <div className="node-detail-placeholder" aria-hidden="true"/>}
     <section ref={setDrawer} className="terminal-column terminal-drawer" aria-label="Terminal"/>
-    {!nodeRoute && !terminalRoute && <section className="node-column"><p>Page not found.</p><Link to="/">Workspace</Link></section>}
+    {accountRoute === 'account' && <AccountPage session={session} nodes={nodes} choose={chooseNode}/>}
+    {accountRoute === 'accounts' && <AccountsPage session={session} nodes={nodes} choose={chooseNode} selected={accountMatch?.params.accountId}
+      select={id => void navigate(id ? '/accounts/' + encodeURIComponent(id) : '/accounts')}/>}
+    {accountRoute && !accountMatch && <div className="node-detail-placeholder" aria-hidden="true"/>}
+    {!nodeRoute && !terminalRoute && !accountRoute && <section className="node-column"><p>Page not found.</p><Link to="/">Workspace</Link></section>}
     {iconEditor && <NodeIconDialog node={nodes.find(node => node.id === iconEditor.node.id) ?? iconEditor.node}
       refresh={refresh} feedback={feedback} close={() => {
         setIconEditor(undefined);

@@ -30,7 +30,8 @@ function fakeServer(first) {
 
 test('adding a passkey proves the account with an existing passkey first', async () => {
   const srv = fakeServer({confirm: 'passkey', challengeId: 'c1', options: {kind: 'get'}});
-  await addPasskey(srv.request, {usePasskey: async o => ({used: o.kind}), askCode: async () => { throw new Error('no code expected'); }, createPasskey: async o => ({made: o.kind}), name: 'Laptop'});
+  const result = await addPasskey(srv.request, {usePasskey: async o => ({used: o.kind}), createPasskey: async o => ({made: o.kind}), name: 'Laptop'});
+  assert.equal(result, 'added');
   assert.deepEqual(srv.calls, [
     ['account.passkeys.add', {}],
     ['account.passkeys.add', {challengeId: 'c1', response: {used: 'get'}}],
@@ -38,13 +39,11 @@ test('adding a passkey proves the account with an existing passkey first', async
   ]);
 });
 
-test('an account without passkeys proves itself with an emailed code; no code cancels', async () => {
+test('an account without passkeys gets an enroll link by email instead (no passkey is created here)', async () => {
   const srv = fakeServer({confirm: 'email'});
-  await addPasskey(srv.request, {usePasskey: async () => { throw new Error('no passkey expected'); }, askCode: async () => '123456', createPasskey: async () => ({made: true}), name: 'Phone'});
-  assert.deepEqual(srv.calls.map(c => c[1]), [{}, {code: '123456'}, {challengeId: 'reg', response: {made: true}, name: 'Phone'}]);
-  const none = fakeServer({confirm: 'email'});
-  await assert.rejects(addPasskey(none.request, {usePasskey: async () => ({}), askCode: async () => null, createPasskey: async () => ({}), name: 'x'}), e => e.code === 'pappai.cancelled');
-  assert.equal(none.calls.length, 1);
+  const result = await addPasskey(srv.request, {usePasskey: async () => { throw new Error('no passkey expected'); }, createPasskey: async () => { throw new Error('no passkey expected'); }, name: 'Phone'});
+  assert.equal(result, 'emailed');
+  assert.deepEqual(srv.calls, [['account.passkeys.add', {}]]);
 });
 
 test('accounts search by a part of the email on the server; last sign-in reads as text', () => {

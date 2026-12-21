@@ -2,7 +2,8 @@
 // inactive ones grey with the reason; owners also "Act as owner…"), the theme, the console and Sign out.
 import { useEffect, useRef, useState } from 'react';
 import { Check, KeyRound, ShieldAlert } from 'lucide-react';
-import { useLocation } from 'react-router';
+import { Link, useLocation } from 'react-router';
+import { checkCall } from './api';
 import { Action, type Feedback } from './controls';
 import { ThemeSetting } from './theme-setting';
 import { elevationLeft } from '../logic/identity';
@@ -29,6 +30,14 @@ export function IdentityMenu({ session, feedback, hidden, beforeConsole }: {
     return () => clearInterval(timer);
   }, [session.elevation]);
   const owner = session.kind === 'owner';
+  // Accounts are administered by owners and by USERs whose permits allow $.accounts.list.
+  const [accounts, setAccounts] = useState(false);
+  useEffect(() => {
+    let live = true;
+    if (session.kind === 'owner') setAccounts(true);
+    else if (session.kind === 'user') void checkCall('~', '$.accounts.list').then(value => { if (live) setAccounts(value); }, () => {});
+    return () => { live = false; };
+  }, [session.kind, session.key]);
   const label = identityLabel(session);
   const close = () => { if (menu.current) menu.current.open = false; };
   return <details ref={menu} className="account-menu" data-identity={session.kind} hidden={hidden}>
@@ -63,6 +72,8 @@ export function IdentityMenu({ session, feedback, hidden, beforeConsole }: {
           <ShieldAlert size={14} aria-hidden="true"/><span className="identity-name">Act as the workspace again</span></button>}
       </div>
       <hr/>
+      {session.kind !== 'lease' && <Link id="nav-account" to="/account" onClick={close}>Account</Link>}
+      {accounts && <Link id="nav-accounts" to="/accounts" onClick={close}>Accounts</Link>}
       <ThemeSetting />
       <a id="nav-rpc" href="/console" target="_blank" rel="noopener" onClick={() => { close(); beforeConsole?.(); }}>Console</a>
       <Action id="logout" feedback={feedback} run={session.signOut}>Sign out</Action>

@@ -407,3 +407,67 @@ button.overview-emblem { padding:0; }
 .debug-console .console-id { max-width:11rem; overflow:hidden; text-overflow:ellipsis; font-family:ui-monospace,monospace; font-size:.78rem; }
 label.checkbox { display:flex; align-items:center; gap:.4rem; }
 label.checkbox input { width:auto; }
+
+/* Setting editors (node panel action column) and account pages. */
+.setting-editor h2 { margin-top:0; }
+.setting-editor h3,.account-section-title { margin:1.2rem 0 .4rem; font-size:.98rem; }
+.account-section-title { display:flex; align-items:center; gap:.45rem; }
+.setting-help { color:var(--muted); font-size:.85rem; margin:.2rem 0 .6rem; }
+.setting-heading-row { display:flex; align-items:center; justify-content:space-between; gap:.8rem; flex-wrap:wrap; }
+.setting-heading-row h1 { margin:0; }
+.setting-mode { display:flex; gap:.25rem; }
+.setting-mode button,.schema-heading button { padding:.3rem .7rem; }
+.setting-mode button[aria-pressed=true] { border-color:var(--ink); }
+.setting-tabs { margin-bottom:.8rem; }
+.setting-table { overflow-x:auto; border:1px solid var(--line); border-radius:.45rem; margin:.4rem 0 .6rem; }
+.setting-table table { width:100%; border-collapse:collapse; font-size:.88rem; }
+.setting-table th { text-align:left; color:var(--muted); font-weight:600; background:var(--sidebar); }
+.setting-table th,.setting-table td { padding:.4rem .55rem; border-bottom:1px solid var(--line); vertical-align:middle; }
+.setting-table tr:last-child td { border-bottom:0; }
+.setting-table select,.setting-table input,.setting-table textarea { margin:0; padding:.3rem .45rem; }
+.setting-table tr[data-missing] td { background:var(--notice-bg); }
+.setting-table tr[data-selected] td { background:var(--hover); }
+.setting-default-row td { background:var(--sidebar); }
+.setting-row-actions { white-space:nowrap; text-align:right; width:1%; }
+.setting-clickable { cursor:pointer; }
+.setting-clickable:hover td { background:var(--hover); }
+.setting-mode-cell[data-mode=none] { color:var(--muted); }
+.setting-mode-cell[data-mode=RW] { color:var(--solid); font-weight:600; }
+.setting-status-line { padding:.45rem .6rem; background:var(--sidebar); border-radius:.35rem; font-size:.85rem; color:var(--muted); }
+.setting-warnings { list-style:none; padding:.5rem .7rem; margin:.4rem 0 .8rem; background:var(--notice-bg); color:var(--notice-ink); border-left:2px solid var(--notice-line); font-size:.86rem; }
+.setting-warning-text { color:var(--notice-ink); }
+.setting-stale { padding:.5rem .7rem; background:var(--error-bg); border-radius:.35rem; }
+.setting-actions { margin-top:1rem; }
+.setting-message { color:var(--muted); font-size:.88rem; }
+.setting-unrestricted { padding:.6rem .7rem; background:var(--sidebar); border-radius:.4rem; }
+.env-table td:first-child { width:30%; }
+.env-input { width:100%; min-height:2.1rem; font-family:ui-monospace,monospace; font-size:.85rem; }
+.env-preview { display:block; color:var(--muted); font-size:.78rem; overflow-wrap:anywhere; margin-top:.15rem; }
+.env-value { font-size:.82rem; overflow-wrap:anywhere; }
+.env-table tr[data-unset] code { text-decoration:line-through; color:var(--muted); }
+.env-add,.member-add { display:flex; align-items:center; gap:.4rem; margin:.4rem 0; }
+.env-add input,.member-add input { margin:0; max-width:18rem; }
+.env-add [role=alert] { font-size:.82rem; }
+.env-inherit { margin-top:1rem; }
+.env-inherited { opacity:.85; }
+.member-suggestions { list-style:none; padding:0; margin:.3rem 0; display:grid; gap:.25rem; max-width:24rem; }
+.member-suggestions button { width:100%; text-align:left; }
+.member-suggestions small { color:var(--muted); }
+.lease-facts { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:.35rem .9rem; margin:.4rem 0 .9rem; font-size:.9rem; }
+.lease-facts dt { color:var(--muted); }
+.lease-facts dd { margin:0; overflow-wrap:anywhere; }
+.lease-holder:not(:last-child)::after { content:', '; }
+.account-page h1 { margin:.2rem 0; }
+.account-users { list-style:none; padding:0; display:grid; gap:.3rem; }
+.account-owner-badge { margin-left:.45rem; padding:.05rem .35rem; border-radius:.25rem; background:var(--error-bg); color:var(--danger); font-size:.72rem; font-weight:600; }
+.account-actions { margin-top:1rem; }
+.account-card .overview-identity-line code { font-size:.78rem; }
+.link-page h1 { display:flex; align-items:center; gap:.5rem; }
+.secondary-link { color:var(--muted); }
+.tree-danger { color:var(--danger); }
+.setting-tabs { display:flex; gap:.25rem; border-bottom:1px solid var(--line); }
+.setting-tabs button { background:transparent; color:var(--muted); border-radius:0; border:0; border-bottom:2px solid transparent; padding:.45rem .8rem; }
+.setting-tabs button[aria-selected=true] { border-bottom-color:var(--solid); color:var(--solid); }
+.accounts-table .console-row-link { padding:.1rem; border:0; background:transparent; color:var(--ink); font:inherit; text-align:left; }
+.accounts-table .console-row-link:hover { text-decoration:underline; }
+.account-owner-toggle { margin:0; }

@@ -20,16 +20,14 @@ export function accountsQuery(text: string): {email?: string} {
 export const lastSignIn = (at: number | null) => at ? `last signed in ${new Date(at).toLocaleString()}` : 'never signed in';
 
 type Request = (method: string, params?: unknown) => Promise<any>;
-type PasskeyIo = {usePasskey: (options: unknown) => Promise<unknown>; askCode: () => Promise<string | null>; createPasskey: (options: unknown) => Promise<unknown>; name: string};
-// Adding a passkey needs a fresh proof: account.passkeys.add answers which one ({confirm: "passkey"} with options for an
-// existing passkey, or {confirm: "email"} after sending a code); with the proof it answers the registration options.
-export async function addPasskey(request: Request, io: PasskeyIo): Promise<void> {
+type PasskeyIo = {usePasskey: (options: unknown) => Promise<unknown>; createPasskey: (options: unknown) => Promise<unknown>; name: string};
+// Adding a passkey needs a fresh confirmation with an existing passkey: account.passkeys.add answers {confirm: "passkey"}
+// with options to confirm, then the registration options. An account without passkeys cannot confirm: the controller
+// emails it an enroll link instead ({confirm: "email"}) and the passkey is created on the link's page.
+export async function addPasskey(request: Request, io: PasskeyIo): Promise<'added' | 'emailed'> {
   let r = await request('account.passkeys.add', {});
+  if (r?.confirm === 'email') return 'emailed';
   if (r?.confirm === 'passkey') r = await request('account.passkeys.add', {challengeId: r.challengeId, response: await io.usePasskey(r.options)});
-  else if (r?.confirm === 'email') {
-    const code = await io.askCode();
-    if (!code) throw Object.assign(new Error('No code was entered'), {code: 'pappai.cancelled'});
-    r = await request('account.passkeys.add', {code});
-  }
   await request('account.passkeys.register', {challengeId: r.challengeId, response: await io.createPasskey(r.options), name: io.name});
+  return 'added';
 }

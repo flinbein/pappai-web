@@ -17,6 +17,8 @@ window.addEventListener('vite:preloadError', event => {
 });
 
 const ConnectPage = lazy(async () => ({default: (await import('./connect')).ConnectPage}));
+const EnrollPage = lazy(async () => ({default: (await import('./link-pages')).EnrollPage}));
+const ConfirmEmailPage = lazy(async () => ({default: (await import('./link-pages')).ConfirmEmailPage}));
 
 function Panel() {
   const {state, notice, setNotice, banner, setBanner, reload} = usePanelSession();
@@ -32,6 +34,8 @@ function Panel() {
 
 const router = createBrowserRouter([
   { path: '/connect', element: <main><Suspense fallback={null}><ConnectPage /></Suspense></main> },
+  { path: '/enroll', element: <main><Suspense fallback={null}><EnrollPage /></Suspense></main> },
+  { path: '/confirm-email', element: <main><Suspense fallback={null}><ConfirmEmailPage /></Suspense></main> },
   { path: '*', element: <Panel /> },
 ]);
 createRoot(document.getElementById('root')!).render(<RouterProvider router={router} />);

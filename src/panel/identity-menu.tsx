@@ -72,8 +72,8 @@ export function IdentityMenu({ session, feedback, hidden, beforeConsole }: {
           <ShieldAlert size={14} aria-hidden="true"/><span className="identity-name">Act as the workspace again</span></button>}
       </div>
       <hr/>
-      {session.kind !== 'lease' && <Link id="nav-account" to="/account" onClick={close}>Account</Link>}
-      {accounts && <Link id="nav-accounts" to="/accounts" onClick={close}>Accounts</Link>}
+      {session.kind !== 'lease' && <Link id="nav-account" to={'/nodes/' + encodeURIComponent(owner ? '~' : session.identity) + '/account'} onClick={close}>Account</Link>}
+      {accounts && <Link id="nav-accounts" to="/nodes/~/accounts" onClick={close}>Accounts</Link>}
       <ThemeSetting />
       <a id="nav-rpc" href="/console" target="_blank" rel="noopener" onClick={() => { close(); beforeConsole?.(); }}>Console</a>
       <Action id="logout" feedback={feedback} run={session.signOut}>Sign out</Action>

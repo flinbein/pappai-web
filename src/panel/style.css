@@ -471,3 +471,4 @@ label.checkbox input { width:auto; }
 .accounts-table .console-row-link { padding:.1rem; border:0; background:transparent; color:var(--ink); font:inherit; text-align:left; }
 .accounts-table .console-row-link:hover { text-decoration:underline; }
 .account-owner-toggle { margin:0; }
+.account-back { margin-bottom:.6rem; padding:.3rem .7rem; }

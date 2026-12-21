@@ -25,7 +25,7 @@ function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
 const when = (at?: number | null) => at ? new Date(at).toLocaleString() : 'never';
 
 export function AccountPage({session, nodes, choose}: {session: Session; nodes: DirectoryNode[]; choose: Choose}) {
-  if (session.kind === 'lease') return <section className="node-column account-page"><h1>Your account</h1>
+  if (session.kind === 'lease') return <section className="account-page"><h2>Your account</h2>
     <p>This tab acts through a lease, which has no account. Choose one of your users in the menu at the bottom left to manage your account.</p></section>;
   return <OwnAccount nodes={nodes} choose={choose}/>;
 }
@@ -37,14 +37,14 @@ function OwnAccount({nodes, choose}: {nodes: DirectoryNode[]; choose: Choose}) {
   const [message, setMessage] = useState('');
   const [renaming, setRenaming] = useState<{id: string; name: string}>();
   const [changingEmail, setChangingEmail] = useState(false);
-  if (account.error && !account.data) return <section className="node-column account-page"><p role="alert">{account.error}</p></section>;
-  if (!account.data) return <section className="node-column account-page"><p role="status">Loading account…</p></section>;
+  if (account.error && !account.data) return <section className="account-page"><p role="alert">{account.error}</p></section>;
+  if (!account.data) return <section className="account-page"><p role="status">Loading account…</p></section>;
   const a = account.data;
-  return <section className="node-column account-page" aria-labelledby="account-title">
+  return <section className="account-page" aria-labelledby="account-title">
     <div className="overview-heading">
       <span className="overview-emblem" aria-hidden="true"><UserCog size={44} strokeWidth={1.5}/></span>
       <div className="overview-identity">
-        <h1 id="account-title">Your account</h1>
+        <h2 id="account-title">Your account</h2>
         <div className="overview-identity-line"><span className="overview-type">{a.owner ? 'OWNER' : 'ACCOUNT'}</span><code>{a.id}</code></div>
       </div>
     </div>
@@ -131,9 +131,13 @@ export function AccountsPage({session, nodes, choose, selected, select}: {
   usePappaiEvent({node: '~', events: '$.accounts.changed'}, () => void list.reload());
   const owner = session.kind === 'owner';
   const card = list.data?.accounts.find(a => a.id === selected);
+  if (card) return <AccountCard key={card.id} account={card} owner={owner} nodes={nodes} choose={choose} close={() => select(undefined)}
+    changed={() => void list.reload()}/>;
+  if (selected && list.data) return <section className="account-page"><p role="status">This account no longer exists.</p>
+    <button type="button" className="secondary" onClick={() => select(undefined)}>All accounts</button></section>;
   return <>
-    <section className="node-column account-page" aria-labelledby="accounts-title">
-      <div className="setting-heading-row"><h1 id="accounts-title">Accounts</h1>
+    <section className="account-page" aria-labelledby="accounts-title">
+      <div className="setting-heading-row"><h2 id="accounts-title">Accounts</h2>
         <button type="button" className="secondary" onClick={() => setCreating(true)}><Plus size={14}/> New account</button></div>
       <input type="search" aria-label="Search accounts by email" placeholder="Search by email" value={query} onChange={event => setQuery(event.target.value)}/>
       {list.error && !list.data ? <p role="alert">{list.error}</p> : !list.data ? <p role="status">Loading…</p> :
@@ -144,8 +148,6 @@ export function AccountsPage({session, nodes, choose, selected, select}: {
         </tbody></table>{!list.data.accounts.length && <p className="setting-help">No accounts match.</p>}</div>}
       <p role="status">{message}</p>
     </section>
-    {card && <AccountCard key={card.id} account={card} owner={owner} nodes={nodes} choose={choose} close={() => select(undefined)}
-      changed={() => void list.reload()}/>}
     {creating && <CreateAccountDialog owner={owner} close={() => setCreating(false)} created={id => { setMessage('Account created.'); void list.reload(); select(id); }}/>}
   </>;
 }
@@ -184,9 +186,9 @@ function AccountCard({account: a, owner, nodes, choose, close, changed}: {
     setDialog(undefined);
     changed();
   };
-  return <section className="action-column account-card" aria-labelledby="account-card-title">
-    <div className="setting-heading-row"><h2 id="account-card-title">{a.email}</h2>
-      <button type="button" className="secondary" onClick={close}>Close</button></div>
+  return <section className="account-card" aria-labelledby="account-card-title">
+    <button type="button" className="secondary account-back" onClick={close}>‹ All accounts</button>
+    <h2 id="account-card-title">{a.email}</h2>
     <div className="overview-identity-line"><code>{a.id}</code>
       <Action className="overview-icon-button" aria-label="Copy ID" title="Copy ID" feedback={setMessage}
         run={async () => { await navigator.clipboard.writeText(a.id); setCopied(true); }}>{copied ? <Check size={15}/> : <Copy size={15}/>}</Action></div>

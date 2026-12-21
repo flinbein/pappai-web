@@ -16,6 +16,7 @@ import { envSummary, filesSummary, limitsSummary, NodeReference, OverviewHeading
   OverviewRow, permissionSummary, useOverview, type Field, type OverviewData } from './node-overview';
 import type { OpenNodeIcon } from './node-icon-dialog';
 import type { Session } from './session';
+import { AccountPage, AccountsPage } from './account-pages';
 
 interface Props {
   user:string;
@@ -30,7 +31,6 @@ interface Props {
   chooseNode: (id: string) => void;
   refresh: Refresh;
   openIconEditor: OpenNodeIcon;
-  openAccounts: () => void;
 }
 
 function decodeAction(action: string) {
@@ -64,7 +64,7 @@ const settings: {field: Field; path: string; label: string; icon: typeof ShieldC
   {field: 'limits', path: 'limits', label: 'Limits', icon: SlidersHorizontal, summary: limitsSummary},
 ];
 
-function NodePanelContent({ user, session, node, nodes, permissionRevision, action, chooseAction, chooseNode, refresh, openIconEditor, openAccounts }:
+function NodePanelContent({ user, session, node, nodes, permissionRevision, action, chooseAction, chooseNode, refresh, openIconEditor }:
   Omit<Props, 'id' | 'node' | 'directoryLoaded'> & {node: DirectoryNode}) {
   const { catalog, error:catalogError, subscriptionError, connection, reload } = useNodeCatalog();
   const [status, setStatus] = useState<Status | undefined>(node.status);
@@ -122,6 +122,8 @@ function NodePanelContent({ user, session, node, nodes, permissionRevision, acti
     if (account) void call<{email: string}>('~', '$.accounts.get', {account}).then(result => { if (mounted.current) setEmail(result.email); }, () => {});
   }, [account, mounted]);
 
+  // Your own account opens from one of your USERs, or from the workspace while you act as its owner.
+  const ownAccount = (type === 'user' && session.account.users.includes(id)) || (id === '~' && session.kind === 'owner');
   const segments = decodeAction(action);
   const [section, name] = segments;
   const navigation = { nodeId: id, action: segments.map(encodeURIComponent).join('/'), chooseAction };
@@ -139,9 +141,13 @@ function NodePanelContent({ user, session, node, nodes, permissionRevision, acti
   const warning = status === 'error' ? 'This node is in error.' : status === 'unconfigured' ? 'Configure the manifest before starting this APP.' : undefined;
 
   function renderAction() {
+    // Accounts are a feature of the workspace: /nodes/~/accounts and /nodes/~/accounts/ACCOUNT.
+    if (section === 'accounts' && id === '~' && offered('$.accounts.list') && segments.length <= 2) return <AccountsPage session={session} nodes={nodes}
+      choose={chooseNode} selected={segments[1]} select={account => chooseAction(account ? 'accounts/' + encodeURIComponent(account) : 'accounts')}/>;
     if (segments.length === 1) {
       if (section === 'children' && hasChildren) return <OverviewNodeTable title="Children" nodes={directChildren} choose={chooseNode}/>;
       if (section === 'memberships' && memberships) return <OverviewIdTable title="Active memberships" ids={memberships} nodes={nodes} choose={chooseNode} empty="No active memberships."/>;
+      if (section === 'account' && ownAccount) return <AccountPage session={session} nodes={nodes} choose={chooseNode}/>;
       if (section === 'members' && offered('$.members.get')) return <MembersEditor key={id} id={id} nodes={nodes} choose={chooseNode}/>;
       if (section === 'permissions' && offered('$.permissions.get')) return <PermissionsEditor key={id} id={id} catalog={catalog}/>;
       if (section === 'files' && offered('$.files.get')) return <FilesEditor key={id} id={id} node={node} nodes={nodes} choose={chooseNode}/>;
@@ -188,7 +194,7 @@ function NodePanelContent({ user, session, node, nodes, permissionRevision, acti
         {offered('$.app.manifest.get') && <OverviewRow {...{navigation}} icon={AppWindow} label="Application" path="app"
           value={status === 'unconfigured' ? 'not configured' : status}/>}
         {hasChildren && <OverviewRow {...{navigation}} icon={ListTree} label={type === 'app' || type === 'user' ? 'Leases' : 'Children'} id="child-count" path="children" value={directChildren.length+' visible'}/>}
-        {type === 'user' && <OverviewRow icon={Mail} label="Account" value={account ? email ?? <code>{account}</code> : summary('node', undefined).value}/>}
+        {type === 'user' && <OverviewRow {...{navigation}} icon={Mail} label="Account" path={ownAccount ? 'account' : undefined} value={account ? email ?? <code>{account}</code> : summary('node', undefined).value}/>}
         {offered('$.lease.get') && <OverviewRow {...{navigation}} icon={KeyRound} label="Lease" path="lease"
           {...summary('lease', overview.lease && <NodeReference id={String(overview.lease.lessor ?? node.parentId)} nodes={nodes} choose={chooseNode}/>)}/>}
         {offered('$.members.get') && <OverviewRow {...{navigation}} icon={Users} label="Members" path={members ? 'members' : undefined}
@@ -199,9 +205,8 @@ function NodePanelContent({ user, session, node, nodes, permissionRevision, acti
           icon={setting.icon} label={setting.label} path={overview[setting.field] ? setting.path : undefined}
           {...summary(setting.field, setting.summary(overview[setting.field as keyof OverviewData]))}/>)}
         {offered('$.secrets.list') && <OverviewRow {...{navigation}} icon={FileKey} label="Secrets" path="secrets"/>}
-        {id === '~' && offered('$.accounts.list') && <li className="overview-row"><a className="action-link" href="/accounts" onClick={event => {
-          if (event.button !== 0 || event.ctrlKey || event.metaKey) return; event.preventDefault(); openAccounts();
-        }}><UserCog className="overview-row-icon" size={18} aria-hidden="true"/><span>Accounts</span><span className="overview-value"/></a></li>}
+        {id === '~' && offered('$.accounts.list') && <OverviewRow {...{navigation}} icon={UserCog} label="Accounts" path="accounts"/>}
+        {id === '~' && ownAccount && <OverviewRow {...{navigation}} icon={Mail} label="Your account" path="account" value={session.account.email}/>}
       </ul>
       {usableContract && <FeatureLinks {...navigation} />}
       {subscriptionError && <p role="status">Live updates unavailable.</p>}

@@ -1,21 +1,22 @@
+// The shared worker of one identity: one web socket (/api/ws/web?as=ID) shared by every tab that acts as that
+// identity, and the terminals those tabs opened (they survive reloads and work across tabs and picture-in-picture).
+// Diagnostics go to the debug console page over the BroadcastChannel `pappai-debug`.
 import { PanelConnection, RpcError, type EventFilter } from './transport';
 import { TerminalHub } from '../terminal/hub';
 import type { TerminalRequest } from '../terminal/protocol';
-import { InstallerSockets } from './installer-hub';
-import { eventRecord, subscriptionInfo, subscriptionNode, type ConsoleRecord, type ConsoleState, type ConsoleStatus } from './console-log';
+import { consoleChannel, eventRecord, subscriptionInfo, subscriptionNode, type ConsoleMessage, type ConsoleRecord, type ConsoleState, type ConsoleStatus } from './console-log';
+import { identityUsable, prelude, readWorkerName, socketUrl } from './connection-key';
 
 type PanelRequest =
   | {type: 'panel.detach' | 'panel.logout'}
   | {type: 'panel.documentLock'; name: string}
   | {type: 'panel.window'; path:string}
-  | {type: 'console.watch'|'console.unwatch'}
   | {type: 'panel.rpc'; id: number; method: string; params: unknown}
   | {type: 'panel.subscribe'; id: number; filter: EventFilter}
   | {type: 'panel.subscribeCurrent'; id: number; filter: EventFilter; connection: number}
   | {type: 'panel.watchConnection' | 'panel.unwatchConnection'}
   | {type: 'panel.unsubscribe'; id: number};
-type InstallerRequest = Parameters<InstallerSockets['receive']>[0];
-type Request = PanelRequest | TerminalRequest | InstallerRequest;
+type Request = PanelRequest | TerminalRequest;
 type Subscription = {
   id:string;
   recordId:string;
@@ -31,12 +32,10 @@ type Subscription = {
 type Client = {
   id:string;
   path?:string;
-  console?:boolean;
   port: MessagePort;
   pending?: Request[];
   lifetime: AbortController;
   subscriptions: Map<number, Subscription>;
-  installers: InstallerSockets;
   stopObservingConnection?: () => void;
 };
 
@@ -45,12 +44,19 @@ const scope = globalThis as unknown as {
   onconnect: (event: MessageEvent) => void;
   close(): void;
 };
-const [user, browserSession]: [string, string] = JSON.parse(scope.name);
+const key = readWorkerName(scope.name);
+if (!key) throw Error('Unknown shared worker name');
+// The identity the connection acts as: the node an owner switched to, or the chosen identity.
+const identity = key.actingAs ?? key.identity;
+const worker = crypto.randomUUID();
 const clients = new Set<Client>();
 let serial=0;
 let connected=false;
 let notifyQueued=false;
-const terminals = new TerminalHub(browserSession, undefined, {
+// The console page pings every few seconds; without a recent ping nothing is broadcast.
+let watchedUntil=0;
+const channel = typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel(consoleChannel);
+const terminals = new TerminalHub(key, undefined, {
   identify:port => initiator(Array.from(clients).find(client=>client.port===port)),
   record,
   changed:changedConsoleState,
@@ -60,52 +66,56 @@ let idle: ReturnType<typeof setTimeout> | undefined;
 let stopped = false;
 
 function initiator(client?:Client) {
-  return client ? client.path==='/console' || client.path==='/rpc' ? 'console' : client.id : 'Shared worker';
+  return client ? client.path==='/console' ? 'console' : client.id : 'Shared worker';
+}
+
+function broadcast(message:ConsoleMessage) {
+  if (!channel || Date.now() > watchedUntil) return;
+  channel.postMessage(message);
 }
 
 function consoleState():ConsoleState {
-  return {connected,windows:Array.from(clients).filter(client=>!client.pending).map(client=>({
-    id:client.id,path:client.path,initiator:initiator(client),
-    subscriptions:Array.from(client.subscriptions.values()).map(({id,filter,status})=>({id,filter,status})),
-  })),terminals:terminals.consoleTerminals()};
+  return {worker,identity:key!.identity,...(key!.actingAs && {actingAs:key!.actingAs}),connected,
+    windows:Array.from(clients).filter(client=>!client.pending).map(client=>({
+      id:client.id,path:client.path,initiator:initiator(client),identity,
+      subscriptions:Array.from(client.subscriptions.values()).map(({id,filter,status})=>({id,filter,status})),
+    })),terminals:terminals.consoleTerminals()};
 }
 
+if (channel) channel.onmessage = ({data}:MessageEvent<ConsoleMessage>) => {
+  if (data?.type !== 'console.ping' || stopped) return;
+  watchedUntil = Date.now() + 15_000;
+  channel.postMessage({type:'console.state',state:consoleState()});
+};
+
 function changedConsoleState() {
-  if (notifyQueued || !Array.from(clients).some(client=>client.console)) return;
+  if (notifyQueued || Date.now() > watchedUntil) return;
   notifyQueued=true;
   queueMicrotask(() => {
     notifyQueued=false;
-    const state=consoleState();
-    for (const client of clients) if (client.console) client.port.postMessage({type:'console.state',state});
+    broadcast({type:'console.state',state:consoleState()});
   });
 }
 
 function record(row:ConsoleRecord) {
-  for (const client of clients) if (client.console) client.port.postMessage({type:'console.record',record:row});
+  // Record IDs are unique per worker; the console merges several workers.
+  broadcast({type:'console.record',record:{...row,id:worker+':'+row.id,identity}});
 }
 
-const fileOperations=new Map<string,ConsoleRecord>();
+const fileBatches=new Map<string,ConsoleRecord>();
 function describeRpc(method:string,params:any) {
   if (method==='call') return {type:'call' as const,node:typeof params?.node==='string'?params.node:undefined,
     info:typeof params?.method==='string'?params.method:undefined};
   if (method==='help') return {type:'help' as const,node:typeof params?.node==='string'?params.node:undefined};
-  if (method==='discover') return {type:'discover' as const};
+  if (method==='discover') return {type:'discover' as const,node:typeof params?.node==='string'?params.node:undefined};
   if (method==='checkPermissions') return {type:'checkPermissions' as const,node:params?.action?.node,
-    info:params?.action?.method ?? params?.action?.event};
-  if (method==='files.list') return {type:'files.list' as const,info:params?.path};
-  if (method==='files.start') {
-    const paths=params?.paths;
-    const info=typeof params?.directory==='string' ? params.directory : Array.isArray(paths) ? paths.length===1 ? paths[0] : `${paths.length} items` : undefined;
-    return {type:typeof params?.operation==='string'?params.operation:'files.start',info};
+    info:params?.action?.method ?? params?.action?.event ?? params?.action?.path};
+  if (method.startsWith('files.')) {
+    const info=typeof params?.path==='string' ? params.path : typeof params?.op==='string' ? params.op
+      : typeof params?.id==='string' ? params.id : typeof params?.planId==='string' ? params.planId : undefined;
+    return {type:method,info};
   }
-  if (method==='files.cancel') return {type:'files.cancel' as const,info:params?.id};
   return {type:method};
-}
-
-function operationState(value:any):ConsoleStatus|undefined {
-  if (value?.state==='running' || value?.state==='conflict') return 'active';
-  if (value?.state==='error') return 'error';
-  if (value?.state==='done' || value?.state==='cancelled') return 'done';
 }
 
 function subscriptionRecord(client:Client, binding:Subscription, status:ConsoleStatus, details:Record<string,unknown>={}) {
@@ -142,24 +152,36 @@ function unsubscribe(client:Client,id:number, missing=true) {
   changedConsoleState();
 }
 
-async function checkSession(signal?: AbortSignal) {
-  const response = await fetch('/api/session', {cache: 'no-store', credentials: 'same-origin', signal});
-  if (!response.ok) throw Error('HTTP ' + response.status);
-  const session = await response.json();
-  return session.user === user && session.browserSession === browserSession;
-}
-
 function connectPanel() {
-  const url = new URL('/api/ws/web', location.href);
-  url.searchParams.set('browserSession', browserSession);
   let initialization='';
-  const connection = new PanelConnection(() => new WebSocket(url), checkSession, () => shutdown(true),1000,{
-    connection(time,status,detail) {
-      if (status==='pending') initialization='initialization-'+ ++serial;
-      record({id:initialization,time,initiator:'Shared worker',type:'initialization',status,
-        ...(status!=='pending' && {end:Date.now()}), ...(detail!==undefined && {details:{error:detail}})});
+  const connection = new PanelConnection({
+    open: () => new WebSocket(socketUrl(key!, location.href)),
+    verify: () => identityUsable(key!),
+    onExpired: () => shutdown(true),
+    prelude: prelude(key!),
+    notification(method, params) {
+      if (method==='$.files.batch.done' || method==='$.files.batch.progress') {
+        const id=(params as any)?.id;
+        const row=typeof id==='string' ? fileBatches.get(id) : undefined;
+        if (row) {
+          const done=method==='$.files.batch.done';
+          const updated:ConsoleRecord={...row,status:done ? ((params as any).failed?.length ? 'error' : 'done') : 'active',
+            ...(done && {end:Date.now()}),details:{...row.details,[done ? 'done' : 'progress']:params}};
+          if (done) fileBatches.delete(id); else fileBatches.set(id,updated);
+          record(updated);
+        }
+      } else record({id:'notification-'+ ++serial,time:Date.now(),end:Date.now(),initiator:'Shared worker',type:'notification',
+        node:(params as any)?.from,info:method==='$.event' ? (params as any)?.name : method,status:'done',details:{data:params}});
+      for (const client of clients) if (!client.pending) client.port.postMessage({type:'panel.notification',method,params});
     },
-    event(event, deliveries) { record(eventRecord('event-'+ ++serial,Date.now(),event,deliveries)); },
+    trace: {
+      connection(time,status,detail) {
+        if (status==='pending') initialization='initialization-'+ ++serial;
+        record({id:initialization,time,initiator:'Shared worker',type:'initialization',status,
+          ...(status!=='pending' && {end:Date.now()}), ...(detail!==undefined && {details:{error:detail}})});
+      },
+      event(event, deliveries) { record(eventRecord('event-'+ ++serial,Date.now(),event,deliveries)); },
+    },
   });
   connection.observeConnection(value=>{
     connected=value!==null;
@@ -178,10 +200,8 @@ function detach(client: Client) {
   if (!clients.delete(client)) return;
   client.lifetime.abort();
   client.stopObservingConnection?.();
-  client.console=false;
   for (const id of client.subscriptions.keys()) unsubscribe(client,id,false);
   changedConsoleState();
-  client.installers.dispose();
   if (!client.pending) terminals.detach(client.port);
   client.pending = undefined;
   client.port.onmessage = null;
@@ -189,16 +209,18 @@ function detach(client: Client) {
   if (!clients.size && !stopped) idle = setTimeout(() => shutdown(false), 30_000);
 }
 
-function shutdown(expired: boolean) {
+function shutdown(expired: boolean, reason?: string) {
   if (stopped) return;
   stopped = true;
   clearTimeout(idle);
   panel?.stop();
   for (const client of clients) {
-    if (expired) client.port.postMessage({type: 'panel.expired'});
+    if (expired) client.port.postMessage({type: 'panel.expired', reason});
     detach(client);
   }
   terminals.dispose();
+  broadcast({type:'console.closed',worker});
+  channel?.close();
   scope.close();
 }
 
@@ -207,41 +229,24 @@ function dispatch(client: Client, message: Request) {
   switch (message.type) {
     case 'panel.rpc': {
       const {id, method, params} = message;
-      const callParams=params as any;
-      const description=describeRpc(method,callParams);
-      const fileOperationId=method==='files.status' && typeof callParams?.id==='string' ? callParams.id : undefined;
-      const existing=fileOperationId ? fileOperations.get(fileOperationId) : undefined;
-      const row:ConsoleRecord=existing ?? {id:'call-'+ ++serial,time:Date.now(),type:description.type,status:'pending',
+      const description=describeRpc(method,params as any);
+      const row:ConsoleRecord={id:'call-'+ ++serial,time:Date.now(),type:description.type,status:'pending',
         initiator:initiator(client),node:typeof description.node==='string'?description.node:undefined,
         info:typeof description.info==='string'?description.info:undefined,details:{input:params}};
-      const isFileStatus=method==='files.status' && !!existing;
-      if (!isFileStatus) record(row);
+      record(row);
       void panel!.rpc(method, params, client.lifetime.signal).then(
         value => {
           const result=value as any;
-          if (isFileStatus) {
-            const state=operationState(value);
-            const finished=state==='done'||state==='error';
-            const updated={...row,status:state ?? row.status,...(finished?{end:Date.now()}:{}),details:{...row.details,output:value,lastStatusInput:params}};
-            record(updated);
-            if (finished) fileOperations.delete(fileOperationId!);
-            else fileOperations.set(fileOperationId!,updated);
-          } else {
-            const status=method==='files.start' ? operationState(result) ?? 'done' : 'done';
-            const finished=status==='done'||status==='error';
-            const updated={...row,status,...(finished?{end:Date.now()}:{}),details:{...row.details,output:value}};
-            record(updated);
-            if (method==='files.start' && typeof result?.id==='string') {
-              if (finished) fileOperations.delete(result.id);
-              else fileOperations.set(result.id,updated);
-            }
-          }
+          // A started batch runs on; its notifications finish the row.
+          const batch=method==='files.batch.start' && typeof result?.id==='string' && !result.uploads;
+          const updated:ConsoleRecord={...row,status:batch ? 'active' : 'done',...(batch ? {} : {end:Date.now()}),details:{...row.details,output:value}};
+          record(updated);
+          if (batch) fileBatches.set(result.id,updated);
           if (clients.has(client)) port.postMessage({type:'panel.result',id,value});
         },
         error => {
           record({...row,status:'error',end:Date.now(),details:{...row.details,error:error.message,
             ...(error instanceof RpcError && {code:error.code,data:error.data})}});
-          if (fileOperationId) fileOperations.delete(fileOperationId);
           if (!clients.has(client)) return;
           port.postMessage({type: 'panel.result', id, error: String(error.message),
             ...(error instanceof RpcError && {errorCode: error.code, errorData: error.data})});
@@ -254,13 +259,6 @@ function dispatch(client: Client, message: Request) {
         client.path=message.path;
         changedConsoleState();
       }
-      break;
-    case 'console.watch':
-      client.console=true;
-      port.postMessage({type:'console.state',state:consoleState()});
-      break;
-    case 'console.unwatch':
-      client.console=false;
       break;
     case 'panel.watchConnection':
       client.stopObservingConnection ??= panel!.observeConnection(connection =>
@@ -314,29 +312,24 @@ function dispatch(client: Client, message: Request) {
       break;
     default:
       if (message.type.startsWith('terminal.')) terminals.receive(port, message as TerminalRequest);
-      else if (message.type.startsWith('installer.')) client.installers.receive(message as InstallerRequest);
   }
 }
 
 async function attach(client: Client) {
   try {
-    const sameSession = await checkSession(client.lifetime.signal);
+    const usable = await identityUsable(key!, client.lifetime.signal);
     if (!clients.has(client)) return;
-    if (!sameSession) return shutdown(true);
+    if (!usable) return shutdown(true);
   } catch {
     if (clients.has(client)) setTimeout(() => { if (clients.has(client)) void attach(client); }, 1000);
     return;
   }
   const pending = client.pending!;
   client.pending = undefined;
-  for (const message of pending) {
-    if (message.type==='panel.window' || message.type==='console.watch' || message.type==='console.unwatch') dispatch(client,message);
-  }
+  for (const message of pending) if (message.type==='panel.window') dispatch(client,message);
   panel ??= connectPanel();
   terminals.attach(client.port);
-  for (const message of pending) {
-    if (message.type!=='panel.window' && message.type!=='console.watch' && message.type!=='console.unwatch') dispatch(client,message);
-  }
+  for (const message of pending) if (message.type!=='panel.window') dispatch(client,message);
   changedConsoleState();
 }
 
@@ -345,7 +338,6 @@ scope.onconnect = ({ports: [port]}) => {
   clearTimeout(idle);
   const client: Client = {
     id:'Window '+ ++serial,port, pending: [], lifetime: new AbortController(), subscriptions: new Map(),
-    installers: new InstallerSockets(port, browserSession),
   };
   clients.add(client);
   port.onmessage = ({data}: MessageEvent<Request>) => {

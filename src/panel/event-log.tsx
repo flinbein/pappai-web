@@ -29,7 +29,7 @@ function EventEntries({ node, name }: { node: string; name: string }) {
     };
     try {
       unsubscribe = subscribePanelEvent({node, events:name}, event => {
-        if (!active || event.from !== node || event.event !== name) return;
+        if (!active || event.from !== node || event.name !== name) return;
         count++;
         setEntries(previous => [...previous, event.data]);
         if (count === limit) {

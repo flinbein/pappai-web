@@ -40,9 +40,9 @@ class Socket {
 }
 function setup(t) {
   const sockets = [];
-  const hub = new TerminalHub('current-session', (session, sandbox) => {
-    assert.equal(session, 'current-session');
-    assert.equal(sandbox, true);
+  const key = {account:'a1', identity:'u1'};
+  const hub = new TerminalHub(key, session => {
+    assert.deepEqual(session, key);
     const socket = new Socket();
     sockets.push(socket);
     return socket;
@@ -89,7 +89,8 @@ test('one PTY per launch, private launch fields, port and epoch fenced handoff a
   const mirror = page();
   const socket = launch();
   socket.start();
-  assert.deepEqual(socket.controls[0], {argv:['/bin/sh','secret'], env:{TOKEN:'private'}, cols:90, rows:22});
+  // The terminal socket starts with {start: {rows, cols, argv}} (docs/transports.md).
+  assert.deepEqual(socket.controls[0], {start:{rows:22, cols:90, argv:['/bin/sh','secret']}});
   owner.send('watch');
   mirror.send('watch');
   const first = await until(() => owner.frames('snapshot')[0]);
@@ -114,8 +115,8 @@ test('one PTY per launch, private launch fields, port and epoch fenced handoff a
   assert.equal(snapshot.owner, true);
   mirror.send('input', {epoch, data:encode('new')});
   assert.deepEqual(socket.inputs.map(decode), [...replies,'\x1b[<0;4;8M','\x1b[<32;7;9M','\x1b[<0;7;9m','new']);
-  await until(() => socket.controls.some(c => c.cols === 60));
-  assert.equal(socket.controls.some(c => c.cols === 501), false);
+  await until(() => socket.controls.some(c => c.resize?.cols === 60));
+  assert.equal(socket.controls.some(c => c.resize?.cols === 501), false);
   assert.equal(sockets.length, 1);
   assert.equal(mirror.frames('registry').at(-1).entries[0].title, 'Editor');
   hub.detach(mirror.port);
@@ -128,20 +129,14 @@ test('one PTY per launch, private launch fields, port and epoch fenced handoff a
   await until(() => owner.frames('registry').at(-1).entries.length === 0);
 });
 
-test('a browser method terminal advertises SIXEL and forwards a pixel-only resize', async t => {
-  const {owner, page, launch} = setup(t);
-  const viewer = page();
-  const socket = launch({cli:{node:'profile',method:'codex.terminal',mode:'terminal'}});
-  socket.start();
-  assert.equal(socket.controls[0].sixel,true);
-  owner.send('watch');
-  viewer.send('watch');
-  const {epoch,cols,rows} = await until(() => owner.frames('snapshot')[0]);
-  viewer.send('size',{epoch,cols,rows,pixelWidth:450,pixelHeight:440});
-  owner.send('size',{epoch,cols,rows,pixelWidth:900,pixelHeight:440});
-  await until(() => socket.controls.length === 2);
-  assert.deepEqual(socket.controls[1],{cols,rows,pixelWidth:900,pixelHeight:440});
-  assert.equal(owner.frames('resize').length,0);
+test('a method terminal is refused until terminal methods are available', async t => {
+  const {owner, launch} = setup(t);
+  const socket = launch({cli:{node:'app',method:'tool.terminal',mode:'terminal'}});
+  socket.readyState = 1;
+  socket.onopen();
+  await until(() => owner.frames('registry').at(-1)?.entries[0]?.state === 'failed');
+  assert.equal(socket.controls.length, 0);
+  assert.match(owner.frames('registry').at(-1).entries[0].detail, /not available/);
 });
 
 test('registry preserves CLI grouping, failure details and independent terminal lifetimes', async t => {
@@ -151,16 +146,15 @@ test('registry preserves CLI grouping, failure details and independent terminal 
   const first = launch({cli}), second = launch();
   first.readyState = 1;
   first.onopen();
-  first.onmessage({data:JSON.stringify({startFailed:true, error:'Executable unavailable'})});
   first.close();
   second.start();
   second.output('done');
-  second.onmessage({data:JSON.stringify({exitCode:2})});
+  second.onmessage({data:JSON.stringify({exit:{exitCode:2, signal:null}})});
   second.close();
   await until(() => mirror.frames('registry').at(-1).entries[1]?.state === 'nonzero');
   const entries = mirror.frames('registry').at(-1).entries;
   assert.deepEqual(entries.map(e => [e.id, e.state, e.detail]), [
-    [1,'failed','Executable unavailable'], [2,'nonzero','exit code 2'],
+    [1,'failed','Terminal methods are not available in this version yet.'], [2,'nonzero','exit code 2'],
   ]);
   assert.deepEqual(entries[0].cli, {node:'editor', method:'open'});
   assert.doesNotMatch(JSON.stringify(entries), /confidential|private|TOKEN/);
@@ -176,14 +170,12 @@ test('registry preserves CLI grouping, failure details and independent terminal 
 test('Run again opens a fresh connection in the same tab and preserves previous output', async t => {
   const {launch, owner, page, sockets} = setup(t);
   const observer = page();
-  const recipe = {argv:['/bin/sh','private argument'],env:{TOKEN:'private'},cwd:'/workspace',
-    stdio:{stdin:'server',inputPath:'/tmp/input',stdout:'server',outputPath:'/tmp/output'}};
-  const first = launch(recipe);
+  const first = launch({argv:['/bin/sh','private argument'],env:{TOKEN:'private'}});
   first.start();
   owner.send('runAgain');
   assert.equal(sockets.length,1,'an active run cannot be started a second time');
   first.output('previous output\r\n\x1b[?1049halternate screen');
-  first.onmessage({data:JSON.stringify({exitCode:0})});
+  first.onmessage({data:JSON.stringify({exit:{exitCode:0, signal:null}})});
   first.close();
   const finished = await until(() => observer.frames('registry').at(-1).entries[0]?.state === 'closed' &&
     observer.frames('registry').at(-1).entries[0]);
@@ -192,14 +184,8 @@ test('Run again opens a fresh connection in the same tab and preserves previous 
   owner.send('runAgain');
   const second = await until(() => sockets[1]);
   assert.equal(sockets.length,2,'two rapid requests open only one connection');
-  second.readyState = 1;
-  second.onopen();
-  assert.deepEqual(second.controls[0],{...recipe,cols:90,rows:22});
-  second.onmessage({data:JSON.stringify({confirmOutput:'/tmp/output'})});
-  await until(() => observer.frames('registry').at(-1).entries[0]?.outputPrompt === '/tmp/output');
-  assert.equal(second.controls.some(control => 'outputChoice' in control),false);
-  observer.send('outputChoice',{choice:'append'});
-  second.onmessage({data:JSON.stringify({started:true,program:'/bin/sh',sandboxed:true})});
+  second.start();
+  assert.deepEqual(second.controls[0],{start:{rows:22, cols:90, argv:['/bin/sh','private argument']}});
   second.output('\x1b[2J\x1b[Hnew output');
   observer.send('watch');
   const snapshot = await until(() => observer.frames('snapshot').find(frame=>frame.data.includes('new output')));
@@ -209,28 +195,7 @@ test('Run again opens a fresh connection in the same tab and preserves previous 
   assert.doesNotMatch(JSON.stringify(observer.frames('registry')),/private|TOKEN/);
 });
 
-test('Run again sends the same retained local input on a fresh transfer', async t => {
-  const {launch,owner,sockets} = setup(t);
-  const uploads = [];
-  t.mock.method(globalThis,'fetch',async (path,options) => {
-    uploads.push([path,await options.body.text()]);
-    return new Response(null,{status:204});
-  });
-  const first = launch({argv:['cat'],env:{},stdio:{stdin:'file',stdout:'screen'},upload:new File(['input bytes'],'input.txt')});
-  first.start();
-  first.onmessage({data:JSON.stringify({stdinUrl:'/api/streams/first/stdin'})});
-  await until(() => uploads.length===1);
-  first.onmessage({data:JSON.stringify({exitCode:0})});
-  first.close();
-  owner.send('runAgain');
-  const second=await until(() => sockets[1]);
-  second.start();
-  second.onmessage({data:JSON.stringify({stdinUrl:'/api/streams/second/stdin'})});
-  await until(() => uploads.length===2);
-  assert.deepEqual(uploads,[['/api/streams/first/stdin','input bytes'],['/api/streams/second/stdin','input bytes']]);
-});
-
-test('headless parser ACKs each transport frame once while a frozen viewer catches up from bounded state', async t => {
+test('a frozen viewer catches up from bounded state', async t => {
   const {launch, page} = setup(t);
   const socket = launch();
   socket.start();
@@ -238,9 +203,8 @@ test('headless parser ACKs each transport frame once while a frozen viewer catch
   frozen.send('watch');
   await until(() => frozen.frames('snapshot').length);
   for (let i = 0; i < 100; i++) socket.output('line ' + i + '\r\n');
-  await until(() => socket.controls.filter(c => 'rendered' in c).length === 100);
+  await delay(50);
   assert.ok(frozen.frames('output').length <= 32);
-  assert.equal(socket.controls.filter(c => 'rendered' in c).reduce((size, c) => size + c.rendered, 0), 890);
   for (const m of [...frozen.frames('snapshot'), ...frozen.frames('output')]) frozen.send('ack', {seq:m.seq});
   const recovery = await until(() => frozen.frames('snapshot')[1]);
   assert.match(recovery.data, /line 99/);
@@ -265,7 +229,7 @@ test('a live viewer receives complete inline images larger than the text backlog
     '\r\nnext prompt',
   ];
   for (const chunk of chunks) socket.output(chunk);
-  await until(() => socket.controls.filter(control => control.rendered).length === chunks.length);
+  await until(() => viewer.frames('output').length === chunks.length);
 
   const output = viewer.frames('output').map(frame => decode(frame.data));
   assert.equal(output.length, chunks.length);

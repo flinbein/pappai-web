@@ -1,15 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { errorMessage, observePanelConnection, rpc, type Catalog } from './api';
+import { errorMessage, getCatalog, observePanelConnection, type Catalog } from './api';
 import { snapshotReader } from './refresh-snapshot';
 import type { PappaiEvent } from './transport';
 import { usePappaiEvent } from './use-pappai-event';
-import { pruneMethodDrafts } from './session-drafts';
 
-const overviewEvents = [
-  '$.node.contractChanged', '$.effectivePermissions.invalidated', '$.lifecycle.statusChanged',
-  '$.app.restarted', '$.app.lastIssueChanged', '$.app.manifest.sourceChanged',
-  '$.permissions.changed', '$.memberships.changed', '$.user.recovery.email.changed',
-  'agent.session.historyChanged', 'agent.session.deleted',
+// Events of the selected node that its overview follows.
+export const overviewEvents = [
+  '$.node.changed', '$.lifecycle.changed', '$.access.changed', '$.app.contract.changed', '$.app.manifest.changed',
+  '$.permissions.changed', '$.files.changed', '$.env.changed', '$.limits.changed', '$.members.changed',
+  '$.memberships.changed', '$.lease.changed',
 ];
 type Listener = (event: PappaiEvent) => void;
 
@@ -40,6 +39,7 @@ export function useNodeOverviewEvent(listener: Listener) {
   useLayoutEffect(() => listen(event => current.current(event)), [listen]);
 }
 
+// help({node}): the system methods of the node's type and an APP's features. A new manifest changes the contract.
 export function NodeCatalogProvider({ id, user, revision, children }: { id: string; user: string; revision: number; children: ReactNode }) {
   const [snapshot, setSnapshot] = useState<{catalog: Catalog; connection: number; epoch: number}>();
   const [error, setError] = useState('');
@@ -55,10 +55,7 @@ export function NodeCatalogProvider({ id, user, revision, children }: { id: stri
     const generation = connection.current;
     if (generation === null) return;
     try {
-      const catalog = await rpc<Catalog>('help', {
-        node:id, features:['$.**','agent.session.**','agent.model.list','codex.setup'], description:false, schema:true,
-      });
-      return {catalog, generation};
+      return {catalog: await getCatalog(id), generation};
     } catch (reason) {
       if (connection.current === generation) throw reason;
     }
@@ -78,7 +75,7 @@ export function NodeCatalogProvider({ id, user, revision, children }: { id: stri
     });
   }, [read]);
   usePappaiEvent({node:id, events:overviewEvents}, event => {
-    if (event.event === '$.node.contractChanged' || event.event === '$.effectivePermissions.invalidated') reload();
+    if (event.name === '$.app.contract.changed' || event.name === '$.access.changed') reload();
     for (const listener of listeners.current) listener(event);
   }, {onError: reason => setSubscriptionError(errorMessage(reason)), onSubscribed: () => setSubscriptionError('')});
   useEffect(() => {
@@ -95,23 +92,9 @@ export function NodeCatalogProvider({ id, user, revision, children }: { id: stri
   }}>{children}</NodeCatalogContext.Provider>;
 }
 
+// One help answer carries every method with its schema: a feature's details come from the node's catalog.
 export function useFeatureHelp(feature: true | string | undefined) {
-  const {id, user, epoch, catalog} = useNodeCatalog();
-  const [snapshot,setSnapshot] = useState<{feature: true | string; epoch: number; data?: Catalog; error?: string}>();
-  useEffect(() => {
-    if (feature === undefined || !catalog || !Object.keys(catalog).length) return;
-    let active = true;
-    const requestedAt = Date.now();
-    const detail = feature !== true;
-    void rpc<Catalog>('help', {node:id, features:feature, doc:detail, schema:detail}).then(data => {
-      if (!active) return;
-      if (!detail) pruneMethodDrafts(user,id,data,requestedAt);
-      setSnapshot({feature,epoch,data});
-    }, reason => {
-      if (active) setSnapshot({feature,epoch,error:errorMessage(reason)});
-    });
-    return () => {active = false;};
-  }, [id, user, feature, epoch, catalog]);
-  return feature !== undefined && snapshot?.feature === feature
-    && (feature === true || snapshot.epoch === epoch) ? snapshot : undefined;
+  const {catalog, error} = useNodeCatalog();
+  if (feature === undefined) return undefined;
+  return catalog ? {feature, data: catalog} : error ? {feature, error} : undefined;
 }

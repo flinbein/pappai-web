@@ -5,6 +5,8 @@ export interface TreeRequest {
   node: string;
   method: string;
   data?: Record<string, unknown>;
+  // The method the caller needs on the source node as well ($.node.move, $.node.clone).
+  source?: {node: string; method: string};
 }
 
 export function transferMode({ ctrlKey, shiftKey }: { ctrlKey: boolean; shiftKey: boolean }): TransferMode {
@@ -21,19 +23,17 @@ function ancestors(id: string | null, nodes: ReadonlyMap<string, DirectoryNode>)
   return chain;
 }
 
+// docs/workspace.md: a move or clone is called on the destination's `+`; a member is added with $.members.add on a TEAM.
+// Only the workspace and TEAMs hold TEAMs, USERs and APPs; a LEASE stays under its APP or USER.
 export function transferRequest(mode: TransferMode, source: DirectoryNode, target: DirectoryNode,
   nodes: ReadonlyMap<string, DirectoryNode>): TreeRequest | undefined {
   if (mode === 'member') {
-    if (target.type !== 'team' || !['app', 'user', 'profile', 'team'].includes(source.type)
-      || ancestors(target.id, nodes).has(source.id)) return;
-    return {node: target.id, method: '$.children.createMembership', data: {target: source.id}};
+    if (target.type !== 'team' || !['app', 'user', 'team'].includes(source.type) || source.id === target.id) return;
+    return {node: target.id, method: '$.members.add', data: {node: source.id}};
   }
-  if (source.type === 'workspace' || source.type === 'client') return;
-  if (mode === 'clone' && target.type !== 'team') return;
-  if (mode === 'move' && !['workspace', 'team'].includes(target.type)) return;
-  if (source.type === 'membership' && target.type !== 'team') return;
-  const targetAncestors = ancestors(target.id, nodes);
-  if (mode === 'move' && (targetAncestors.has(source.id) || target.id === source.parentId)) return;
-  const anchor = [...ancestors(source.parentId, nodes)].find(id => targetAncestors.has(id));
-  if (anchor) return {node: anchor, method: '$.children.' + mode, data: {source: source.id, target: target.id}};
+  if (source.type === 'workspace' || source.type === 'lease') return;
+  if (!['workspace', 'team'].includes(target.type)) return;
+  if (ancestors(target.id, nodes).has(source.id)) return;
+  if (mode === 'move' && target.id === source.parentId) return;
+  return {node: target.id + '/+', method: '$.new.' + mode, data: {node: source.id}, source: {node: source.id, method: '$.node.' + mode}};
 }

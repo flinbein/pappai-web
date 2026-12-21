@@ -4,6 +4,7 @@ import {SerializeAddon} from '@xterm/addon-serialize';
 import type {Size, TerminalEntry, TerminalEvent, TerminalPixels, TerminalRequest, TerminalState} from './protocol';
 import type {TerminalStart} from './launch-input';
 import type {ConsoleRecord, ConsoleTerminal} from '../panel/console-log';
+import type {ConnectionKey} from '../panel/connection-key';
 
 type Port = {postMessage(message: TerminalEvent): void};
 type Launch = Extract<TerminalRequest, {type: 'terminal.launch'}>;
@@ -85,12 +86,12 @@ function screenState(model: Terminal) {
   return {partial, modes};
 }
 
-function terminalSocket(browserSession: string | undefined, sandbox: boolean) {
+// /api/ws/terminal?as=ID (docs/transports.md): a terminal in the sandbox of the worker's identity.
+function terminalSocket(key: ConnectionKey | undefined, _sandbox: boolean) {
   const url = new URL('/api/ws/terminal', location.href);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-  url.searchParams.set('start', 'manual');
-  if (sandbox) url.searchParams.set('sandbox', '1');
-  if (browserSession) url.searchParams.set('browserSession', browserSession);
+  if (key) url.searchParams.set('as', key.actingAs ?? key.identity);
+  if (key?.elevation) url.searchParams.set('elevation', key.elevation);
   return new WebSocket(url);
 }
 
@@ -122,12 +123,12 @@ export class TerminalHub {
   private ports = new Map<Port, {pending: number; dirty: boolean}>();
   private nextId = 1;
   private nextSeq = 1;
-  private browserSession?: string;
+  private browserSession?: ConnectionKey;
   private connect: typeof terminalSocket;
 
   private observe?: {identify(port:Port):string; record(row:ConsoleRecord):void; changed():void};
 
-  constructor(browserSession?: string, connect = terminalSocket,
+  constructor(browserSession?: ConnectionKey, connect = terminalSocket,
     observe?: TerminalHub['observe']) {
     this.browserSession = browserSession;
     this.connect = connect;
@@ -275,7 +276,7 @@ export class TerminalHub {
         s.model.resize(cols, rows);
         this.publish(s, {type:'terminal.resize', cols:s.model.cols, rows:s.model.rows});
       }
-      if (s.entry.state === 'online' && open(s)) s.socket.send(next);
+      if (s.entry.state === 'online' && open(s)) s.socket.send(JSON.stringify({resize:{rows,cols}}));
     });
   }
   receive(port: Port, m: TerminalRequest) {
@@ -467,10 +468,16 @@ export class TerminalHub {
     const files = s.files = fileTransfers(command,message => this.report(s,message),
       url => (s.owner ?? this.ports.keys().next().value)?.postMessage({type:'terminal.download', url}));
     socket.onopen = () => {
-      const size={cols:model.cols,rows:model.rows};
-      s.startSize=JSON.stringify(size);
-      socket.send(JSON.stringify({...launchPayload(command), ...size, ...('cli' in command && command.cli.mode!=='pipe' && {sixel:true})}));
       socket.onopen = null;
+      if (!('argv' in command)) {
+        finish('failed', 'Terminal methods are not available in this version yet.');
+        socket.close();
+        return;
+      }
+      // The terminal socket starts with {start: {rows, cols, argv}} and has no separate start acknowledgement.
+      socket.send(JSON.stringify({start:{rows:model.rows, cols:model.cols, argv:command.argv}}));
+      Object.assign(s.entry, {state:'online', detail:'working'});
+      this.changed();
     };
     const finish = (state: TerminalState, detail: string) => {
       if (!live(s)) return;
@@ -484,14 +491,17 @@ export class TerminalHub {
     socket.onmessage = ({data}: MessageEvent<unknown>) => {
       if (data instanceof ArrayBuffer) {
         const bytes = new Uint8Array(data);
-        model.write(bytes, () => {
-          if (open(s) && bytes.length) socket.send(JSON.stringify({rendered:bytes.length}));
-          this.publish(s, {type:'terminal.output', data:bytes});
-        });
+        model.write(bytes, () => this.publish(s, {type:'terminal.output', data:bytes}));
         return;
       }
       if (typeof data !== 'string') return;
       const info = JSON.parse(data);
+      if (info.exit && typeof info.exit === 'object') {
+        const {exitCode, signal} = info.exit;
+        finish(exitCode === 0 ? 'closed' : 'nonzero', typeof exitCode === 'number' ? 'exit code ' + exitCode : 'signal ' + signal);
+        return;
+      }
+      if (info.error) { finish('failed', info.error.message ?? info.error.code ?? 'Could not start terminal'); return; }
       files.receive(info);
       if (typeof info.ioError==='string') this.report(s,info.ioError);
       if (typeof info.confirmOutput==='string' && s.entry.state==='connecting') {

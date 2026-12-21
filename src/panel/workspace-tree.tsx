@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent, ReactNode } from 'react';
-import { call, errorMessage, rpc } from './api';
-import type { Catalog, DirectoryNode } from './api';
+import { call, errorMessage } from './api';
+import type { DirectoryNode } from './api';
 import { useMounted } from './controls';
 import type { Feedback } from './controls';
-import { commandRequest, deleteWarnings, NodeTreeMenu, transferLabels, treeActionChecks, TreeActionDialog, TreeHiddenToggle } from './tree-controls';
+import { commandRequest, NodeTreeMenu, transferLabels, treeActionChecks, TreeActionDialog, TreeHiddenToggle } from './tree-controls';
 import type { AllowedTreeAction, LifecycleCommand, NodeDialogAction } from './tree-controls';
 import {useTreeContextMenu} from './tree-menu';
 import {lifecycleStatus, nodeStatusLabel, TreeNodeIcon} from './tree-node-icon';
@@ -12,9 +12,9 @@ import {TreeChevron} from './tree-chevron';
 import './tree-entry.css';
 import { transferMode, transferRequest } from './tree-actions';
 import type { TransferMode, TreeRequest } from './tree-actions';
-import {useMembershipTargets} from './tree-membership';
 import type { Refresh } from './workspace';
-import { canChangeNodeIcon, nodeIconMethod, type OpenNodeIcon } from './node-icon-dialog';
+import type { OpenNodeIcon } from './node-icon-dialog';
+import type { Session } from './session';
 
 const nodeDragType = 'application/x-pappai-node';
 const modes: TransferMode[] = ['move', 'clone', 'member'];
@@ -43,6 +43,7 @@ interface TreeProps {
   permissionRevision: number;
   connection: number | null;
   userId: string | null;
+  session: Session;
   toggle: (id: string) => void;
   expand: (id: string) => void;
   choose: (id: string) => void;
@@ -51,7 +52,7 @@ interface TreeProps {
   openIconEditor: OpenNodeIcon;
 }
 
-export function WorkspaceTree({ nodes, selected, folded, locationKey, permissionRevision, connection, userId,
+export function WorkspaceTree({ nodes, selected, folded, locationKey, permissionRevision, connection, userId, session,
   toggle, expand, choose, refresh, feedback, openIconEditor }: TreeProps) {
   const { index, children } = useMemo(() => {
     const index = new Map<string, DirectoryNode>();
@@ -64,7 +65,7 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
     }
     return {index, children};
   }, [nodes]);
-  const targets = useMembershipTargets(nodes);
+  const targets = new Map<string, string>();
 
   const checks = useMemo(treeActionChecks, [nodes, permissionRevision]);
   const contextHandlers = useTreeContextMenu();
@@ -72,7 +73,6 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
   const hidden = useMemo(() => hiddenState.user === userId ? hiddenState.nodes : readHiddenNodes(userId), [hiddenState, userId]);
   const [revealHidden, setRevealHidden] = useState(false);
   const [menu, setMenu] = useState<MenuPosition | null>(null);
-  const [iconCapability, setIconCapability] = useState<{menu: MenuPosition; revision: number; version: string; connection: number}>();
   const [dialog, setDialog] = useState<{source: DirectoryNode; action: NodeDialogAction} | null>(null);
   const [preview, setPreview] = useState<DragPreview>();
   const [dragSource, setDragSource] = useState<{id:string;membership?:string}>();
@@ -106,18 +106,6 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
     if (focus) restoreFocus();
   }, [mounted]);
   useEffect(() => { closeMenu(false); }, [locationKey, closeMenu]);
-  useEffect(() => {
-    if (!menu || connection === null) return;
-    let active = true;
-    // Keep the existing menu interactive while checking this optional method.
-    void rpc<Catalog>('help', {node: menu.id, features: nodeIconMethod, description: false}).then(async catalog => {
-      const feature = catalog[nodeIconMethod];
-      if (!active || feature?.type !== 'method') return;
-      const allowed = await canChangeNodeIcon(menu.id);
-      if (active && allowed) setIconCapability({menu, revision: permissionRevision, version: feature.version, connection});
-    }).catch(() => {});
-    return () => {active = false;};
-  }, [menu, permissionRevision, connection]);
 
   const menuNode = menu && index.get(menu.id);
   const source = selected ? index.get(selected) : undefined;
@@ -158,12 +146,12 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
     try { await refresh(newId); }
     catch (error) { feedback('The action completed. Could not refresh the tree. ' + errorMessage(error)); }
   }
-  async function transfer(mode: TransferMode, source: DirectoryNode, target: DirectoryNode, request: TreeRequest & {version?: string}) {
-    await call(request.node, request.method, request.data, request.version);
+  async function transfer(mode: TransferMode, source: DirectoryNode, target: DirectoryNode, request: TreeRequest) {
+    await call(request.node, request.method, request.data);
     if (!mounted.current) return;
     expand(target.id);
     setNotice(mode === 'move' ? `Moved ${source.name} to ${target.name}.`
-      : mode === 'clone' ? `Copied ${source.name} into ${target.name}.` : `Created a stopped membership for ${source.name} in ${target.name}.`);
+      : mode === 'clone' ? `Copied ${source.name} into ${target.name}.` : `Added ${source.name} to the members of ${target.name}.`);
     await refreshAfterAction();
   }
 
@@ -316,10 +304,12 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
     <p id="tree-empty" hidden={nodes.length > 0}>No nodes available.</p>
     {menu && menuNode && <NodeTreeMenu
       key={menu.id} node={menuNode} source={source} x={menu.x} y={menu.y} hidden={hidden.has(menuNode.id)}
-      changeIcon={iconCapability?.menu === menu && iconCapability.revision === permissionRevision && iconCapability.connection === connection ? () => {
-        if (trigger.current) openIconEditor(menuNode, iconCapability.version, trigger.current);
+      identity={session.key.actingAs ?? session.identity} owner={session.kind === 'owner'}
+      actAs={session.kind === 'owner' ? () => { closeMenu(false); session.actAs(menuNode.id); } : undefined}
+      changeIcon={() => {
+        if (trigger.current) openIconEditor(menuNode, trigger.current);
         closeMenu(false);
-      } : undefined}
+      }}
       transfers={menuTransfers} close={closeMenu} toggleHidden={() => {
         updateHidden(menuNode);
         closeMenu(true);
@@ -331,7 +321,7 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
         run(async () => {
           const request = commandRequest(menuNode.id, command);
           await call(request.node, request.method, request.data);
-          const verbs = {start: 'Started ', stop: 'Stopped ', restart: 'Requested restart for '};
+          const verbs = {start: 'Started ', stop: 'Stopped '};
           setNotice(verbs[command] + menuNode.name + '.');
           await refreshAfterAction();
         });
@@ -347,8 +337,8 @@ export function WorkspaceTree({ nodes, selected, folded, locationKey, permission
         expand(parent.id);
         await refreshAfterAction(id);
       }}
-      deleted={async (source, {warnings}) => {
-        setNotice(warnings.length ? deleteWarnings(warnings, source) : 'Deleted ' + source.name + '.');
+      deleted={async source => {
+        setNotice('Deleted ' + source.name + '.');
         await refreshAfterAction();
       }} />}
   </>;

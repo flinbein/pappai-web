@@ -15,7 +15,6 @@
   },
   "scripts": {
     "dev": "vite",
-    "dev:mock": "node tests/mock-workspace/serve.mjs",
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && vite build",
     "test": "node --test tests/*.test.mjs"

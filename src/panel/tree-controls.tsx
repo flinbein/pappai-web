@@ -1,13 +1,12 @@
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
 import type {FormEvent} from 'react';
-import {call, errorMessage, rpc, statusLabel} from './api';
-import type {Catalog, DirectoryNode} from './api';
+import {call, checkCall, rpc, statusLabel} from './api';
+import type {DirectoryNode, Status} from './api';
 import {Dialog, field} from './controls';
-import {createMethods} from './create-node';
 import {TreeMenu} from './tree-menu';
 import {TreeNodeIcon} from './tree-node-icon';
-import {RpcError} from './transport';
 import type {TransferMode, TreeRequest} from './tree-actions';
+import {homeKey, keyRoot, leaseTemplate, nodeTemplate, slug, teamTemplate, type NodeKind, type TeamKind} from '../logic/templates';
 
 export const transferLabels: Record<TransferMode, {action: string; menu: string}> = {
   move: {action: 'Move', menu: 'Move here'},
@@ -15,46 +14,35 @@ export const transferLabels: Record<TransferMode, {action: string; menu: string}
   member: {action: 'Add as member', menu: 'Add as member'},
 };
 
-export type LifecycleCommand = 'start' | 'stop' | 'restart';
-type Command = LifecycleCommand | 'rename' | 'delete';
-const commands = {
-  start: '$.lifecycle.start', stop: '$.lifecycle.stop', restart: '$.app.restart', rename: '$.node.rename', delete: '$.node.delete',
-};
-export const commandRequest = (node: string, command: Command, data?: Record<string, unknown>): TreeRequest =>
-  ({node, method: commands[command], data});
+export type LifecycleCommand = 'start' | 'stop';
+export const commandRequest = (node: string, command: LifecycleCommand): TreeRequest =>
+  ({node, method: '$.lifecycle.' + command});
 
-const features = ['$.children.move', '$.children.clone', '$.children.createMembership'];
-
+// Menu items and drops are offered by checkPermissions (withoutData); the controller checks the call itself anyway.
 export function treeActionChecks() {
-  const catalogs = new Map<string, Promise<Catalog>>();
-  function catalog(node: string) {
-    let read = catalogs.get(node);
-    if (!read) {
-      read = rpc<Catalog>('help', {node, features, description: false});
-      catalogs.set(node, read);
-      void read.catch(() => catalogs.delete(node));
+  const decisions = new Map<string, Promise<boolean>>();
+  function allowed(node: string, method: string) {
+    const key = node + ' ' + method;
+    let decision = decisions.get(key);
+    if (!decision) {
+      decision = checkCall(node, method);
+      decisions.set(key, decision);
+      void decision.catch(() => decisions.delete(key));
     }
-    return read;
+    return decision;
   }
-  return async (request: TreeRequest, allowStructuralAncestor = false) => {
-    const available = await catalog(request.node);
-    const method = available[request.method];
-    // Discover includes structural ancestors that can lack their own discover permit.
-    if (method?.type !== 'method' && !(allowStructuralAncestor && Object.keys(available).length === 0)) return;
-    const permission = await rpc<{allowed?: boolean; decision?: string}>('checkPermissions', {
-      ...(request.data === undefined && {mode: 'withoutData'}), action: {type: 'call', ...request},
-    });
-    if (permission.allowed || permission.decision === 'allowed' || permission.decision === 'dependsOnData') {
-      return {...request, version: method?.version};
-    }
+  return async (request: TreeRequest, _allowStructuralAncestor = false) => {
+    const checks = [allowed(request.node, request.method), ...(request.source ? [allowed(request.source.node, request.source.method)] : [])];
+    if ((await Promise.all(checks)).every(Boolean)) return request;
   };
 }
 
 export type CheckTreeAction = ReturnType<typeof treeActionChecks>;
 export type AllowedTreeAction = NonNullable<Awaited<ReturnType<CheckTreeAction>>>;
-const createActions = ['team', 'app', 'profile', 'user'] as const;
-type CreateAction = typeof createActions[number] | 'client';
+export type CreateAction = 'team' | 'app' | 'user' | 'lease';
 export type NodeDialogAction = 'rename' | 'delete' | CreateAction;
+export const createActions = (type: DirectoryNode['type']): CreateAction[] =>
+  type === 'workspace' || type === 'team' ? ['team', 'app', 'user'] : type === 'app' || type === 'user' ? ['lease'] : [];
 
 const icons = {
   show: 'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
@@ -63,7 +51,6 @@ const icons = {
   icon: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm-4-7a5 5 0 0 0 8 0M9 10h.01M15 10h.01',
   delete: 'M4 6h16 M9 6V3h6v3 M6 6l1 14h10l1-14 M10 10v6 M14 10v6',
   start: 'm7 4 13 8-13 8Z', stop: 'M6 6h12v12H6z',
-  restart: 'M4 11a8 8 0 1 1 2.5 6.7 M4 5v6h6',
 };
 
 export function TreeActionIcon({name}: {name: keyof typeof icons}) {
@@ -84,38 +71,62 @@ function QuickAction({label, icon, handle, disabled, danger}: {
     disabled={disabled} className={danger ? 'tree-danger' : undefined} onClick={handle}><TreeActionIcon name={icon} /></button>;
 }
 
-export function NodeTreeMenu({node, source, x, y, hidden, transfers, close, openDialog, changeIcon, lifecycle, toggleHidden, transfer}: {
+// What the menu's node allows: each item's method checked once when the menu opens.
+function useMenuPermissions(node: DirectoryNode, identity: string) {
+  const [allowed, setAllowed] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    let active = true;
+    const checks: [string, string, string][] = [['set', node.id, '$.node.set'], ['delete', node.id, '$.node.delete'],
+      ['start', node.id, '$.lifecycle.start'], ['stop', node.id, '$.lifecycle.stop'],
+      ...createActions(node.type).map(kind => [kind, node.id + '/+', '$.new.' + kind] as [string, string, string])];
+    for (const [name, target, method] of checks) {
+      // A lessor may always lend from its own node, whatever its permits say.
+      if (name === 'lease' && node.id === identity) { setAllowed(previous => ({...previous, lease: true})); continue; }
+      void checkCall(target, method).then(value => { if (active) setAllowed(previous => ({...previous, [name]: value})); },
+        () => { if (active) setAllowed(previous => ({...previous, [name]: false})); });
+    }
+    return () => { active = false; };
+  }, [node.id, node.type, identity]);
+  return allowed;
+}
+
+export function NodeTreeMenu({node, source, x, y, hidden, transfers, identity, owner, close, openDialog, changeIcon, lifecycle, toggleHidden, transfer, actAs}: {
   node: DirectoryNode;
   source?: DirectoryNode;
   x: number;
   y: number;
   hidden: boolean;
   transfers: TransferMode[];
+  identity: string;
+  owner: boolean;
   close: (restoreFocus: boolean) => void;
   openDialog: (command: NodeDialogAction) => void;
-  changeIcon?: () => void;
+  changeIcon: () => void;
   lifecycle: (command: LifecycleCommand) => void;
   toggleHidden: () => void;
   transfer: (mode: TransferMode) => void;
+  actAs?: () => void;
 }) {
+  const allowed = useMenuPermissions(node, identity);
+  const status: Status | undefined = node.type === 'app' || node.type === 'lease' ? node.status : undefined;
+  const creates = createActions(node.type);
   return <TreeMenu id="node-tree-menu" label={'Actions for ' + node.name} x={x} y={y} close={close}>
     <div className="tree-quick-actions" role="group" aria-label="Node actions">
       {node.type !== 'workspace' && <QuickAction label={hidden ? 'Show' : 'Hide'} icon={hidden ? 'show' : 'hide'} handle={toggleHidden} />}
-      {node.type !== 'user' && <QuickAction label="Rename…" icon="rename" handle={() => openDialog('rename')} />}
-      {changeIcon && <QuickAction label="Change icon…" icon="icon" handle={changeIcon} />}
-      {node.type !== 'workspace' && <QuickAction label="Delete…" icon="delete" handle={() => openDialog('delete')} danger />}
+      <QuickAction label="Rename…" icon="rename" disabled={!allowed.set} handle={() => openDialog('rename')} />
+      <QuickAction label="Change icon…" icon="icon" disabled={!allowed.set} handle={changeIcon} />
+      {node.type !== 'workspace' && <QuickAction label="Delete…" icon="delete" disabled={!allowed.delete} handle={() => openDialog('delete')} danger />}
     </div>
-    {node.type !== 'team' && node.status && <div className="tree-menu-section tree-menu-status" role="group" aria-label="Lifecycle">
-      <span>{statusLabel[node.status]}</span>
+    {status && <div className="tree-menu-section tree-menu-status" role="group" aria-label="Lifecycle">
+      <span>{statusLabel[status]}</span>
       <div className="tree-quick-actions">
-        <QuickAction label="Start" icon="start" disabled={node.status === 'stopping' || node.status === 'working'} handle={() => lifecycle('start')} />
-        <QuickAction label="Stop" icon="stop" disabled={node.status === 'stopping' || node.status === 'stopped'} handle={() => lifecycle('stop')} />
-        {node.type === 'app' && node.status === 'working' && <QuickAction label="Restart" icon="restart" handle={() => lifecycle('restart')} />}
+        <QuickAction label="Start" icon="start" disabled={!allowed.start || status === 'running' || status === 'stopping' || status === 'unconfigured'} handle={() => lifecycle('start')} />
+        <QuickAction label="Stop" icon="stop" disabled={!allowed.stop || status !== 'running'} handle={() => lifecycle('stop')} />
       </div>
     </div>}
-    {['workspace', 'team'].includes(node.type) && <div className="tree-menu-section" role="group" aria-label="Create">
-      {createActions.map(action => <button key={action} type="button" role="menuitem" tabIndex={-1}
-        onClick={() => openDialog(action)}>Create {action}</button>)}
+    {creates.length > 0 && <div className="tree-menu-section" role="group" aria-label="Create">
+      {creates.map(action => <button key={action} type="button" role="menuitem" tabIndex={-1} disabled={!allowed[action]}
+        onClick={() => openDialog(action)}>New {action}</button>)}
     </div>}
     {source && !!transfers.length && <div className="tree-menu-section" role="group" aria-label="Selected node">
       <p className="tree-menu-source"><TreeNodeIcon {...source}/>
@@ -123,18 +134,50 @@ export function NodeTreeMenu({node, source, x, y, hidden, transfers, close, open
       {transfers.map(mode => <button key={mode} type="button" role="menuitem" tabIndex={-1}
         onClick={() => transfer(mode)}>{transferLabels[mode].menu}</button>)}
     </div>}
+    {owner && actAs && node.id !== '~' && <div className="tree-menu-section" role="group" aria-label="Owner">
+      <button type="button" role="menuitem" tabIndex={-1} className="tree-owner-action" onClick={actAs}>Act as this node</button>
+    </div>}
   </TreeMenu>;
 }
 
-type DeleteWarning = {code: 'STOP_UNCONFIRMED'; appIds: string[]} | {code: 'CLEANUP_PENDING'; runner: string};
-type DeleteResult = {warnings: DeleteWarning[]};
-function stopWarning(appIds: string[]) {
-  return 'Could not confirm executor stop' + (appIds.length ? ' for ' + appIds.join(', ') : '') + '.';
-}
+const TEAM_KINDS: [TeamKind, string][] = [['full', 'Full access'], ['localAdmin', 'Local administration'], ['readOnly', 'Read-only'], ['isolated', 'Isolated']];
+const NODE_KINDS: [NodeKind, string][] = [['full', 'Full access'], ['readOnly', 'Read-only'], ['isolated', 'Isolated']];
 
-export function deleteWarnings(warnings: DeleteWarning[], node: DirectoryNode) {
-  return 'Deleted ' + node.name + '. ' + warnings.map(warning => warning.code === 'CLEANUP_PENDING'
-    ? 'Cleanup is pending for runner ' + warning.runner + '.' : stopWarning(warning.appIds)).join(' ');
+// The input of $.new.<kind> from the creation form (spec 13.4): templates of permissions, files and environment.
+async function creationInput(kind: CreateAction, parent: DirectoryNode, form: HTMLFormElement): Promise<Record<string, unknown> | undefined> {
+  const name = field(form, 'name').trim();
+  const template = field(form, 'template');
+  if (!name) throw Error('Enter a name.');
+  if (kind === 'team') {
+    let ref = null;
+    if (template === 'localAdmin') {
+      const dir = field(form, 'home').replace(/\/$/, '') + '/' + slug(name);
+      type Key = {root?: string | null; paths: string[]};
+      const state = await call<{received: (Key & {origin: string; key: string; opened: string | null})[]; own: (Key & {name: string})[]}>(parent.id, '$.files.state');
+      // The open key with the deepest root that contains the directory.
+      const opened = [...state.received.filter(r => r.opened).map(r => ({origin: r.origin, key: r.key, root: keyRoot(r)})),
+        ...state.own.map(o => ({origin: parent.id, key: o.name, root: keyRoot(o)}))].filter((k): k is {origin: string; key: string; root: string} => !!k.root);
+      ref = homeKey(parent.id, opened, dir);
+      if (!ref) throw Error('No open key of ' + parent.name + ' covers ' + dir);
+      // The directory is created with the tab's rights before the node; failing that, nothing is created.
+      await rpc('files.mkdir', {path: dir, parents: true}).catch(e => { if (e.code !== 'pappai.file_exists') throw e; });
+    }
+    return {name, ...teamTemplate(template as TeamKind, ref)};
+  }
+  if (kind === 'lease') return {name, to: field(form, 'holders').split(/[\s,]+/).filter(Boolean), ...leaseTemplate(template as NodeKind)};
+  const input: Record<string, unknown> = {name, ...nodeTemplate(template as NodeKind)};
+  if (kind === 'user') {
+    let id = field(form, 'account').trim();
+    if (id.includes('@')) {
+      const list = await call<{accounts: {id: string; email: string}[]}>('~', '$.accounts.list', {email: id});
+      const found = list.accounts.find(a => a.email === id.toLowerCase());
+      if (found) id = found.id;
+      else if (form.querySelector<HTMLInputElement>('[name=createAccount]')?.checked) id = (await call<{id: string}>('~', '$.accounts.create', {email: id})).id;
+      else throw Error('No account uses ' + id + '. Tick "Create an account for this email" to create one.');
+    }
+    input.account = id;
+  }
+  return input;
 }
 
 export function TreeActionDialog({source, action, busy, close, run, refresh, deleted, created}: {
@@ -144,40 +187,34 @@ export function TreeActionDialog({source, action, busy, close, run, refresh, del
   close: () => void;
   run: (operation: () => Promise<void>, fail: (message: string) => void) => void;
   refresh: () => Promise<void>;
-  deleted: (source: DirectoryNode, result: DeleteResult) => Promise<void>;
+  deleted: (source: DirectoryNode) => Promise<void>;
   created: (parent: DirectoryNode, id: string) => Promise<void>;
 }) {
   const [error, setError] = useState('');
-  const [force, setForce] = useState(false);
+  const [template, setTemplate] = useState(action === 'team' ? 'full' : 'isolated');
+  const [home, setHome] = useState('');
   const isCreate = action !== 'rename' && action !== 'delete';
-  const title = isCreate ? 'Create ' + action : action === 'rename' ? 'Rename' : force ? 'Force delete' : 'Delete';
+  const title = isCreate ? 'New ' + action : action === 'rename' ? 'Rename' : 'Delete';
+  useEffect(() => {
+    if (action === 'team') void call<{vars: Record<string, string>}>(source.id, '$.env.state').then(e => setHome(h => h || (e.vars.HOME ?? '')), () => {});
+  }, [action, source.id]);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
-    const name = field(event.currentTarget, 'name').trim();
+    const form = event.currentTarget;
     run(async () => {
       if (action === 'rename') {
+        const name = field(form, 'name').trim();
         if (!name) throw Error('Enter a name.');
-        await call(source.id, commands.rename, {name});
+        await call(source.id, '$.node.set', {name});
         await refresh();
       } else if (action === 'delete') {
-        let result: DeleteResult;
-        try {
-          result = await call<DeleteResult>(source.id, commands.delete, force ? {force: true} : {});
-        } catch (reason) {
-          const data = reason instanceof RpcError ? reason.data as Partial<DeleteWarning> | undefined : undefined;
-          if (!force && (data?.code === 'STOP_UNCONFIRMED' || errorMessage(reason) === 'Could not confirm executor stop')) {
-            setForce(true);
-            setError(stopWarning(data?.code === 'STOP_UNCONFIRMED' ? data.appIds ?? [] : []));
-            await refresh();
-            return;
-          }
-          throw reason;
-        }
-        await deleted(source, result);
+        await call(source.id, '$.node.delete');
+        await deleted(source);
       } else {
-        if (!name) throw Error(action === 'user' ? 'Enter an email address.' : 'Enter a name.');
-        const {id} = await call<{id: string}>(source.id, createMethods[action], action === 'user' ? {name, email: name} : {name});
+        const input = await creationInput(action, source, form);
+        if (!input) return;
+        const {id} = await call<{id: string}>(source.id + '/+', '$.new.' + action, input);
         await created(source, id);
       }
       close();
@@ -185,15 +222,22 @@ export function TreeActionDialog({source, action, busy, close, run, refresh, del
   }
 
   return <Dialog id="node-tree-dialog" labelledBy="node-tree-dialog-title" busy={busy} close={close}>
-    <h2 id="node-tree-dialog-title">{isCreate ? title : title + ' ' + source.name}</h2>
+    <h2 id="node-tree-dialog-title">{isCreate ? title + ' in ' + source.name : title + ' ' + source.name}</h2>
     <form onSubmit={submit}>
-      {isCreate && <p>Parent: {source.name}</p>}
-      {action !== 'delete' && <label>{action === 'user' ? 'Email' : 'Name'}<input name="name"
-        type={action === 'user' ? 'email' : 'text'} defaultValue={isCreate ? '' : source.name} maxLength={255} required autoFocus /></label>}
-      {action === 'delete' && <p>{force
-        ? 'Force delete removes the node even if an executor is still running.'
-        : source.type === 'team' ? 'This permanently deletes the team and its structural descendants.'
-          : 'This permanently deletes the node and its data.'}</p>}
+      {action !== 'delete' && <label>Name<input name="name" defaultValue={isCreate ? '' : source.name} maxLength={255} required autoFocus /></label>}
+      {isCreate && <label>Template<select name="template" value={template} onChange={event => setTemplate(event.target.value)}>
+        {(action === 'team' ? TEAM_KINDS : NODE_KINDS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></label>}
+      {action === 'team' && template === 'localAdmin' && <label>Parent directory of the home directory
+        <input name="home" value={home} onChange={event => setHome(event.target.value)} required/></label>}
+      {action === 'user' && <>
+        <label>Account (ID or email)<input name="account" required autoComplete="off"/></label>
+        <label className="checkbox"><input type="checkbox" name="createAccount"/>Create an account for this email</label>
+        <small>No email is sent now. The person signs in with a link they request on the sign-in page.</small>
+      </>}
+      {action === 'lease' && <label>Holders (node IDs)<input name="holders" required autoComplete="off"/></label>}
+      {action === 'delete' && <p>{source.type === 'team' || source.type === 'workspace'
+        ? 'This permanently deletes the team and everything inside it.' : 'This permanently deletes the node and its leases.'}</p>}
       <p role="alert">{error}</p>
       <div className="app-actions">
         <button type="button" className="secondary" onClick={close} disabled={busy} autoFocus={action === 'delete'}>Cancel</button>

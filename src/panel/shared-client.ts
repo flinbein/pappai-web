@@ -1,6 +1,7 @@
+// The tab's side of the shared worker: one worker per connection key (identity), shared by the tabs that use it.
 import { RpcError, type EventFilter, type PanelConnection, type PappaiEvent } from './transport';
-
-import type { ConsoleMessage } from './console-log';
+import { workerName, type ConnectionKey } from './connection-key';
+import workerUrl from './shared-worker.ts?worker&url';
 
 type Listener = {
   receive: (event: PappaiEvent) => void;
@@ -13,7 +14,7 @@ export const activeTerminalPort = () => terminalPort;
 let terminalWindowPort: (() => MessagePort) | undefined;
 export const connectTerminalWindow = () => terminalWindowPort?.();
 
-export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'subscribe' | 'stop' | 'observeConnection'> {
+export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'subscribe' | 'stop' | 'observeConnection' | 'onNotification'> {
   private worker: SharedWorker;
   private port: MessagePort;
   private stopped = false;
@@ -22,16 +23,15 @@ export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'sub
   private requests = new Map<number, {resolve(value: unknown): void; reject(error: Error): void}>();
   private subscriptions = new Map<number, Listener>();
   private observers = new Set<(connection: number | null) => void>();
+  private notified = new Map<string, Set<(params: any) => void>>();
   private connection?: number | null;
-  private consoleObservers = new Set<(message:ConsoleMessage)=>void>();
 
-  constructor(user: string, browserSession: string, onExpired: (reason?: string) => void) {
-    const options = { type: 'module' as const, name: JSON.stringify([user, browserSession, 4]), extendedLifetime: true };
-    const url = import.meta.env.DEV ? new URL(/* @vite-ignore */ './shared-worker.ts', import.meta.url) : '/api/web-worker-v2.js';
-    this.worker = new SharedWorker(url, options);
+  constructor(key: ConnectionKey, onExpired: (reason?: string) => void) {
+    const options = { type: 'module' as const, name: workerName(key), extendedLifetime: true };
+    this.worker = new SharedWorker(workerUrl, options);
     this.port = this.worker.port;
     terminalPort = this.port;
-    terminalWindowPort = () => new SharedWorker(url, options).port;
+    terminalWindowPort = () => new SharedWorker(workerUrl, options).port;
     const ended = (reason?: string) => {
       if (this.stopped) return;
       this.stop();
@@ -44,16 +44,12 @@ export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'sub
         case 'terminal.registry':
           this.port.postMessage({type: 'terminal.registryAck', seq: data.seq});
           break;
-        case 'console.state':
-        case 'console.record':
-          for (const notify of this.consoleObservers) notify(data);
-          break;
-        case 'panel.expired': ended(); break;
+        case 'panel.expired': ended(data.reason); break;
         case 'panel.result': {
           const request = this.requests.get(data.id);
           if (!request) return;
           this.requests.delete(data.id);
-          if (data.error !== undefined) request.reject(typeof data.errorCode === 'number'
+          if (data.error !== undefined) request.reject(typeof data.errorCode === 'string'
             ? new RpcError(data.error, data.errorCode, data.errorData) : new Error(data.error));
           else request.resolve(data.value);
           break;
@@ -61,6 +57,9 @@ export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'sub
         case 'panel.event': this.subscriptions.get(data.id)?.receive(data.event); break;
         case 'panel.ready': this.subscriptions.get(data.id)?.ready?.(); break;
         case 'panel.error': this.subscriptions.get(data.id)?.error?.(new Error(data.error)); break;
+        case 'panel.notification':
+          for (const notify of this.notified.get(data.method) ?? []) notify(data.params);
+          break;
         case 'panel.connection':
           this.connection = data.connection;
           for (const notify of this.observers) notify(data.connection);
@@ -93,14 +92,11 @@ export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'sub
     if (!this.stopped) this.port.postMessage({type:'panel.window',path});
   }
 
-  observeConsole(notify:(message:ConsoleMessage)=>void) {
-    if (this.stopped) return () => {};
-    this.consoleObservers.add(notify);
-    this.port.postMessage({type:'console.watch'});
-    return () => {
-      if (this.consoleObservers.delete(notify) && !this.consoleObservers.size && !this.stopped)
-        this.port.postMessage({type:'console.unwatch'});
-    };
+  onNotification(method: string, notify: (params: any) => void) {
+    let set = this.notified.get(method);
+    if (!set) this.notified.set(method, set = new Set());
+    set.add(notify);
+    return () => { set.delete(notify); };
   }
 
   observeConnection(notify: (connection: number | null) => void) {
@@ -126,34 +122,19 @@ export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'sub
     };
   }
 
-  stop(logout = false) {
+  stop() {
     if (this.stopped) return;
     this.stopped = true;
     if (terminalPort === this.port) terminalWindowPort = undefined;
     this.worker.onerror = null;
-    const close = () => {
-      this.port.close();
-      this.releaseDocumentLock?.();
-    };
-    if (logout) {
-      // Keep the document lock until the worker processes logout. Releasing it
-      // immediately could detach this port before its logout message is read.
-      const timeout = setTimeout(close, 5000);
-      this.port.onmessage = ({data}) => {
-        if (data.type !== 'panel.expired') return;
-        clearTimeout(timeout);
-        close();
-      };
-      this.port.postMessage({type: 'panel.logout'});
-    } else {
-      this.port.postMessage({type: 'panel.detach'});
-      close();
-    }
+    this.port.postMessage({type: 'panel.detach'});
+    this.port.close();
+    this.releaseDocumentLock?.();
     if (terminalPort === this.port) terminalPort = undefined;
     for (const request of this.requests.values()) request.reject(new Error('The workspace connection was interrupted.'));
     this.requests.clear();
     this.subscriptions.clear();
     this.observers.clear();
-    this.consoleObservers.clear();
+    this.notified.clear();
   }
 }

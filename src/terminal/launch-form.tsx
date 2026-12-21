@@ -6,7 +6,6 @@ import {ThemeChoices, type ThemeName} from './themes';
 import {FeatureReference} from '../panel/features';
 import {call,getCatalog,type Feature} from '../panel/api';
 import {usePappaiEvent} from '../panel/use-pappai-event';
-import {reconcileMcpSelection} from './mcp-selection';
 import {initialSchemaText, SchemaInput, type MethodInputDraft} from '../panel/schema-input';
 import {draftKey, useSessionDraft} from '../panel/session-drafts';
 
@@ -55,7 +54,6 @@ export function LaunchForm({action, preset, idPrefix = '', startLabel, visible, 
   const [envTouched, setEnvTouched] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const [feature,setFeature]=useState<Feature>();
-  const [removedMcp,setRemovedMcp]=useState<string[]>([]);
   const refreshNumber=useRef(0);
   const profileTerminal=!!action && startLabel==='Start' && action.method.endsWith('.terminal');
   const currentFeature=feature ?? action?.feature;
@@ -66,24 +64,6 @@ export function LaunchForm({action, preset, idPrefix = '', startLabel, visible, 
   const inputDraftKey = user && action && stream && action.input === undefined ? draftKey(user, action.node, action.method) : undefined;
   const [draft, setDraft] = useSessionDraft<MethodInputDraft>(inputDraftKey,
     action?.input === undefined ? undefined : {text:JSON.stringify(action.input, null, 2)});
-  useEffect(()=>{
-    if (!profileTerminal) return;
-    const updated=reconcileMcpSelection(draft?.text ?? '{}',schema);
-    if (!updated) return;
-    setDraft({text:updated.text});
-    if (updated.removed.length) setRemovedMcp(updated.removed);
-  },[draft?.text,profileTerminal,schema,setDraft]);
-  function refreshTerminalSchema() {
-    if (!action || !profileTerminal || !visible) return;
-    const revision=++refreshNumber.current;
-    void getCatalog(action.node).then(catalog=>{
-      const updated=catalog[action.method];
-      if (revision===refreshNumber.current && updated) setFeature(previous=>
-        JSON.stringify(previous)===JSON.stringify(updated) ? previous : updated);
-    },()=>{});
-  }
-  usePappaiEvent({node:action?.node ?? '~',events:'$.node.contractChanged'},refreshTerminalSchema,
-    {disabled:!visible || !profileTerminal,onSubscribed:refreshTerminalSchema});
   const [usePipe, setUsePipe] = useState(false);
   const [upload, setUpload] = useState<File | undefined>(typeof preset?.stdin === 'object' ? preset.stdin : undefined);
   const [stdio,setStdio]=useState<Stdio>(() => typeof preset?.stdin === 'string'
@@ -155,7 +135,6 @@ export function LaunchForm({action, preset, idPrefix = '', startLabel, visible, 
       <summary>Documentation</summary>
       <FeatureReference feature={currentFeature}/>
     </details>}
-    {removedMcp.length>0 && <p role="status">Removed MCP servers: {removedMcp.join(', ')}</p>}
     {stream && <SchemaInput label="Method input" schema={schema} value={draft?.text}
       change={(text,form)=>setDraft({text,form})} compactJson saveForm={!!inputDraftKey} savedForm={draft?.form}/>}
     {stream && action.feature?.pipe && action.feature.terminal &&

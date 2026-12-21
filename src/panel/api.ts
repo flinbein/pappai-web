@@ -1,58 +1,36 @@
 import { PanelConnection } from './transport';
 import { SharedPanelConnection } from './shared-client';
-import type { ConsoleMessage } from './console-log';
-import type { FileGrants } from './file-grants';
+import { identityUsable, prelude, sameKey, socketUrl, type ConnectionKey } from './connection-key';
 
-export type NodeType = 'workspace' | 'team' | 'user' | 'app' | 'profile' | 'client' | 'membership';
-export type Status = 'working' | 'stopping' | 'stopped' | 'error';
+export type NodeType = 'workspace' | 'team' | 'user' | 'app' | 'lease';
+// $.lifecycle.get of an APP or a LEASE.
+export type Status = 'running' | 'stopping' | 'stopped' | 'error' | 'unconfigured' | 'suspended';
 export interface DirectoryNode {
   id: string;
   parentId: string | null;
   type: NodeType;
   name: string;
-  icon?: string;
+  icon?: string | null;
+  description?: string | null;
   status?: Status;
-  targetId?: string;
 }
+// A system method (`$.…`, from help.methods) or a feature of an APP's contract (help.features), in one shape.
 export interface Feature {
-  type: 'method' | 'cli' | 'event' | 'document';
-  version: string;
-  description: string;
+  type: 'method' | 'event';
+  system?: boolean;
+  description?: string;
+  readOnly?: boolean;
   terminal?: boolean;
   pipe?: boolean;
   doc?: string;
-  schema?: {input?: unknown; output?: unknown; data?: unknown};
+  schema?: {input?: unknown; result?: unknown; data?: unknown};
 }
 export function streamed(feature?: Feature) {
-  return feature?.type === 'cli' || (feature?.type === 'method' && (feature.terminal || feature.pipe));
+  return feature?.type === 'method' && !!(feature.terminal || feature.pipe);
 }
 export type Catalog = Record<string, Feature>;
-// Specialized controls implement these versions of the controller's service documents.
-const panelInterfaces = {
-  '$.app': '2', '$.profile': '2', '$.runners': '2',
-  '$.children': '1', '$.lifecycle': '1', '$.permissions': '1',
-} as const;
-
-export function supports(catalog: Catalog | undefined, service: keyof typeof panelInterfaces) {
-  const feature = catalog?.[service];
-  return feature?.type === 'document' && feature.version === panelInterfaces[service];
-}
-export interface Runner {
-  name: string;
-  available: boolean;
-  enabled: boolean;
-  entrypoint?: string | null;
-  previousEntrypoint?: string | null;
-  source?: { type: 'npm' | 'git'; spec: string; ref?: string };
-}
-export interface Session {
-  user: string | null;
-  browserSession?: string;
-  canChooseSandbox: boolean;
-  canManageApps: boolean;
-}
 export const statusLabel: Record<Status, string> = {
-  working: 'Running', stopping: 'Stopping', stopped: 'Stopped', error: 'Error',
+  running: 'Running', stopping: 'Stopping', stopped: 'Stopped', error: 'Error', unconfigured: 'Not configured', suspended: 'Suspended',
 };
 
 export function errorMessage(error: unknown) {
@@ -72,19 +50,23 @@ export function parseJSON(text: string): unknown {
 }
 
 let active: {
-  user: string;
-  browserSession?: string;
+  key: ConnectionKey;
   connection: PanelConnection | SharedPanelConnection;
   onExpired: (reason?: string) => void;
 } | undefined;
+// Called for each request the tab sends: the controller counts it as activity and extends an owner elevation.
+let activity: (() => void) | undefined;
 
 export function stopPanelConnection() {
   active?.connection.stop();
   active = undefined;
 }
 
-export function startPanelConnection(user: string, onExpired: (reason?: string) => void, browserSession?: string) {
-  if (active?.user === user && active.browserSession === browserSession) {
+export const panelConnectionKey = () => active?.key;
+
+export function startPanelConnection(key: ConnectionKey, onExpired: (reason?: string) => void, onActivity?: () => void) {
+  activity = onActivity;
+  if (active && sameKey(active.key, key)) {
     active.onExpired = onExpired;
     return;
   }
@@ -96,23 +78,23 @@ export function startPanelConnection(user: string, onExpired: (reason?: string) 
     active = undefined;
     notify(reason);
   };
-  if (browserSession && typeof SharedWorker !== 'undefined') {
+  if (typeof SharedWorker !== 'undefined') {
     try {
-      connection = new SharedPanelConnection(user, browserSession, expired);
-      active = { user, browserSession, connection, onExpired };
+      connection = new SharedPanelConnection(key, expired);
+      active = { key, connection, onExpired };
       return;
     } catch (error) {
       // Browser privacy settings can disable worker construction for this origin.
       console.warn('Shared workspace connection unavailable.', error);
     }
   }
-  const url = new URL('/api/ws/web', location.href);
-  if (browserSession) url.searchParams.set('browserSession', browserSession);
-  connection = new PanelConnection(() => new WebSocket(url), async () => {
-    const next = await getSession();
-    return next.user === user && next.browserSession === browserSession;
-  }, expired);
-  active = { user, browserSession, connection, onExpired };
+  connection = new PanelConnection({
+    open: () => new WebSocket(socketUrl(key, location.href)),
+    verify: () => identityUsable(key),
+    onExpired: () => expired(),
+    prelude: prelude(key),
+  });
+  active = { key, connection, onExpired };
 }
 
 export function subscribePanelEvent(...args: Parameters<PanelConnection['subscribe']>) {
@@ -120,12 +102,13 @@ export function subscribePanelEvent(...args: Parameters<PanelConnection['subscri
   return active.connection.subscribe(...args);
 }
 
-export function setPanelWindowPath(path:string) {
-  if (active?.connection instanceof SharedPanelConnection) active.connection.setWindowPath(path);
+export function onPanelNotification(method: string, notify: (params: any) => void) {
+  if (!active) return () => {};
+  return active.connection.onNotification(method, notify);
 }
 
-export function observePanelConsole(notify:(message:ConsoleMessage)=>void) {
-  if (active?.connection instanceof SharedPanelConnection) return active.connection.observeConsole(notify);
+export function setPanelWindowPath(path:string) {
+  if (active?.connection instanceof SharedPanelConnection) active.connection.setWindowPath(path);
 }
 
 export function observePanelConnection(notify: (connection: number | null) => void) {
@@ -135,55 +118,37 @@ export function observePanelConnection(notify: (connection: number | null) => vo
 
 export async function rpc<T = unknown>(method: string, params: unknown): Promise<T> {
   if (!active) throw new Error('Your session has ended. Sign in again.');
+  activity?.();
   return active.connection.rpc<T>(method, params);
 }
 
-export function call<T = unknown>(node: string, method: string, data: unknown = {}, version?: string, files?: FileGrants) {
-  return rpc<T>('call', { node, method, data, version, ...files });
+export function call<T = unknown>(node: string, method: string, input: unknown = {}) {
+  return rpc<T>('call', { node, method, input });
 }
 
-export function getCatalog(node: string) {
-  return rpc<Catalog>('help', { node, features: true, doc: true, schema: true });
+type Help = {node: {id: string; type: string; name: string}; methods: Record<string, {readOnly: boolean; schema?: unknown}>;
+  features: Record<string, {type?: string; description?: string; readOnly?: boolean; doc?: string; schema?: Feature['schema'];
+    streams?: Record<string, string>}>};
+
+// help({node}) as one catalog: the system methods that apply to the node's type, then the APP's features.
+export function catalogOf(help: Help): Catalog {
+  const catalog: Catalog = {};
+  for (const [name, method] of Object.entries(help.methods ?? {})) {
+    catalog[name] = {type: 'method', system: true, readOnly: method.readOnly, schema: {input: method.schema}};
+  }
+  for (const [name, feature] of Object.entries(help.features ?? {})) {
+    const streams = feature.streams ?? {};
+    catalog[name] = {type: feature.type === 'event' ? 'event' : 'method', description: feature.description, readOnly: feature.readOnly,
+      doc: feature.doc, schema: feature.schema, ...(streams.terminal && {terminal: true}), ...((streams.stdin || streams.stdout) && {pipe: true})};
+  }
+  return catalog;
 }
 
-export async function getSession(): Promise<Session> {
-  const response = await fetch('/api/session', { cache: 'no-store' });
-  if (!response.ok) throw new Error('HTTP ' + response.status);
-  return response.json();
+export async function getCatalog(node: string) {
+  return catalogOf(await rpc<Help>('help', { node }));
 }
 
-async function auth<T = unknown>(path: string, data: unknown = {}): Promise<T> {
-  const response = await fetch('/api/auth/' + path, {
-    method: 'POST', credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
-  });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error);
-  return result;
+export async function checkCall(node: string, method: string) {
+  const result = await rpc<{decision: string}>('checkPermissions', {action: {type: 'call', node, method}, mode: 'withoutData'});
+  return result.decision !== 'denied';
 }
-
-export async function register(code: string) {
-  const options = await auth<PublicKeyCredentialCreationOptionsJSON>('register/options', { code });
-  const credential = await navigator.credentials.create({
-    publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options),
-  });
-  if (!(credential instanceof PublicKeyCredential)) throw new Error('Passkey registration was canceled.');
-  await auth('register/verify', credential.toJSON());
-}
-
-export async function login() {
-  const options = await auth<PublicKeyCredentialRequestOptionsJSON>('login/options');
-  const credential = await navigator.credentials.get({
-    publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options),
-  });
-  if (!(credential instanceof PublicKeyCredential)) throw new Error('Passkey sign-in was canceled.');
-  await auth('login/verify', credential.toJSON());
-}
-
-export async function logout() {
-  const current = active;
-  await auth('logout');
-  if (current?.connection instanceof SharedPanelConnection) current.connection.stop(true);
-  if (current === active) stopPanelConnection();
-}
-export const recover = (email: string) => auth('recover', { email });

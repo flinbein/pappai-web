@@ -1,21 +1,13 @@
 import { useState } from 'react';
 import { call, errorMessage, type DirectoryNode } from './api';
-import { withoutData } from './chat-permissions';
 import { Dialog, useMounted } from './controls';
 import { TreeNodeIcon } from './tree-node-icon';
 
-export const nodeIconMethod = '$.node.setIcon';
-export const nodeIconEvent = '$.node.iconChanged';
-export type OpenNodeIcon = (node: DirectoryNode, version: string, trigger: HTMLElement) => void;
+export type OpenNodeIcon = (node: DirectoryNode, trigger: HTMLElement) => void;
 
-export async function canChangeNodeIcon(node: string) {
-  const decision = await withoutData(node, {type:'call', method:nodeIconMethod});
-  return decision === 'allowed' || decision === 'dependsOnData';
-}
-
-export function NodeIconDialog({node, version, close, refresh, feedback}: {
+// The icon is a field of $.node.set: an emoji, or null for the type's default.
+export function NodeIconDialog({node, close, refresh, feedback}: {
   node: DirectoryNode;
-  version: string;
   close: () => void;
   refresh: () => Promise<void>;
   feedback: (error: string) => void;
@@ -30,7 +22,7 @@ export function NodeIconDialog({node, version, close, refresh, feedback}: {
     setBusy(true);
     setError('');
     try {
-      await call(node.id, nodeIconMethod, {icon: next}, version);
+      await call(node.id, '$.node.set', {icon: next});
     } catch (reason) {
       if (mounted.current) {
         setError(errorMessage(reason));

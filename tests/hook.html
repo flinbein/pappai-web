@@ -16,10 +16,12 @@
     constructor() { socket = this; }
     open() { this.readyState = 1; this.onopen(); }
     send(text) { this.sent.push(JSON.parse(text)); }
-    message(body) { this.onmessage({ data: JSON.stringify({ jsonrpc: '2.0', ...body }) }); }
+    message(body) { this.onmessage({ data: JSON.stringify(body) }); }
     close() { this.readyState = 3; }
   }
   window.WebSocket = TestSocket;
+  // The direct connection (no shared worker) is what this page checks.
+  window.SharedWorker = undefined;
   function equal(actual, expected) {
     if (JSON.stringify(actual) !== JSON.stringify(expected)) {
       throw Error(JSON.stringify(actual) + ' differs from ' + JSON.stringify(expected));
@@ -27,7 +29,7 @@
   }
   try {
     for (const alreadyOpen of [true, false]) {
-      startPanelConnection('user', () => { throw Error('Unexpected expiry'); });
+      startPanelConnection({account: 'a', identity: 'user'}, () => { throw Error('Unexpected expiry'); });
       if (alreadyOpen) socket.open();
       const root = createRoot(document.querySelector('#root'));
       const seen = [];
@@ -45,8 +47,8 @@
       equal(socket.sent.map(r => r.method), ['subscriptions.add', 'call']);
       const add = socket.sent[0];
       const first = add.params.subscriptions[0].id;
-      const notify = id => socket.message({ method: 'event',
-        params: { event: 'changed', from: 'app', data: {}, subscriptionIds: [id] } });
+      const notify = id => socket.message({ method: '$.event',
+        params: { name: 'changed', from: 'app', data: {}, subscriptionIds: [id] } });
       render('current');
       equal(socket.sent.length, 2);
       socket.message({ id: add.id, result: {} });

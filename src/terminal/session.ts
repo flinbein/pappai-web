@@ -1,7 +1,7 @@
 import {browserDownload,fileTransfers,launchPayload,redirects,terminalKeyboard} from './file-transfers';
 import {bindSharedScreen, type SharedScreen} from './shared-screen';
 import {activeTerminalPort} from '../panel/shared-client';
-import {openInstallerSocket} from '../panel/installer-socket';
+import {panelConnectionKey} from '../panel/api';
 import type {TerminalStart} from './launch-input';
 import {terminalPixels, type OutputChoice} from './protocol';
 import {FitAddon} from '@xterm/addon-fit';
@@ -24,7 +24,7 @@ type SessionEvents = {
 
 export const defaultFontSize = 16;
 
-export function openTerminal(screen: HTMLElement, fontSize: number, command: TerminalStart | SharedScreen | {installerArgv:string[]}, sandbox: boolean, events: SessionEvents) {
+export function openTerminal(screen: HTMLElement, fontSize: number, command: TerminalStart | SharedScreen, sandbox: boolean, events: SessionEvents) {
   const term = new Terminal({
     allowProposedApi: true, cursorBlink: true, fontSize, fontFamily: 'monospace', scrollback: 3000,
     theme: {background: '#12191b', foreground: '#e5eeec', selectionBackground: '#387466'},
@@ -36,18 +36,17 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: Ter
   term.loadAddon(new WebLinksAddon());
   const shared = 'port' in command ? bindSharedScreen(screen,term,fit,command) : undefined;
   function openSocket() {
-    const port = activeTerminalPort();
-    if ('installerArgv' in command && port) return openInstallerSocket(port);
     const url = new URL('/api/ws/terminal', location.href);
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    url.searchParams.set('start','manual');
-    if (sandbox) url.searchParams.set('sandbox','1');
+    const key = panelConnectionKey();
+    if (key) url.searchParams.set('as', key.actingAs ?? key.identity);
+    if (key?.elevation) url.searchParams.set('elevation', key.elevation);
     const socket = new WebSocket(url);
     socket.binaryType = 'arraybuffer';
     return socket;
   }
   const launch:TerminalStart|undefined = 'port' in command ? undefined :
-    'installerArgv' in command ? {argv:command.installerArgv,env:{}} : command;
+    command;
   const files=launch && fileTransfers(launch,message=>term.writeln(message),browserDownload);
   const socket = shared ? undefined : openSocket();
   const encoder = new TextEncoder();

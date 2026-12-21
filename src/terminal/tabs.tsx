@@ -260,7 +260,8 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
     }
     const intent = ++interaction.current;
     const navigation = navigationIntent.current;
-    const settings = user ? call<{env?:Record<string,string>}>(user,'$.user.env.list') : Promise.resolve(undefined);
+    // The effective environment of the identity (EDITOR, SHELL) comes from $.env.state.
+    const settings = user ? call<{vars?:Record<string,string>}>(user,'$.env.state').then(result => ({env: result.vars})) : Promise.resolve(undefined);
     void settings.then(result => {
       if (intent === interaction.current && navigation === navigationIntent.current)
         launch(fileTerminalCommand(fileRequest,result?.env),true);

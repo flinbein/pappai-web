@@ -8,8 +8,28 @@ import { checkIdentity, elevate, getSession, signOut as endSession, type Account
 import { errorMessage, onPanelNotification, rpc, startPanelConnection, stopPanelConnection } from './api';
 import { type ConnectionKey } from './connection-key';
 import { takeNotice } from '../logic/link-pages';
-import { activeLeaseIds, chooseIdentity, identityKind, rememberIdentity, storedIdentity, switcherChoices, touchElevation,
-  type Choice, type HeldLease } from '../logic/identity';
+import { activeLeaseIds, chooseIdentity, identityKind, rememberIdentity, stoppedNotice, storedIdentity, switcherChoices, touchElevation,
+  usableUsers, type Choice, type HeldLease, type UserStatus } from '../logic/identity';
+import { subscribePanelEvent } from './api';
+
+// The names of the account's USERs, remembered: a stopped USER cannot be asked for its name (the identity check refuses it).
+const NAMES = 'pappai.userNames';
+function rememberedNames(): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem(NAMES) ?? '{}') ?? {}; } catch { return {}; }
+}
+function rememberNames(names: Record<string, string>) {
+  try { localStorage.setItem(NAMES, JSON.stringify({...rememberedNames(), ...names})); } catch { /* Names are a convenience. */ }
+}
+async function namedUsers(account: Account) {
+  const known = rememberedNames();
+  const users = await Promise.all(account.users.map(async id => {
+    const status: UserStatus = account.userStatus?.[id] ?? 'running';
+    const check = status === 'running' ? await checkIdentity(id).catch(() => null) : null;
+    return {id, status, name: check?.ok ? check.name : known[id] ?? id.slice(0, 8)};
+  }));
+  rememberNames(Object.fromEntries(users.filter(u => u.status === 'running').map(u => [u.id, u.name])));
+  return users;
+}
 
 export type { Choice, HeldLease };
 export interface Me { id: string; type: string; name: string; lease?: string; holder?: string }
@@ -38,7 +58,7 @@ export type SessionState =
 
 export function usePanelSession() {
   const [account, setAccount] = useState<Account | null | undefined>(undefined);
-  const [users, setUsers] = useState<{id: string; name: string}[]>([]);
+  const [users, setUsers] = useState<{id: string; name: string; status: UserStatus}[]>([]);
   const [leases, setLeases] = useState<HeldLease[]>([]);
   const [identity, setIdentity] = useState<string | null>(null);
   const [elevation, setElevation] = useState<Elevation | null>(null);
@@ -58,17 +78,14 @@ export function usePanelSession() {
     const session = await getSession();
     if (attempt !== revision.current) return;
     if (!session) { stopPanelConnection(); setAccount(null); return; }
-    const named = (await Promise.all(session.account.users.map(async id => {
-      const check = await checkIdentity(id).catch(() => null);
-      return check?.ok ? {id, name: check.name} : null;
-    }))).filter(user => !!user);
+    const named = await namedUsers(session.account);
     if (attempt !== revision.current) return;
     setUsers(named);
     setLeases(session.leases);
     setAccount(session.account);
     const {tab, last} = storedIdentity();
     // A lease chosen before is restored while the session lists it as active.
-    const chosen = chooseIdentity({users: named.map(user => user.id), leases: activeLeaseIds(session.leases), tab, last});
+    const chosen = chooseIdentity({users: usableUsers(named), leases: activeLeaseIds(session.leases), tab, last});
     if (chosen) lastOrdinary.current = chosen;
     setIdentity(current => current === '~' ? current : chosen);
   }, []);
@@ -114,8 +131,10 @@ export function usePanelSession() {
       const session = await getSession().catch(() => null);
       if (session) {
         setLeases(session.leases);
+        setUsers(await namedUsers(session.account));
+        setAccount(session.account);
         setIdentity(null);
-        setBanner('That identity is no longer available. Choose another.');
+        setBanner(stoppedNotice(session.account.userStatus?.[key.identity]) ?? 'That identity is no longer available. Choose another.');
         return;
       }
       setAccount(null);
@@ -129,12 +148,27 @@ export function usePanelSession() {
     let live = true;
     setMe(null);
     rpc<Me>('me', {}).then(value => { if (live) setMe(value); }, () => {});
+    // Names of USERs the identity check cannot name (stopped or in error) come from discover when the identity sees them.
+    void rpc<{nodes: {id: string; type: string; name: string}[]}>('discover', {}).then(({nodes}) => {
+      const names = Object.fromEntries(nodes.filter(node => node.type === 'user' && account?.users.includes(node.id)).map(node => [node.id, node.name]));
+      rememberNames(names);
+      if (live) setUsers(previous => previous.map(user => names[user.id] ? {...user, name: names[user.id]} : user));
+    }, () => {});
     // A holder is told when a lease is added, suspended, resumed or revoked: read the leases again.
-    const refresh = () => getSession().then(session => { if (live && session) setLeases(session.leases); }, () => {});
+    const refresh = () => getSession().then(async session => {
+      if (!live || !session) return;
+      setLeases(session.leases);
+      const named = await namedUsers(session.account);
+      if (live) setUsers(named);
+    }, () => {});
     const stop = onPanelNotification('$.event', event => {
       if (typeof event?.name === 'string' && event.name.startsWith('pappai.lease.')) void refresh();
     });
-    return () => { live = false; stop(); };
+    // A USER of the account started or stopped elsewhere: the switcher follows (when the identity may see its events).
+    let unsubscribe: (() => void) | undefined;
+    try { if (account?.users.length) unsubscribe = subscribePanelEvent({node: account.users, events: '$.lifecycle.changed'}, () => void refresh(), undefined, () => {}); }
+    catch { /* No live updates of the switcher. */ }
+    return () => { live = false; stop(); unsubscribe?.(); };
   }, [connected]);
 
   const choices = useMemo(() => switcherChoices(users, leases), [users, leases]);

@@ -473,3 +473,11 @@ label.checkbox input { width:auto; }
 .account-owner-toggle { margin:0; }
 .account-back { margin-bottom:.6rem; padding:.3rem .7rem; }
 .feature-readonly { margin-left:.35rem; padding:0 .3rem; border:1px solid var(--line); border-radius:.25rem; color:var(--muted); font-size:.68rem; text-transform:lowercase; }
+.limit-row { display:grid; grid-template-columns:7rem minmax(0,18rem); align-items:center; gap:.3rem .8rem; margin:.7rem 0; }
+.limit-row label { margin:0; }
+.limit-row small[role=alert] { grid-column:2; }
+.size-input { display:flex; gap:.35rem; align-items:center; }
+.size-input input { margin:0; flex:1; min-width:0; }
+.size-input select { margin:0; width:auto; flex:none; }
+.limit-unit { color:var(--muted); font-size:.85rem; flex:none; min-width:3.6rem; }
+.identity-option:disabled .identity-initial,.identity-choice:disabled .avatar { background:var(--muted); }

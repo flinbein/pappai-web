@@ -14,6 +14,7 @@ import { actionLabel, excludeText, filesForm, filesValue, keyRows, keySources, p
   type Action as KeyAction, type FilesForm, type FilesValue, type OwnKey } from '../logic/files-form';
 import { inheritedRows, overrideValue, parseValue, previewValue, validName, valueText, type EnvSetting, type EnvValue } from '../logic/env-form';
 import { describeWarning, suggestNodes } from '../logic/forms';
+import { formatSize, limitsForm, limitsValue, sizeUnits, type Limits, type LimitsForm, type SizeField, type SizeUnit } from '../logic/size-units';
 import { leaseChanges, leaseSummary, toLocalInput, type LeaseInfo } from '../logic/app-logic';
 
 type Choose = (id: string) => void;
@@ -292,20 +293,65 @@ function EnvRow({name, value, parent, error, change}: {name: string; value: EnvV
 
 // ---- Limits ----
 
-export function LimitsEditor({id, catalog}: {id: string; catalog: Catalog}) {
-  const setting = useVersionedSetting<Record<string, unknown>>({id, get: '$.limits.get', set: '$.limits.set', field: 'limits', events: ['$.limits.changed'], fallback: {}});
-  const usage = useNodeData<{usage: unknown}>(id, '$.limits.state', ['$.limits.changed']);
-  const schema = propsOf(catalog['$.limits.set']?.schema?.input).limits ?? {type: 'object'};
+function SizeInput({label, field, change, error}: {label: string; field: SizeField; change: (field: SizeField) => void; error?: string}) {
+  return <div className="limit-row">
+    <label htmlFor={'limit-' + label}>{label}</label>
+    <div className="size-input">
+      <input id={'limit-' + label} inputMode="decimal" value={field.text} placeholder="No limit" aria-invalid={!!error || undefined}
+        onChange={event => change({...field, text: event.target.value})}/>
+      <select aria-label={label + ' unit'} value={field.unit} onChange={event => change({...field, unit: event.target.value as SizeUnit})}>
+        {sizeUnits.map(unit => <option key={unit}>{unit}</option>)}
+      </select>
+    </div>
+    {error && <small role="alert">{error}</small>}
+  </div>;
+}
+
+// Plain numbers on the controller (bytes, cores, a count); the form shows sizes in units. An empty field is no limit
+// at this node. The parent's limit is not shown: parents limit their whole subtree in sum.
+export function LimitsEditor({id}: {id: string; catalog?: Catalog}) {
+  const setting = useVersionedSetting<Limits>({id, get: '$.limits.get', set: '$.limits.set', field: 'limits', events: ['$.limits.changed'], fallback: {}});
+  const usage = useNodeData<{usage: {memory?: number; pids?: number; cpuUsec?: number} | null}>(id, '$.limits.state', ['$.limits.changed']);
+  const [form, setForm] = useState<LimitsForm>();
+  const [errors, setErrors] = useState<Partial<Record<keyof LimitsForm, string>>>({});
+  const loadedText = setting.loaded ? JSON.stringify(setting.loaded.value) : undefined;
+  useEffect(() => { if (setting.loaded && !setting.dirty) { setForm(limitsForm(setting.loaded.value)); setErrors({}); } }, [loadedText]);
   if (setting.error && !setting.loaded) return <p role="alert">{setting.error}</p>;
-  if (setting.text === undefined) return <p role="status">Loading limits…</p>;
-  return <section className="setting-editor">
+  if (!form) return <p role="status">Loading limits…</p>;
+  const change = (next: LimitsForm) => {
+    setForm(next);
+    const result = limitsValue(next);
+    setErrors(result.ok ? {} : result.errors);
+    // An invalid form still counts as an edit: keep the draft different from the stored value.
+    setting.setText(result.ok ? formatJSON(result.value) : JSON.stringify({invalid: next}));
+  };
+  const used = usage.data?.usage;
+  return <section className="setting-editor limits-editor">
     <h2>Limits</h2>
-    <p className="setting-help">Memory and /tmp take sizes such as <code>512MiB</code>; an empty field inherits the parent’s limit.</p>
-    <SchemaInput label="Limits" schema={schema} value={setting.text} change={setting.setText} compactJson seedOptional/>
+    <p className="setting-help">A limit covers this node and everything below it. An empty field sets no limit here.</p>
+    <SizeInput label="Memory" field={form.memory} change={memory => change({...form, memory})} error={errors.memory}/>
+    <div className="limit-row">
+      <label htmlFor="limit-cpu">CPU</label>
+      <div className="size-input"><input id="limit-cpu" inputMode="decimal" value={form.cpu} placeholder="No limit" aria-invalid={!!errors.cpu || undefined}
+        onChange={event => change({...form, cpu: event.target.value})}/><span className="limit-unit">cores</span></div>
+      {errors.cpu && <small role="alert">{errors.cpu}</small>}
+    </div>
+    <div className="limit-row">
+      <label htmlFor="limit-processes">Processes</label>
+      <div className="size-input"><input id="limit-processes" inputMode="numeric" value={form.processes} placeholder="No limit" aria-invalid={!!errors.processes || undefined}
+        onChange={event => change({...form, processes: event.target.value})}/><span className="limit-unit">at most</span></div>
+      {errors.processes && <small role="alert">{errors.processes}</small>}
+    </div>
+    <SizeInput label="/tmp" field={form.tmp} change={tmp => change({...form, tmp})} error={errors.tmp}/>
     <SettingActions setting={setting} save={() => {
-      try { void setting.save(readSchemaInput(setting.text ?? '', schema)); } catch (reason) { setting.setMessage(errorMessage(reason)); }
+      const result = limitsValue(form);
+      if (result.ok) void setting.save(result.value); else { setErrors(result.errors); setting.setMessage('Correct the marked fields.'); }
     }}/>
-    {usage.data?.usage != null && <><h3>Usage</h3><pre className="setting-json">{formatJSON(usage.data.usage)}</pre></>}
+    {used && <><h3>Usage now</h3><dl className="lease-facts">
+      {typeof used.memory === 'number' && <><dt>Memory</dt><dd>{(({text, unit}) => `${text} ${unit}`)(formatSize(used.memory))}</dd></>}
+      {typeof used.pids === 'number' && <><dt>Processes</dt><dd>{used.pids}</dd></>}
+      {typeof used.cpuUsec === 'number' && <><dt>CPU time</dt><dd>{(used.cpuUsec / 1e6).toFixed(1)} s</dd></>}
+    </dl></>}
   </section>;
 }
 

@@ -23,7 +23,7 @@ const statusMarks: Record<'working' | 'stopping' | 'stopped' | 'error', ReactEle
 };
 
 export function lifecycleStatus(type: NodeType, status: Status | undefined) {
-  return type === 'app' || type === 'lease' ? status : undefined;
+  return type === 'app' || type === 'lease' || type === 'user' ? status : undefined;
 }
 
 export function nodeStatusLabel(type: NodeType, status: Status | undefined) {

@@ -55,13 +55,13 @@ export function IdentityMenu({ session, feedback, hidden, beforeConsole }: {
       <div className="identity-options" role="group" aria-label="Act as">
         {session.choices.map(choice => {
           const current = choice.id === session.identity;
-          const inactive = !!choice.lease && !choice.lease.active;
+          const inactive = (!!choice.lease && !choice.lease.active) || !!choice.inactive;
           return <button key={choice.id} type="button" className="identity-option" data-lease={choice.lease ? '' : undefined}
             aria-pressed={current} disabled={inactive} title={choice.lease?.lessorName ? 'Lent by ' + choice.lease.lessorName : choice.id}
             onClick={() => { close(); if (!current) session.choose(choice.id); }}>
             {choice.lease ? <KeyRound size={14} aria-hidden="true"/> : <span className="identity-initial" aria-hidden="true">{choice.name.slice(0, 1).toUpperCase()}</span>}
             <span className="identity-name">{choice.name}</span>
-            {inactive && <small>{choice.lease!.reason}</small>}
+            {inactive && <small>{choice.inactive ?? choice.lease?.reason}</small>}
             {current && <Check className="identity-check" size={15} aria-label="Current"/>}
           </button>;
         })}

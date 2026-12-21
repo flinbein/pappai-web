@@ -61,3 +61,22 @@ test('a request extends the elevation to 15 idle minutes; small steps keep the s
   assert.equal(touchElevation(fresh, 62_000), fresh, 'under 5 s of change: no new state');
   assert.equal(touchElevation(null, 1), null);
 });
+
+import { stoppedNotice, usableUsers } from '../src/logic/identity.ts';
+
+test('stopped and broken USERs are listed grey and cannot be chosen; so are the leases they hold', () => {
+  const users = [{id: 'u1', name: 'Ana', status: 'running'}, {id: 'u2', name: 'Bob', status: 'stopped'}, {id: 'u3', name: 'Cy', status: 'error'}];
+  const leases = [{id: 'L1', name: 'Build', lessor: 'A', lessorName: 'CI', holder: 'u2', holderStatus: 'stopped', active: true}];
+  assert.deepEqual(switcherChoices(users, leases), [
+    {id: 'u1', name: 'Ana'},
+    {id: 'u2', name: 'Bob', inactive: 'stopped'},
+    {id: 'L1', name: 'Build', lease: {of: 'u2', lessorName: 'CI', active: false, reason: 'holder stopped'}},
+    {id: 'u3', name: 'Cy', inactive: 'error'},
+  ]);
+  assert.deepEqual(usableUsers(users), ['u1']);
+  assert.deepEqual(activeLeaseIds(leases), []);
+  assert.equal(chooseIdentity({users: usableUsers(users), leases: [], tab: 'u2', last: null}), 'u1');
+  assert.equal(stoppedNotice('stopped'), 'This user was stopped.');
+  assert.equal(stoppedNotice('error'), 'This user is in error.');
+  assert.equal(stoppedNotice('running'), null);
+});

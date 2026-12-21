@@ -125,7 +125,7 @@ export function Workspace({ session, feedback }: { session: Session; feedback: F
       try {
         const {nodes} = await rpc<{nodes: DirectoryNode[]}>('discover', {description: true});
         // The tree shows the status of APPs and LEASEs; discover does not carry it.
-        return Promise.all(nodes.map(async node => node.type !== 'app' && node.type !== 'lease' ? node
+        return Promise.all(nodes.map(async node => node.type !== 'app' && node.type !== 'lease' && node.type !== 'user' ? node
           : {...node, status: await call<{status: DirectoryNode['status']}>(node.id, '$.lifecycle.get').then(r => r.status, () => undefined)}));
       } finally {
         directoryReads.current--;

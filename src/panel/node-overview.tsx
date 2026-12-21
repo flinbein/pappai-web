@@ -12,6 +12,7 @@ import { snapshotReader } from './refresh-snapshot';
 import { NodeStatusMark, nodeStatusLabel, TreeNodeIcon } from './tree-node-icon';
 import { useNodeCatalog, useNodeOverviewEvent } from './node-catalog';
 import { RpcError } from './transport';
+import { formatSize } from '../logic/size-units';
 
 // What the overview reads, each from the system method that the node's type offers (help lists it).
 export interface OverviewData {
@@ -118,7 +119,9 @@ export function envSummary(data?: OverviewData['env']) {
 export function limitsSummary(data?: OverviewData['limits']) {
   if (!data) return;
   const set = Object.entries(data.limits ?? {}).filter(([, value]) => value !== null && value !== undefined);
-  return set.length ? set.map(([name, value]) => name + ' ' + value).join(' · ') : 'inherited';
+  const shown = (name: string, value: unknown) => typeof value === 'number' && (name === 'memory' || name === 'tmp')
+    ? (({text, unit}) => text + ' ' + unit)(formatSize(value)) : String(value);
+  return set.length ? set.map(([name, value]) => name + ' ' + shown(name, value)).join(' · ') : 'none';
 }
 
 export function OverviewHeading({node, status, warning, start, stop, rename, changeIcon, feedback}: {

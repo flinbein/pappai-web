@@ -35,10 +35,11 @@ export function SessionScreens({ state, reload, feedback, title }: {
     <p>Choose who this tab acts as. You can change it later in the menu at the bottom left.</p>
     <ul className="identity-list">{state.choices.map(choice => <li key={choice.id}>
       <button type="button" className="identity-choice" data-lease={choice.lease ? '' : undefined}
-        disabled={!!choice.lease && !choice.lease.active} onClick={() => state.choose(choice.id)}>
+        disabled={(!!choice.lease && !choice.lease.active) || !!choice.inactive} onClick={() => state.choose(choice.id)}>
         {choice.lease ? <KeyRound className="identity-lease-icon" size={15} aria-hidden="true"/>
           : <span className="avatar" aria-hidden="true">{choice.name.slice(0, 1).toUpperCase()}</span>}
         <span className="identity-name">{choice.name}</span>
+        {choice.inactive && <small>{choice.inactive}</small>}
         {choice.lease && <small>{choice.lease.active ? choice.lease.lessorName ? 'lent by ' + choice.lease.lessorName : 'lease' : choice.lease.reason}</small>}
       </button>
     </li>)}</ul>

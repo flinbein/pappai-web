@@ -108,7 +108,7 @@ export function NodeTreeMenu({node, source, x, y, hidden, transfers, identity, o
   actAs?: () => void;
 }) {
   const allowed = useMenuPermissions(node, identity);
-  const status: Status | undefined = node.type === 'app' || node.type === 'lease' ? node.status : undefined;
+  const status: Status | undefined = node.type === 'app' || node.type === 'lease' || node.type === 'user' ? node.status : undefined;
   const creates = createActions(node.type);
   return <TreeMenu id="node-tree-menu" label={'Actions for ' + node.name} x={x} y={y} close={close}>
     <div className="tree-quick-actions" role="group" aria-label="Node actions">

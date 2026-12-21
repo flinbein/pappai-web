@@ -186,3 +186,16 @@ test('notifications reach their listeners; events without subscriptions go to $.
   assert.deepEqual(lease, ['pappai.lease.suspended']);
   assert.deepEqual(all, ['$.files.batch.progress', '$.event']);
 });
+
+test('a request while the connection waits to reconnect connects at once instead of failing (a tab reloaded during a backoff)', async t => {
+  const { client, sockets } = setup(t, undefined, { retryMs: 60_000 });
+  sockets[0].open();
+  sockets[0].close(1006);
+  assert.equal(sockets.length, 1, 'the next attempt waits for the backoff');
+  const result = client.rpc('files.list', { path: '/' });
+  assert.equal(sockets.length, 2, 'the request starts a connection now');
+  sockets[1].open();
+  assert.deepEqual(sockets[1].sent.map(m => m.method), ['files.list']);
+  sockets[1].message({ id: sockets[1].sent[0].id, result: { entries: [] } });
+  assert.deepEqual(await result, { entries: [] });
+});

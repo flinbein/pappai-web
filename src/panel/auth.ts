@@ -1,8 +1,8 @@
 // Sign-in over /api/auth (docs/accounts.md): passkeys, a sign-in link by email, the session and owner elevation.
 import { RpcError } from './transport';
-import type { HeldLease } from '../logic/identity';
+import type { HeldLease, UserStatus } from '../logic/identity';
 
-export type Account = {id: string; email: string; owner: boolean; users: string[]};
+export type Account = {id: string; email: string; owner: boolean; users: string[]; userStatus?: Record<string, UserStatus>};
 export type Elevation = {elevation: string; idleUntil: number};
 
 async function post<T>(path: string, body: unknown = {}): Promise<T> {

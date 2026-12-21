@@ -85,6 +85,8 @@ export class PanelConnection {
   private timer?: ReturnType<typeof setTimeout>;
   private stopped = false;
   private failures = 0;
+  // Between a lost socket and the next attempt: a request then connects at once instead of failing.
+  private waiting = false;
   private nextId = 0;
   private requests = new Map<number, Request>();
   private listeners = new Map<string, Registration>();
@@ -140,7 +142,10 @@ export class PanelConnection {
     if (this.stopped) return;
     this.failures++;
     const delay = Math.min((this.options.retryMs ?? 1000) * 2 ** Math.min(this.failures - 1, 5), 30_000);
-    const later = () => { this.timer = setTimeout(() => { if (!this.stopped) this.connect(); }, delay); };
+    const later = () => {
+      this.waiting = true;
+      this.timer = setTimeout(() => { this.waiting = false; if (!this.stopped) this.connect(); }, delay);
+    };
     const verify = this.options.verify;
     if (!refused || !verify) { later(); return; }
     // A refused socket is checked at once; the retry after a usable check still waits. A failed check retries.
@@ -252,6 +257,13 @@ export class PanelConnection {
 
   private request(method: string, params: unknown, resolve: Request['resolve'], reject: Request['reject']) {
     const id = ++this.nextId;
+    // A tab that asks while the connection waits out a backoff (often a reload after an outage) should not get errors
+    // until the timer fires: try now.
+    if (!this.socket && this.waiting && !this.stopped) {
+      clearTimeout(this.timer);
+      this.waiting = false;
+      this.connect();
+    }
     const socket = this.socket;
     if (!socket || socket.readyState > 1) {
       reject(disconnected());

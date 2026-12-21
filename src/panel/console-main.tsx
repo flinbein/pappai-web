@@ -18,7 +18,7 @@ function ConsolePage() {
         <div className="standalone-console-tools">
           <label className="console-identity">RPC acts as<select value={state.session.identity} onChange={event => event.target.value === '~'
             ? void state.session.actAsOwner() : state.session.choose(event.target.value)}>
-            {state.session.choices.map(choice => <option key={choice.id} value={choice.id} disabled={!!choice.lease && !choice.lease.active}>
+            {state.session.choices.map(choice => <option key={choice.id} value={choice.id} disabled={(!!choice.lease && !choice.lease.active) || !!choice.inactive}>
               {choice.lease ? '↳ ' : ''}{choice.name}</option>)}
             {state.session.account.owner && <option value="~">{state.session.kind === 'owner' ? identityLabel(state.session) : 'Act as owner…'}</option>}
           </select></label>

@@ -97,7 +97,7 @@ function NodePanelContent({ user, session, node, nodes, permissionRevision, acti
     return () => { active = false; };
   }, [id, type, permissionRevision, connection, session.key.actingAs, session.identity]);
 
-  const lifecycle = (type === 'app' || type === 'lease') && catalog?.['$.lifecycle.get']?.type === 'method';
+  const lifecycle = (type === 'app' || type === 'lease' || type === 'user') && catalog?.['$.lifecycle.get']?.type === 'method';
   const readStatus = useMemo(() => snapshotReader(
     () => call<{status: Status}>(id, '$.lifecycle.get'),
     result => { if (mounted.current) setStatus(result.status); },

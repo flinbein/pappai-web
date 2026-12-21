@@ -1,6 +1,6 @@
 import {createContext, useCallback, useContext, useEffect, useRef, useState} from 'react';
 import type {DragEvent, FormEvent, MouseEvent, ReactNode} from 'react';
-import {errorMessage, panelConnectionKey, rpc} from './api';
+import {errorMessage, observePanelConnection, panelConnectionKey, rpc} from './api';
 import {Dialog, field, useMounted} from './controls';
 import {useFileBatches} from './file-batches';
 import {fileUrl, zipUrl} from '../logic/files-logic';
@@ -269,6 +269,11 @@ function FilesSidebar({user, onTerminal}: {user: string | null; onTerminal?: (re
   // Batches reload the folders they touched (those the tree has listed).
   const listed = useRef(listings);
   listed.current = listings;
+  // A folder that could not be listed is read again when the connection comes back (after an outage or a deploy).
+  useEffect(() => observePanelConnection(connection => {
+    if (connection === null) return;
+    for (const [path, listing] of listed.current) if (listing.error) load(path);
+  }), [load]);
   const batches = useFileBatches(paths => {for (const path of new Set(paths)) if (listed.current.has(path)) load(path);});
 
   function closeMenu(restoreFocus: boolean) {

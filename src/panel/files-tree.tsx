@@ -216,7 +216,7 @@ function FileBranch({path}: {path: string}) {
   const {load, listings, showHidden} = useContext(FilesContext)!;
   useEffect(() => load(path), [load, path]);
   const listing = listings.get(path);
-  if (listing?.error) return <p className="files-branch-message" role="status">Could not list this folder. <button type="button" onClick={() => load(path)}>Retry</button></p>;
+  if (listing?.error) return <p className="files-branch-message" role="status" title={listing.error}>Could not list this folder: {listing.error} <button type="button" onClick={() => load(path)}>Retry</button></p>;
   if (!listing?.entries) return <p className="files-branch-message" role="status">Loading files…</p>;
   const visible = listing.entries.filter(entry => showHidden || !isHiddenFilePath(fileChild(path, entry.name)));
   if (!visible.length) return <p className="files-branch-message">{listing.entries.length ? 'No visible files.' : 'No files.'}</p>;

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { errorMessage, onPanelNotification, panelConnectionKey, rpc } from './api';
 import { Dialog } from './controls';
 import { fileUrl } from '../logic/files-logic';
-import { afterPlan, batchReducer, choicesFor, clearBatch, generalChoices, isActive, loadBatch, resolutionsFor, retryItems,
+import { afterPlan, batchReducer, choicesFor, clearBatch, effectiveChoice, generalChoices, isActive, loadBatch, resolutionsFor, retryItems,
   saveBatch, summary, type Bar, type BatchState, type Conflict, type Op, type Plan, type Resolution, type Upload } from '../logic/files-batch-logic';
 import { putFile, type Picked } from '../logic/files-upload';
 
@@ -113,7 +113,8 @@ export function useFileBatches(reload: (folders: string[]) => void) {
 }
 
 // One dialog for every conflict of a plan: a general answer and, where needed, another one per path. Merge is offered
-// only for a folder over a folder.
+// only for a folder over a folder. A target that holds the source (moving /a/x/x to /a) offers only skip and keep both;
+// a general replace or merge skips it, and its row says so.
 function ConflictDialog({asking, start, cancel}: {asking: Asking; start: (resolutions: object) => void; cancel: () => void}) {
   const {conflicts, errors} = asking.plan;
   const general = generalChoices(conflicts);
@@ -125,10 +126,11 @@ function ConflictDialog({asking, start, cancel}: {asking: Asking; start: (resolu
       {general.map(r => <option key={r} value={r}>{LABEL[r]}</option>)}</select></label>
     <div className="setting-table files-conflicts"><table><tbody>{conflicts.map((conflict: Conflict) => <tr key={conflict.path}>
       <td><code title={conflict.target}>{conflict.target}</code><br/>
-        <small>{conflict.kind === 'directory' ? 'a folder over a folder' : `existing ${conflict.existing.type}, ${conflict.existing.size} bytes`}</small></td>
+        <small>{conflict.holdsSource ? 'holds the item itself: only skip or keep both' : conflict.kind === 'directory' ? 'a folder over a folder' : `existing ${conflict.existing.type}, ${conflict.existing.size} bytes`}</small></td>
       <td><select aria-label={`Answer for ${conflict.path}`} value={overrides[conflict.path] ?? ''}
         onChange={event => setOverrides(previous => ({...previous, [conflict.path]: event.target.value as Resolution}))}>
-        <option value="">As for all</option>{choicesFor(conflict.kind).map(r => <option key={r} value={r}>{LABEL[r]}</option>)}
+        <option value="">{effectiveChoice(choice, conflict) === choice ? 'As for all' : `As for all: ${LABEL[effectiveChoice(choice, conflict)]}`}</option>
+        {choicesFor(conflict.kind, conflict.holdsSource).map(r => <option key={r} value={r}>{LABEL[r]}</option>)}
       </select></td>
     </tr>)}</tbody></table></div>
     {errors.length > 0 && <><h3>These items cannot run</h3><ul className="setting-warnings">{errors.map(e => <li key={e.path}><code>{e.path}</code>: {e.message}</li>)}</ul></>}

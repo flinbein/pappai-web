@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { afterPlan, batchReducer, choicesFor, clearBatch, dragPaths, dropAction, generalChoices, loadBatch, needsReload, resolutionsFor, retryItems, saveBatch, summary } from '../src/logic/files-batch-logic.ts';
+import { afterPlan, batchReducer, choicesFor, clearBatch, effectiveChoice, dragPaths, dropAction, generalChoices, loadBatch, needsReload, resolutionsFor, retryItems, saveBatch, summary } from '../src/logic/files-batch-logic.ts';
 import { collectEntries, fromFileList } from '../src/logic/files-upload.ts';
 
 const fileC = (path, kind = 'file') => ({path, target: `/to/${path.split('/').pop()}`, kind, existing: {type: kind, size: 1, mtime: 0, bytes: 1}});
@@ -120,4 +120,18 @@ test('files dropped from the system: folders by their relative paths', async () 
   const got = await collectEntries([file('top.txt'), dir('docs', [file('a.md'), dir('img', [file('b.png')])])]);
   assert.deepEqual(got.map(g => g.path), ['top.txt', 'docs/a.md', 'docs/img/b.png']);
   assert.deepEqual(fromFileList([{name: 'x', webkitRelativePath: 'f/x', size: 2}, {name: 'y', webkitRelativePath: '', size: 3}]).map(g => g.path), ['f/x', 'y']);
+});
+
+test('a target that holds the source offers only skip and keep both; a destructive general answer skips it', () => {
+  const holds = {...fileC('/a/x/x', 'directory'), target: '/a/x', holdsSource: true};
+  const other = fileC('/a/d', 'directory');
+  assert.deepEqual(choicesFor('directory', true), ['skip', 'keep-both']);
+  assert.deepEqual(generalChoices([holds]), ['skip', 'keep-both']);
+  assert.deepEqual(generalChoices([holds, other]), ['skip', 'replace', 'keep-both', 'merge'], 'the others may still be replaced or merged');
+  assert.equal(effectiveChoice('merge', holds), 'skip');
+  assert.equal(effectiveChoice('keep-both', holds), 'keep-both');
+  assert.equal(effectiveChoice('merge', other), 'merge');
+  assert.deepEqual(resolutionsFor('merge', {}, [holds, other]), {default: 'merge', byPath: {'/a/x/x': 'skip'}});
+  assert.deepEqual(resolutionsFor('merge', {'/a/x/x': 'keep-both'}, [holds, other]), {default: 'merge', byPath: {'/a/x/x': 'keep-both'}});
+  assert.deepEqual(resolutionsFor('replace', {'/a/x/x': 'replace'}, [holds]), {default: 'replace', byPath: {'/a/x/x': 'skip'}}, 'replace is never sent for it');
 });

@@ -6,7 +6,7 @@ import { Action, Dialog, useMounted, type Feedback } from './controls';
 import { confirmPasskey, createPasskey } from './auth';
 import { usePappaiEvent } from './use-pappai-event';
 import { NodeReference } from './node-overview';
-import { accountsQuery, addPasskey, lastSignIn, sessionLabel } from '../logic/account-logic';
+import { accountsQuery, addPasskey, changeEmail, deletePasskey, lastSignIn, sessionLabel } from '../logic/account-logic';
 import { passkeyName } from '../logic/link-pages';
 import type { Session } from './session';
 
@@ -60,7 +60,7 @@ function OwnAccount({nodes, choose}: {nodes: DirectoryNode[]; choose: Choose}) {
         <td className="setting-row-actions">
           <button type="button" className="overview-icon-button" aria-label={`Rename ${key.name}`} title="Rename" onClick={() => setRenaming({id: key.id, name: key.name})}><Pencil size={14}/></button>
           <Action className="overview-icon-button" aria-label={`Remove ${key.name}`} title="Remove" feedback={setMessage}
-            run={async () => { await rpc('account.passkeys.delete', {id: key.id}); setMessage('Removed ' + key.name + '.'); await passkeys.reload(); }}><Trash2 size={14}/></Action>
+            run={async () => { await deletePasskey((method, params) => rpc(method, params ?? {}), key.id, confirmPasskey); setMessage('Removed ' + key.name + '.'); await passkeys.reload(); }}><Trash2 size={14}/></Action>
         </td></tr>)}
     </tbody></table></div>
     <Action className="secondary" feedback={setMessage} run={async () => {
@@ -98,18 +98,24 @@ function OwnAccount({nodes, choose}: {nodes: DirectoryNode[]; choose: Choose}) {
 
 function EmailDialog({current, close, feedback}: {current: string; close: () => void; feedback: Feedback}) {
   const [email, setEmail] = useState('');
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState<'sent' | 'enroll'>();
   const [error, setError] = useState('');
   return <Dialog id="email-change" labelledBy="email-change-title" close={close}>
     <h2 id="email-change-title">Change email</h2>
-    {sent ? <><p>A confirmation link is on its way to <strong>{email}</strong>. Open it within 10 minutes; until then {current} stays in use.</p>
+    {sent === 'enroll' ? <><p>Changing the email is confirmed with a passkey, and this account has none. A link to create one was sent to {current}: create a passkey with it, then change the email.</p>
+      <div className="app-actions"><button type="button" onClick={close}>Close</button></div></>
+      : sent ? <><p>A confirmation link is on its way to <strong>{email}</strong>. Open it within 10 minutes; until then {current} stays in use.</p>
       <div className="app-actions"><button type="button" onClick={close}>Close</button></div></>
       : <form onSubmit={async event => {
         event.preventDefault();
-        try { await rpc('account.email.change', {email: email.trim()}); setSent(true); feedback('A confirmation link was sent to ' + email.trim() + '.'); }
+        try {
+          const result = await changeEmail((method, params) => rpc(method, params ?? {}), email.trim(), confirmPasskey);
+          setSent(result);
+          feedback(result === 'sent' ? 'A confirmation link was sent to ' + email.trim() + '.' : 'A link to create a passkey was sent to ' + current + '.');
+        }
         catch (reason) { setError(errorMessage(reason)); }
       }}>
-        <p>Now {current}.</p>
+        <p>Now {current}. You confirm the change with one of your passkeys.</p>
         <label>New email address<input type="email" value={email} onChange={event => setEmail(event.target.value)} required autoFocus autoComplete="email"/></label>
         <p role="alert">{error}</p>
         <div className="app-actions"><button type="button" className="secondary" onClick={close}>Cancel</button><button type="submit">Send confirmation link</button></div>

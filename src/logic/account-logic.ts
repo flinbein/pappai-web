@@ -31,3 +31,23 @@ export async function addPasskey(request: Request, io: PasskeyIo): Promise<'adde
   await request('account.passkeys.register', {challengeId: r.challengeId, response: await io.createPasskey(r.options), name: io.name});
   return 'added';
 }
+
+type UsePasskey = (options: unknown) => Promise<unknown>;
+// A method that confirms a passkey first: the first call answers {confirm: "passkey", challengeId, options}; the same
+// call again with the assertion does the work. Other answers are returned as they are.
+async function withPasskey(request: Request, method: string, params: Record<string, unknown>, usePasskey: UsePasskey) {
+  const r = await request(method, params);
+  if (r?.confirm !== 'passkey') return r;
+  return request(method, {...params, challengeId: r.challengeId, response: await usePasskey(r.options)});
+}
+
+// Changing the email: after the confirmation a link goes to the new address. An account without passkeys cannot
+// confirm; the controller sends an enroll link to its current address instead ({confirm: "email"}).
+export async function changeEmail(request: Request, email: string, usePasskey: UsePasskey): Promise<'sent' | 'enroll'> {
+  const r = await withPasskey(request, 'account.email.change', {email}, usePasskey);
+  return r?.confirm === 'email' ? 'enroll' : 'sent';
+}
+
+export async function deletePasskey(request: Request, id: string, usePasskey: UsePasskey): Promise<void> {
+  await withPasskey(request, 'account.passkeys.delete', {id}, usePasskey);
+}

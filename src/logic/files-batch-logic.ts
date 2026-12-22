@@ -3,7 +3,9 @@
 export type Op = 'move' | 'copy' | 'remove' | 'upload';
 export type Resolution = 'skip' | 'replace' | 'keep-both' | 'merge';
 export type Failure = {path: string; code: string; message: string};
-export type Conflict = {path: string; target: string; kind: 'file' | 'directory'; existing: {type: string; size: number; mtime: number}};
+export type Conflict = {path: string; target: string; kind: 'file' | 'directory'; existing: {type: string; size: number; mtime: number};
+  // The target is the source or holds it (moving /a/x/x to /a): replacing or merging it would destroy the source.
+  holdsSource?: boolean};
 export type Plan = {planId: string | null; items: unknown[]; bytes: number; conflicts: Conflict[]; errors: Failure[]};
 export type Upload = {path: string; target: string; mode: 'create' | 'replace'};
 export type BatchState = {id: string; op: Op; status: 'planned' | 'running' | 'done' | 'cancelled'; total: number; done: number; skipped: number;
@@ -106,15 +108,24 @@ export function retryItems(b: Bar): {op: Op; to?: string; items: string[]} | nul
   return items.length ? {op: b.op, to: b.to, items} : null;
 }
 
-export const choicesFor = (kind: Conflict['kind']): Resolution[] => kind === 'directory' ? ['skip', 'replace', 'keep-both', 'merge'] : ['skip', 'replace', 'keep-both'];
-// The general choice offers merge only when every conflict is a folder over a folder.
-export const generalChoices = (conflicts: Conflict[]): Resolution[] => choicesFor(conflicts.every(c => c.kind === 'directory') ? 'directory' : 'file');
+export const choicesFor = (kind: Conflict['kind'], holdsSource = false): Resolution[] =>
+  holdsSource ? ['skip', 'keep-both'] : kind === 'directory' ? ['skip', 'replace', 'keep-both', 'merge'] : ['skip', 'replace', 'keep-both'];
+// The general choice offers merge only when every conflict is a folder over a folder. Conflicts whose target holds the
+// source do not narrow it: a general replace or merge skips them (effectiveChoice), unless they have their own answer.
+export function generalChoices(conflicts: Conflict[]): Resolution[] {
+  const others = conflicts.filter(c => !c.holdsSource);
+  if (!others.length) return choicesFor('file', true);
+  return choicesFor(others.every(c => c.kind === 'directory') ? 'directory' : 'file');
+}
+// What the general answer does to one conflict.
+export const effectiveChoice = (general: Resolution, c: Conflict): Resolution => choicesFor(c.kind, c.holdsSource).includes(general) ? general : 'skip';
 
 export function resolutionsFor(general: Resolution, overrides: Record<string, Resolution>, conflicts: Conflict[]): {default: Resolution; byPath?: Record<string, Resolution>} {
   const byPath: Record<string, Resolution> = {};
   for (const c of conflicts) {
-    const r = overrides[c.path];
-    if (r && r !== general && choicesFor(c.kind).includes(r)) byPath[c.path] = r;
+    const own = overrides[c.path];
+    const r = own && choicesFor(c.kind, c.holdsSource).includes(own) ? own : effectiveChoice(general, c);
+    if (r !== general) byPath[c.path] = r;
   }
   return Object.keys(byPath).length ? {default: general, byPath} : {default: general};
 }

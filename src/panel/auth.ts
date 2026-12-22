@@ -1,5 +1,5 @@
 // Sign-in over /api/auth (docs/accounts.md): passkeys, a sign-in link by email, the session and owner elevation.
-import { RpcError } from './transport';
+import { RpcError } from './transport.ts';
 import type { HeldLease, UserStatus } from '../logic/identity';
 
 export type Account = {id: string; email: string; owner: boolean; users: string[]; userStatus?: Record<string, UserStatus>};

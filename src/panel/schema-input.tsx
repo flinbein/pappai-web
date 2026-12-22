@@ -43,7 +43,10 @@ export function SchemaInput(props:Props) {
 }
 
 function EditableSchemaInput({id,label,value,change,schema,layout=schema,compactJson=false,emptyAllowed=false,seedOptional=true,saveForm=false,savedForm,afterInput}:Props) {
-  const editorSchema=typeof layout==='string'?undefined:layout;
+  // An equal schema in a new object (a method's schema from the catalog, then from its documentation) keeps the form:
+  // a new root would replace every input, losing what was typed meanwhile.
+  const layoutKey=typeof layout==='string'?'':stringify(layout);
+  const editorSchema=useMemo(()=>typeof layout==='string'?undefined:layout,[layoutKey]);
   const supportsForm=editorKind(editorSchema)!=='json';
   const schemaKey=useMemo(()=>saveForm?stringify(editorSchema):'', [editorSchema,saveForm]);
   const [mode,setMode]=useState<'form'|'json'>('form');

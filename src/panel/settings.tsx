@@ -101,7 +101,7 @@ export function FilesEditor({id, node, nodes, choose}: {id: string; node: Direct
         <thead><tr><th>Path</th><th>Mode</th></tr></thead>
         <tbody>{state.data.tree.map(row => <tr key={row.path} onClick={() => setSource(row.source
           ? `${row.path}: ${row.mode === 'none' ? 'no access' : modeText(row.mode)} from key ${row.source.key} of ${nodes.find(n => n.id === row.source!.origin)?.name ?? row.source.origin}`
-          : `${row.path}: no access`)} className="setting-clickable">
+          : row.mode === 'none' ? `${row.path}: no access` : `${row.path}: ${modeText(row.mode)}, the lessor's ${row.path}`)} className="setting-clickable">
           <td><code>{row.path}</code></td><td className="setting-mode-cell" data-mode={row.mode}>{modeText(row.mode)}</td></tr>)}</tbody>
       </table>{!state.data.tree.length && <p className="setting-help">This node has no file access.</p>}</div>}
       <p className="setting-status-line" role="status">{source || 'Select a path to see where its access comes from.'}</p>

@@ -1,5 +1,6 @@
 import type {Terminal} from '@xterm/xterm';
 import type {FitAddon} from '@xterm/addon-fit';
+import {terminalSize} from './size';
 import {terminalPixels, useWorkerDeviceReplies, type TerminalEvent, type TerminalRequest} from './protocol';
 
 export interface SharedScreen {
@@ -33,7 +34,7 @@ export function bindSharedScreen(screen: HTMLElement, term: Terminal, fit: FitAd
       return;
     }
     if (!online()) return;
-    const dims = fit.proposeDimensions();
+    const dims = terminalSize(term, fit);
     if (!dims || !Number.isFinite(dims.cols) || !Number.isFinite(dims.rows)) return;
     const cols = Math.min(1000,dims.cols), rows = Math.min(1000,dims.rows);
     const size = {cols, rows, ...terminalPixels(term,cols,rows)};
@@ -87,7 +88,7 @@ export function bindSharedScreen(screen: HTMLElement, term: Terminal, fit: FitAd
   post({type:'terminal.watch',id:view.id});
   return {visible,online,resize,send,updateRunning,
     take() {
-      const dims = fit.proposeDimensions();
+      const dims = terminalSize(term, fit);
       post({type:'terminal.take',id:view.id,...(dims && {...dims,...terminalPixels(term,dims.cols,dims.rows)})});
     },
     dispose() {

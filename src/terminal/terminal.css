@@ -145,6 +145,8 @@ html:has(.terminal-deck) { overscroll-behavior-x: none; }
 .terminal-host, .terminal-host .xterm { height: 100%; }
 .terminal-screen .xterm-screen { touch-action: none; }
 .xterm .xterm-image-layer { pointer-events: none; }
+/* It lies over the last column (see size.ts), so it is thin. */
+.xterm .xterm-scrollable-element > .scrollbar.vertical, .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider { width: 6px !important; }
 .terminal-view:has(.terminal-toolbar[hidden]) .terminal-screen { padding-bottom: var(--terminal-safe, env(safe-area-inset-bottom)); }
 .terminal-toolbar {
   z-index: 2;

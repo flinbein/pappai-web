@@ -10,6 +10,7 @@ import {FitAddon} from '@xterm/addon-fit';
 import {ImageAddon} from '@xterm/addon-image';
 import {WebLinksAddon} from '@xterm/addon-web-links';
 import {Terminal} from '@xterm/xterm';
+import {terminalSize} from './size';
 import {encodeKey, escape, isSpecialKey, noModifiers, type Modifiers} from './keys';
 
 export type TerminalEnd = {error: string} | {exitCode: number} | {disconnected: true};
@@ -65,7 +66,7 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: Ter
   function resize() {
     if (shared) return shared.resize();
     if (!visible()) return;
-    const size = fit.proposeDimensions();
+    const size = terminalSize(term, fit);
     if (!size || !Number.isFinite(size.cols) || !Number.isFinite(size.rows)) return;
     term.resize(Math.min(1000, size.cols), Math.min(1000, size.rows));
     const message = JSON.stringify({resize: {rows: term.rows, cols: term.cols}});

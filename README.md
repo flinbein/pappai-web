@@ -30,7 +30,7 @@ Accounts are a feature of the workspace node: **Accounts** on the overview of `~
 
 Open **Terminals** in the sidebar to start a shell as the tab's identity. Terminals live in the shared worker: they survive a reload, can be watched from other tabs with the same identity and opened in Picture-in-Picture. A method with a terminal or streams opens its launch form beside the method: in terminal mode the method runs on a PTY; with pipes, stdin comes from the keyboard, a local file or a server file and stdout goes to the screen, a download or a server file.
 
-**File access** under a method's form lends paths for that one call: choose read, write or create beside a path (create lends the folder that will hold it; a path ending in / includes its contents). The panel sends them as an ephemeral lease whose keys derive from the keys that give you access there; paths in /tmp are lent from your /tmp.
+**File access** under the form of a method whose contract declares `lease` shows what the method expects and lends paths for that one call: choose read, write or create beside a path (create lends the folder that will hold it; a path ending in / includes its contents). The panel sends them as an ephemeral lease whose keys derive from the keys that give you access there; paths in /tmp are lent from your /tmp.
 
 The panel saves method arguments in the tab's session storage for a week.
 

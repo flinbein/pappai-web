@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { callLease, grantTargets, leaseKey } from '../src/logic/call-lease.ts';
+import { acceptedLease, callLease, grantTargets, leaseKey } from '../src/logic/call-lease.ts';
 import { methodStreams, screenBytes, streamKey } from '../src/logic/method-streams.ts';
 
 test('grant rows become one target per path; create lends the folder; the higher mode wins', () => {
@@ -50,4 +50,10 @@ test('pipe output on a screen turns bare LF into CRLF across chunks', () => {
   assert.equal(a.lastCR, true);
   assert.equal(dec(screenBytes(new TextEncoder().encode('\nc'), a.lastCR).bytes), '\nc');
   assert.ok(streamKey().length >= 16);
+});
+
+test('File access is offered only by methods that accept a lease, with their description', () => {
+  assert.equal(acceptedLease({}), undefined);
+  assert.deepEqual(acceptedLease({lease: true}), {});
+  assert.deepEqual(acceptedLease({lease: 'The file to send.'}), {hint: 'The file to send.'});
 });

@@ -22,6 +22,7 @@ export interface Feature {
   system?: boolean;
   description?: string;
   readOnly?: boolean;
+  lease?: true | string;
   terminal?: boolean;
   pipe?: boolean;
   doc?: string;

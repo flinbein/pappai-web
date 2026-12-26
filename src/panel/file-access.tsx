@@ -17,8 +17,8 @@ function GrantModes({modes, choose}:{modes:FileGrantMode[];choose(mode:FileGrant
   </div>;
 }
 
-export function FileAccess({values,rows,change}:{
-  values:unknown;rows:FileAccessRow[];change(rows:FileAccessRow[]):void;
+export function FileAccess({hint,values,rows,change}:{
+  hint?:string;values:unknown;rows:FileAccessRow[];change(rows:FileAccessRow[]):void;
 }) {
   const instance=useId();
   const nextId=useRef(0);
@@ -36,6 +36,7 @@ export function FileAccess({values,rows,change}:{
       {count===0 && suggestions.length>0 && <small> · {suggestions.length} {suggestions.length===1?'suggestion':'suggestions'}</small>}
     </summary>
     <div className="file-access-body">
+      {hint && <span>{hint}</span>}
       <small>End a directory path with / to include its descendants.</small>
       {rows.map((row,index)=><div className="file-access-row" key={row.id}>
         <div className="file-access-path">

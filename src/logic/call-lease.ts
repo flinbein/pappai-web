@@ -1,6 +1,10 @@
 // File access for one call (the panel's File access rows): an ephemeral lease in `call` whose keys name the chosen paths
 // (docs/leases.md, "A lease for one call"; the CLI's --read and --write). A path in /tmp is an absolute key in the
 // caller's /tmp; any other path is a key derived from the caller's key that gives access there (files.access).
+// A method takes such a lease only when its contract says `lease`: true, or a text about what to pass.
+export const acceptedLease = (feature: {lease?: true | string}): {hint?: string} | undefined =>
+  feature.lease === undefined ? undefined : typeof feature.lease === 'string' ? {hint: feature.lease} : {};
+
 export type GrantMode = 'read' | 'write' | 'create';
 export type GrantRow = {path: string; modes: GrantMode[]};
 type Access = 'R' | 'RW';

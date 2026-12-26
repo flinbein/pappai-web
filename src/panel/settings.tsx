@@ -479,7 +479,7 @@ export function LeaseEditor({id, nodes, choose, refresh}: {id: string; nodes: Di
 
 // ---- APP ----
 
-export function AppEditor({id, status, start, stop, catalog}: {id: string; status?: Status; start?: () => Promise<void>; stop?: () => Promise<void>; catalog?: Catalog}) {
+export function AppEditor({id, status, start, stop, restart, catalog}: {id: string; status?: Status; start?: () => Promise<void>; stop?: () => Promise<void>; restart?: () => Promise<void>; catalog?: Catalog}) {
   const schema = helpSchema(catalog, '$.app.configure', 'manifest', manifestSchema);
   const setting = useVersionedSetting<unknown>({id, get: '$.app.manifest.get', set: '$.app.configure', field: 'manifest', events: ['$.app.manifest.changed'], fallback: emptyManifest});
   const app = useNodeData<{status: Status; reason?: string | null; manifestVersion: number}>(id, '$.app.get', ['$.lifecycle.changed', '$.app.manifest.changed']);
@@ -495,6 +495,7 @@ export function AppEditor({id, status, start, stop, catalog}: {id: string; statu
     </dl>
     <div className="app-actions">
       {start && current !== 'running' && current !== 'unconfigured' && <Action feedback={setMessage} run={start}>Start</Action>}
+      {restart && current === 'running' && <Action className="secondary" feedback={setMessage} run={restart}>Restart</Action>}
       {stop && current === 'running' && <Action className="secondary" feedback={setMessage} run={stop}>Stop</Action>}
       <span role="status">{message}</span>
     </div>
@@ -503,7 +504,7 @@ export function AppEditor({id, status, start, stop, catalog}: {id: string; statu
       <SettingActions setting={setting} save={() => {
         try { void setting.save(readSchemaInput(setting.text ?? '', schema)); } catch (reason) { setting.setMessage(errorMessage(reason)); }
       }}/>
-      <p className="setting-help">A new manifest restarts a running APP.</p>
+      <p className="setting-help">A new manifest restarts a running APP. Restart it yourself after granting it the network or changing a secret that a running handler uses.</p>
     </>}
   </section>;
 }

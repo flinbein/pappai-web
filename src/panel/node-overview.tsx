@@ -124,8 +124,8 @@ export function limitsSummary(data?: OverviewData['limits']) {
   return set.length ? set.map(([name, value]) => name + ' ' + shown(name, value)).join(' · ') : 'none';
 }
 
-export function OverviewHeading({node, status, warning, start, stop, rename, changeIcon, feedback}: {
-  node: DirectoryNode; status?: Status; warning?: string; start?: () => Promise<void>; stop?: () => Promise<void>;
+export function OverviewHeading({node, status, warning, start, stop, restart, rename, changeIcon, feedback}: {
+  node: DirectoryNode; status?: Status; warning?: string; start?: () => Promise<void>; stop?: () => Promise<void>; restart?: () => Promise<void>;
   rename?: () => void; changeIcon?: (trigger: HTMLElement) => void; feedback: Feedback;
 }) {
   const press = useRef<{id: number; x: number; y: number; time: number} | null>(null);
@@ -181,6 +181,8 @@ export function OverviewHeading({node, status, warning, start, stop, rename, cha
           {start && status !== 'running' && status !== 'stopping' && status !== 'unconfigured' && <Action id="lifecycle-start" className="overview-icon-button"
             title={lease ? 'Resume' : 'Start'} aria-label={lease ? 'Resume' : 'Start'}
             feedback={feedback} run={start}><Play size={14} fill="currentColor" aria-hidden="true"/></Action>}
+          {restart && status === 'running' && <Action id="lifecycle-restart" className="overview-icon-button"
+            title="Restart" aria-label="Restart" feedback={feedback} run={restart}><RotateCw size={14} aria-hidden="true"/></Action>}
           {stop && status === 'running' && <Action id="lifecycle-stop" className="overview-icon-button overview-stop"
             title={lease ? 'Suspend' : 'Stop'} aria-label={lease ? 'Suspend' : 'Stop'}
             feedback={feedback} run={stop}><Square size={13} fill="currentColor" aria-hidden="true"/></Action>}

@@ -88,6 +88,7 @@ function NodePanelContent({ user, session, node, nodes, permissionRevision, acti
   useEffect(() => {
     let active = true;
     const checks: [string, string, string][] = [['set', id, '$.node.set'], ['start', id, '$.lifecycle.start'], ['stop', id, '$.lifecycle.stop'],
+      ...(type === 'app' ? [['restart', id, '$.lifecycle.restart'] as [string, string, string]] : []),
       ...createActions(type).map(kind => [kind, id + '/+', '$.new.' + kind] as [string, string, string])];
     setAllowed({});
     for (const [name, target, method] of checks) {
@@ -109,7 +110,7 @@ function NodePanelContent({ user, session, node, nodes, permissionRevision, acti
   useNodeOverviewEvent(event => {
     if (event.name === '$.lifecycle.changed') synchronizeStatus();
   });
-  async function changeLifecycle(command: 'start' | 'stop') {
+  async function changeLifecycle(command: 'start' | 'stop' | 'restart') {
     await call(id, '$.lifecycle.' + command);
     if (mounted.current) await Promise.all([readStatus(), refresh()]);
   }
@@ -136,6 +137,8 @@ function NodePanelContent({ user, session, node, nodes, permissionRevision, acti
   const [creating, setCreating] = useState(false);
   const description = overview.node?.description ?? node.description;
   const offered = (method: string) => catalog?.[method]?.type === 'method';
+  // An older controller has no restart.
+  const restart = allowed.restart && offered('$.lifecycle.restart') ? () => changeLifecycle('restart') : undefined;
   const usableContract = !!catalog && Object.keys(catalog).length > 0;
   const memberships = overview.memberships?.groups;
   const members = overview.members?.members;
@@ -157,7 +160,7 @@ function NodePanelContent({ user, session, node, nodes, permissionRevision, acti
       if (section === 'secrets' && offered('$.secrets.list')) return <SecretsEditor key={id} id={id}/>;
       if (section === 'lease' && offered('$.lease.get')) return <LeaseEditor key={id} id={id} nodes={nodes} choose={chooseNode} refresh={() => refresh()}/>;
       if (section === 'app' && offered('$.app.manifest.get')) return <AppEditor key={id} id={id} status={status} catalog={catalog}
-        start={lifecycle && allowed.start ? () => changeLifecycle('start') : undefined} stop={lifecycle && allowed.stop ? () => changeLifecycle('stop') : undefined}/>;
+        start={lifecycle && allowed.start ? () => changeLifecycle('start') : undefined} stop={lifecycle && allowed.stop ? () => changeLifecycle('stop') : undefined} restart={restart}/>;
     }
     if (!catalog) return catalogError ? null : <p role="status">Loading actions…</p>;
     if (segments.length === 2 && section === 'features' && name) {
@@ -178,6 +181,7 @@ function NodePanelContent({ user, session, node, nodes, permissionRevision, acti
         rename={allowed.set ? () => setRenaming(true) : undefined}
         changeIcon={allowed.set ? trigger => openIconEditor(node, trigger) : undefined}
         start={lifecycle && allowed.start ? () => changeLifecycle('start') : undefined}
+        restart={restart}
         stop={lifecycle && allowed.stop ? () => changeLifecycle('stop') : undefined}/>
       <div className="overview-description">
         {description ? <p>{description}</p> : <p className="overview-muted">{allowed.set ? 'No description.' : ''}</p>}

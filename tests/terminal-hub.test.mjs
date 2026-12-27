@@ -131,6 +131,25 @@ test('one PTY per launch, private launch fields, port and epoch fenced handoff a
   await until(() => owner.frames('registry').at(-1).entries.length === 0);
 });
 
+test('the size in pixels goes with the start and with every resize', async t => {
+  const {owner, launch} = setup(t);
+  const socket = launch({argv:['/bin/sh']});
+  const size = fields => owner.send('size', {epoch:1, ...fields});
+  owner.send('watch');
+  await until(() => owner.frames('snapshot').length);
+  // The page measures its terminal while the socket still connects.
+  size({cols:90, rows:22, pixelWidth:810, pixelHeight:396});
+  await delay(20);
+  socket.start();
+  assert.deepEqual(socket.controls[0], {start:{rows:22, cols:90, pixelWidth:810, pixelHeight:396, argv:['/bin/sh']}});
+  size({cols:60, rows:20, pixelWidth:540, pixelHeight:360});
+  await until(() => socket.controls.some(c => c.resize?.cols === 60));
+  assert.deepEqual(socket.controls.at(-1), {resize:{rows:20, cols:60, pixelWidth:540, pixelHeight:360}});
+  // Another font, the same number of cells.
+  size({cols:60, rows:20, pixelWidth:600, pixelHeight:400});
+  await until(() => socket.controls.at(-1).resize?.pixelWidth === 600);
+});
+
 test('a method terminal starts its call with the size and no argv', async t => {
   const {owner, launch} = setup(t);
   const socket = launch({cli:{node:'app',method:'tool.terminal',mode:'terminal'}});

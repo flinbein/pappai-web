@@ -1,9 +1,10 @@
 // A method call with streams, shaped like the terminal web socket the terminal hub drives (docs/apps.md, "Calls, streams
-// and events"). The hub sends {start: {rows, cols}}; this sends `call` with a stream key on the identity's connection and
+// and events"). The hub sends {start: {rows, cols, pixelWidth?, pixelHeight?}}; this sends `call` with a stream key on the identity's connection and
 // opens one web socket per stream whose first message is {"stream": {key, channel}}. Keyboard bytes go to the terminal
 // or stdin stream; output comes back as binary frames; the call's result ends the run with {exit} or {error}.
 import { methodStreams, screenBytes, streamKey, type Declared, type Routing } from '../logic/method-streams.ts';
 import type { Stdio } from './launch-input.ts';
+import type { Size } from './protocol.ts';
 
 export type MethodLaunch = {node: string; method: string; input: unknown; mode: 'terminal' | 'pipe'; declared: Declared;
   stdio?: Stdio; upload?: File; destination?: FileSystemFileHandle; lease?: unknown; version?: string};
@@ -78,14 +79,14 @@ export class MethodSocket {
   #text(text: string) { this.#emit(encoder.encode(text)); }
   #control(frame: object) { if (this.readyState === 1) this.onmessage?.({data: JSON.stringify(frame)}); }
 
-  #begin({rows, cols}: {rows: number; cols: number}) {
+  #begin(size: Size) {
     const {node, method, input, mode, declared, lease, version} = this.#launch;
     let channels: string[];
     try { channels = methodStreams(declared, mode, this.#routing); }
     catch (error) { this.#finish({error: {message: (error as Error).message}}); return; }
     const key = streamKey();
     const {id, result} = this.#deps.request('call', {node, method, input, streamKey: key, streams: channels,
-      ...(mode === 'terminal' ? {terminal: {rows, cols}} : {}), ...(lease ? {lease} : {}), ...(version ? {version} : {})}, this.#abort.signal);
+      ...(mode === 'terminal' ? {terminal: size} : {}), ...(lease ? {lease} : {}), ...(version ? {version} : {})}, this.#abort.signal);
     this.#callId = id;
     for (const channel of channels) this.#connect(key, channel, 0);
     result.then(async value => {

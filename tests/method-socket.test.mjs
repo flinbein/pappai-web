@@ -35,10 +35,10 @@ function setup(launch) {
 test('a terminal method calls with a stream key and carries the PTY both ways', async () => {
   const t = setup({node: 'app', method: 'tool.tty', input: {a: 1}, mode: 'terminal', declared: {terminal: 'optional'}});
   await delay(0);
-  t.socket.send(JSON.stringify({start: {rows: 24, cols: 80}}));
+  t.socket.send(JSON.stringify({start: {rows: 24, cols: 80, pixelWidth: 720, pixelHeight: 432}}));
   const [method, params] = t.calls[0];
   assert.equal(method, 'call');
-  assert.deepEqual({...params, streamKey: undefined}, {node: 'app', method: 'tool.tty', input: {a: 1}, streamKey: undefined, streams: ['terminal'], terminal: {rows: 24, cols: 80}});
+  assert.deepEqual({...params, streamKey: undefined}, {node: 'app', method: 'tool.tty', input: {a: 1}, streamKey: undefined, streams: ['terminal'], terminal: {rows: 24, cols: 80, pixelWidth: 720, pixelHeight: 432}});
   assert.ok(params.streamKey.length >= 16);
   t.socket.send(new TextEncoder().encode('early'));
   await delay(5);
@@ -49,9 +49,9 @@ test('a terminal method calls with a stream key and carries the PTY both ways', 
   assert.equal(stream.sent[1], 'early', 'keys typed before the stream was paired are sent after it');
   stream.receive('hello');
   assert.deepEqual(t.frames, ['hello']);
-  t.socket.send(JSON.stringify({resize: {rows: 30, cols: 100}}));
+  t.socket.send(JSON.stringify({resize: {rows: 30, cols: 100, pixelWidth: 900, pixelHeight: 600}}));
   await delay(0);
-  assert.deepEqual(t.calls[1], ['resize', {id: 7, rows: 30, cols: 100}]);
+  assert.deepEqual(t.calls[1], ['resize', {id: 7, rows: 30, cols: 100, pixelWidth: 900, pixelHeight: 600}]);
   t.finish({ok: true});
   await delay(5);
   assert.deepEqual(t.frames.slice(1), ['\r\nResult: {"ok":true}\r\n', {exit: {exitCode: 0, signal: null}}]);

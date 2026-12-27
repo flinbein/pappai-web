@@ -279,7 +279,7 @@ export class TerminalHub {
         s.model.resize(cols, rows);
         this.publish(s, {type:'terminal.resize', cols:s.model.cols, rows:s.model.rows});
       }
-      if (s.entry.state === 'online' && open(s)) s.socket.send(JSON.stringify({resize:{rows,cols}}));
+      if (s.entry.state === 'online' && open(s)) s.socket.send(JSON.stringify({resize:{rows,cols,pixelWidth,pixelHeight}}));
     });
   }
   receive(port: Port, m: TerminalRequest) {
@@ -484,9 +484,9 @@ export class TerminalHub {
       url => (s.owner ?? this.ports.keys().next().value)?.postMessage({type:'terminal.download', url}));
     socket.onopen = () => {
       socket.onopen = null;
-      // The terminal socket starts with {start: {rows, cols, argv}} and has no separate start acknowledgement; a method
+      // The terminal socket starts with {start: {rows, cols, pixelWidth?, pixelHeight?, argv}} and has no separate start acknowledgement; a method
       // socket starts its call with the same frame.
-      socket.send(JSON.stringify({start:{rows:model.rows, cols:model.cols, ...('argv' in command && terminalArgv(command) ? {argv:terminalArgv(command)} : {})}}));
+      socket.send(JSON.stringify({start:{rows:model.rows, cols:model.cols, ...s.pixels, ...('argv' in command && terminalArgv(command) ? {argv:terminalArgv(command)} : {})}}));
       Object.assign(s.entry, {state:'online', detail:'working'});
       this.changed();
     };

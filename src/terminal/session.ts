@@ -63,13 +63,14 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: Ter
 
   const online = () => shared ? shared.online() : started && !finished && socket?.readyState === WebSocket.OPEN;
   const visible = () => screen.clientWidth > 0 && screen.clientHeight > 0 && !screen.closest('.terminal-frame[hidden]');
+  const sizeNow = () => ({rows: term.rows, cols: term.cols, ...terminalPixels(term, term.cols, term.rows)});
   function resize() {
     if (shared) return shared.resize();
     if (!visible()) return;
     const size = terminalSize(term, fit);
     if (!size || !Number.isFinite(size.cols) || !Number.isFinite(size.rows)) return;
     term.resize(Math.min(1000, size.cols), Math.min(1000, size.rows));
-    const message = JSON.stringify({resize: {rows: term.rows, cols: term.cols}});
+    const message = JSON.stringify({resize: sizeNow()});
     if (socket && online() && message !== lastSize) {
       socket.send(message);
       lastSize = message;
@@ -137,8 +138,8 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: Ter
   resize();
   // {start: {rows, cols, argv}} begins the terminal; there is no separate start acknowledgement.
   if (socket && launch) socket.onopen = () => {
-    lastSize = JSON.stringify({resize: {rows: term.rows, cols: term.cols}});
-    socket.send(JSON.stringify({start: {rows: term.rows, cols: term.cols, ...('argv' in launch && terminalArgv(launch) ? {argv: terminalArgv(launch)} : {})}}));
+    lastSize = JSON.stringify({resize: sizeNow()});
+    socket.send(JSON.stringify({start: {...sizeNow(), ...('argv' in launch && terminalArgv(launch) ? {argv: terminalArgv(launch)} : {})}}));
     started = true;
     events.started('argv' in launch ? launch.argv[0] : launch.cli.method);
   };

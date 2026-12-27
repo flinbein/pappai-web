@@ -1,4 +1,4 @@
-// Resource limits as plain numbers (docs/processes.md): memory and tmp in bytes, at least 1 MiB; cpu in cores;
+// Resource limits as plain numbers (docs/processes.md): memory in bytes, at least 1 MiB; cpu in cores;
 // processes a count. A size field is a number and a unit: input is rounded to 2 decimals in its unit and converted to
 // whole bytes; a stored value shows in the largest unit that keeps at most 2 decimals and converts back to the same
 // bytes. An empty field is no limit.
@@ -26,24 +26,23 @@ export function formatSize(bytes: number): {text: string; unit: SizeUnit} {
 }
 
 export type SizeField = {text: string; unit: SizeUnit};
-export type LimitsForm = {memory: SizeField; tmp: SizeField; cpu: string; processes: string};
-export type Limits = {memory?: number; cpu?: number; processes?: number; tmp?: number};
+export type LimitsForm = {memory: SizeField; cpu: string; processes: string};
+export type Limits = {memory?: number; cpu?: number; processes?: number};
 
 export function limitsForm(limits: Limits | null | undefined): LimitsForm {
   const size = (bytes?: number): SizeField => typeof bytes === 'number' ? formatSize(bytes) : {text: '', unit: 'MiB'};
-  return {memory: size(limits?.memory ?? undefined), tmp: size(limits?.tmp ?? undefined),
+  return {memory: size(limits?.memory ?? undefined),
     cpu: typeof limits?.cpu === 'number' ? String(limits.cpu) : '', processes: typeof limits?.processes === 'number' ? String(limits.processes) : ''};
 }
 
 export function limitsValue(form: LimitsForm): {ok: true; value: Limits} | {ok: false; errors: Partial<Record<keyof LimitsForm, string>>} {
   const value: Limits = {};
   const errors: Partial<Record<keyof LimitsForm, string>> = {};
-  for (const field of ['memory', 'tmp'] as const) {
-    const bytes = parseSize(form[field].text, form[field].unit);
-    if (bytes === null) continue;
-    if (Number.isNaN(bytes)) errors[field] = 'Enter a number.';
-    else if (bytes < MIN_SIZE) errors[field] = 'At least 1 MiB.';
-    else value[field] = bytes;
+  const memory = parseSize(form.memory.text, form.memory.unit);
+  if (memory !== null) {
+    if (Number.isNaN(memory)) errors.memory = 'Enter a number.';
+    else if (memory < MIN_SIZE) errors.memory = 'At least 1 MiB.';
+    else value.memory = memory;
   }
   if (form.cpu.trim()) {
     const cpu = Number(form.cpu.trim());

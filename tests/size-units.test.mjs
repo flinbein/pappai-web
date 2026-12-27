@@ -36,9 +36,9 @@ test('input is rounded to 2 decimals in its unit and converted to whole bytes; e
 
 test('the limits form reads stored numbers and writes only the fields that are set, with clear errors', () => {
   const form = limitsForm({memory: 536870912, cpu: 1.5, processes: 64});
-  assert.deepEqual(form, {memory: {text: '0.5', unit: 'GiB'}, tmp: {text: '', unit: 'MiB'}, cpu: '1.5', processes: '64'});
+  assert.deepEqual(form, {memory: {text: '0.5', unit: 'GiB'}, cpu: '1.5', processes: '64'});
   assert.deepEqual(limitsValue(form), {ok: true, value: {memory: 536870912, cpu: 1.5, processes: 64}});
-  assert.deepEqual(limitsValue({...form, tmp: {text: '512', unit: 'KiB'}}), {ok: false, errors: {tmp: 'At least 1 MiB.'}});
+  assert.deepEqual(limitsValue({...form, memory: {text: '512', unit: 'KiB'}}), {ok: false, errors: {memory: 'At least 1 MiB.'}});
   assert.deepEqual(limitsValue({...form, cpu: '0'}), {ok: false, errors: {cpu: 'Enter a number of cores above 0.'}});
   assert.deepEqual(limitsValue({...form, processes: '2.5'}), {ok: false, errors: {processes: 'Enter a whole number of at least 1.'}});
   assert.deepEqual(limitsValue(limitsForm({})), {ok: true, value: {}});

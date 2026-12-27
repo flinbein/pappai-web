@@ -119,7 +119,7 @@ export function envSummary(data?: OverviewData['env']) {
 export function limitsSummary(data?: OverviewData['limits']) {
   if (!data) return;
   const set = Object.entries(data.limits ?? {}).filter(([, value]) => value !== null && value !== undefined);
-  const shown = (name: string, value: unknown) => typeof value === 'number' && (name === 'memory' || name === 'tmp')
+  const shown = (name: string, value: unknown) => typeof value === 'number' && name === 'memory'
     ? (({text, unit}) => text + ' ' + unit)(formatSize(value)) : String(value);
   return set.length ? set.map(([name, value]) => name + ' ' + shown(name, value)).join(' · ') : 'none';
 }

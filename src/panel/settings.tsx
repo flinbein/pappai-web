@@ -342,7 +342,6 @@ export function LimitsEditor({id}: {id: string; catalog?: Catalog}) {
         onChange={event => change({...form, processes: event.target.value})}/><span className="limit-unit">at most</span></div>
       {errors.processes && <small role="alert">{errors.processes}</small>}
     </div>
-    <SizeInput label="/tmp" field={form.tmp} change={tmp => change({...form, tmp})} error={errors.tmp}/>
     <SettingActions setting={setting} save={() => {
       const result = limitsValue(form);
       if (result.ok) void setting.save(result.value); else { setErrors(result.errors); setting.setMessage('Correct the marked fields.'); }

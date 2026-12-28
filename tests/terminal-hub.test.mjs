@@ -92,7 +92,7 @@ test('one PTY per launch, private launch fields, port and epoch fenced handoff a
   const socket = launch();
   socket.start();
   // The terminal socket starts with {start: {rows, cols, argv}} (docs/transports.md).
-  assert.deepEqual(socket.controls[0], {start:{rows:22, cols:90, argv:['env','TOKEN=private','/bin/sh','secret']}});
+  assert.deepEqual(socket.controls[0], {start:{rows:22, cols:90, argv:['/bin/sh','secret']}});
   owner.send('watch');
   mirror.send('watch');
   const first = await until(() => owner.frames('snapshot')[0]);
@@ -209,7 +209,7 @@ test('Run again opens a fresh connection in the same tab and preserves previous 
   const second = await until(() => sockets[1]);
   assert.equal(sockets.length,2,'two rapid requests open only one connection');
   second.start();
-  assert.deepEqual(second.controls[0],{start:{rows:22, cols:90, argv:['env','TOKEN=private','/bin/sh','private argument']}});
+  assert.deepEqual(second.controls[0],{start:{rows:22, cols:90, argv:['/bin/sh','private argument']}});
   second.output('\x1b[2J\x1b[Hnew output');
   observer.send('watch');
   const snapshot = await until(() => observer.frames('snapshot').find(frame=>frame.data.includes('new output')));
@@ -324,4 +324,70 @@ test('a run that lent all permissions cannot be repeated without the question', 
     assert.equal(entry.canRunAgain,!lease);
     assert.equal(sockets.length,before);
   }
+});
+
+const lastEntry = page => page.frames('registry').at(-1)?.entries[0];
+
+test('a shell starts without argv, in its folder', async t => {
+  const {owner, launch} = setup(t);
+  const socket = launch({argv:[], env:{}, cwd:'/w'});
+  socket.start();
+  assert.deepEqual(socket.controls[0], {start:{rows:22, cols:90, cwd:'/w'}});
+  assert.equal((await until(() => lastEntry(owner))).program, 'shell');
+});
+
+test('a prepared command is typed once, after the prompt, and is not run', async t => {
+  const {launch} = setup(t);
+  const command = {argv:[], env:{}, typed:'./a.sh '};
+  const socket = launch(command);
+  socket.start();
+  await delay(150);
+  assert.equal(socket.inputs.length, 0, 'the shell has shown nothing yet');
+  socket.output('mo');
+  await delay(50);
+  socket.output('$ ');
+  await delay(60);
+  assert.equal(socket.inputs.length, 0, 'output restarts the wait');
+  await until(() => socket.inputs.length);
+  socket.output('./a.sh ');
+  await delay(150);
+  assert.deepEqual(socket.inputs.map(decode), ['./a.sh ']);
+
+  const closed = launch(command);
+  closed.start();
+  closed.output('$ ');
+  closed.close();
+  await delay(150);
+  assert.equal(closed.inputs.length, 0);
+});
+
+test('only a shell that fails at once is marked', async t => {
+  const failed = async (command, exitCode) => {
+    const {owner, launch} = setup(t);
+    const socket = launch(command);
+    socket.start();
+    socket.onmessage({data:JSON.stringify({exit:{exitCode, signal:null}})});
+    return (await until(() => lastEntry(owner)?.state !== 'connecting' && lastEntry(owner)?.state !== 'online' && lastEntry(owner))).shellFailed;
+  };
+  assert.equal(await failed({argv:[], env:{}}, 1), true);
+  assert.equal(await failed({argv:[], env:{}}, 0), undefined);
+  assert.equal(await failed({argv:['/bin/x'], env:{}}, 1), undefined);
+});
+
+test('a running terminal restarts only when asked to end its process', async t => {
+  const {owner, launch, sockets} = setup(t);
+  const first = launch({argv:[], env:{}});
+  first.start();
+  const late = first.onmessage;
+  owner.send('runAgain');
+  await delay(30);
+  assert.equal(sockets.length, 1);
+  assert.equal(first.readyState, 1);
+  owner.send('runAgain', {force:true});
+  await until(() => sockets.length === 2);
+  assert.equal(first.readyState, 3);
+  assert.equal(first.onmessage, null, 'late output of the old process is dropped');
+  assert.ok(late);
+  sockets[1].start();
+  await until(() => lastEntry(owner).state === 'online' && lastEntry(owner).run === 2);
 });

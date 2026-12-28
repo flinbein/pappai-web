@@ -1,11 +1,11 @@
 import {fileTransfers,launchPayload,redirects,terminalKeyboard} from './file-transfers.ts';
+import {startFields} from './start-frame.ts';
 import headless, {type ITerminalAddon, type Terminal} from '@xterm/headless';
 import {SerializeAddon} from '@xterm/addon-serialize';
 import type {Size, TerminalEntry, TerminalEvent, TerminalPixels, TerminalRequest, TerminalState} from './protocol';
 import type {TerminalStart} from './launch-input';
 import type {ConsoleRecord, ConsoleTerminal} from '../panel/console-log';
 import type {ConnectionKey} from '../panel/connection-key';
-import {terminalArgv} from '../logic/terminal-argv.ts';
 
 type Port = {postMessage(message: TerminalEvent): void};
 type Launch = Extract<TerminalRequest, {type: 'terminal.launch'}>;
@@ -37,6 +37,7 @@ interface Session {
   watches: Map<Port, Watch>;
   release?: Uint8Array<ArrayBuffer>;
   startSize?: string;
+  typing?: ReturnType<typeof setTimeout>;
   pixels?: TerminalPixels;
   diagnostic: {time:number; initiator:string; status?: TerminalState};
 }
@@ -46,6 +47,11 @@ const validSize = (n?: number): n is number => n !== undefined && Number.isInteg
 const validPixels = (n?: number) => n !== undefined && Number.isInteger(n) && n >= 1 && n <= 65535;
 const open = (s: Session) => s.socket.readyState === 1;
 const live = (s: Session) => s.entry.state === 'connecting' || s.entry.state === 'online';
+const shell = (command: TerminalStart) => 'argv' in command && !command.argv.length;
+const programName = (command: Extract<TerminalStart,{argv:string[]}>) => command.argv[0]?.split('/').pop() || 'shell';
+// A prompt is taken as ready when the shell has been quiet for this long.
+const promptQuietMs = 100;
+const shellFailedMs = 3000;
 const maxFrames = 32, maxBytes = 131072;
 const maxImageFrames = 8192, maxImageBytes = 32 * 1024 * 1024;
 
@@ -162,7 +168,7 @@ export class TerminalHub {
     port.postMessage({type:'terminal.registry', worker:this.worker, entries, seq:state.pending});
   }
   private terminalInfo(s:Session) {
-    return 'cli' in s.command ? s.command.cli.method : s.command.argv.join(' ');
+    return 'cli' in s.command ? s.command.cli.method : s.command.argv.join(' ') || 'shell';
   }
 
   private terminalId(s:Session) {
@@ -333,7 +339,7 @@ export class TerminalHub {
         if (s.entry.redirected && s.entry.state==='online' && open(s)) s.socket.send(JSON.stringify({stop:true}));
         return;
       case 'terminal.runAgain':
-        this.runAgain(s,port);
+        this.runAgain(s,port,m.force);
         return;
     }
     if (s.owner !== port || s.entry.epoch !== m.epoch || s.watches.get(port)?.epoch !== m.epoch || !live(s)) return;
@@ -357,6 +363,7 @@ export class TerminalHub {
     s.retiredTransfers.clear();
     s.watches.clear();
     s.owner = undefined;
+    clearTimeout(s.typing);
     this.closeSocket(s.socket);
     s.model.dispose();
   }
@@ -365,8 +372,15 @@ export class TerminalHub {
     socket.close();
   }
 
-  private runAgain(s:Session, port:Port) {
-    if (live(s) || !s.entry.canRunAgain) return;
+  // force: the person agreed to end the running process. The new one does not wait for its end.
+  private runAgain(s:Session, port:Port, force = false) {
+    if (s.restoring || live(s) && !force || !s.entry.canRunAgain) return;
+    if (live(s)) {
+      s.files?.abort();
+      Object.assign(s.entry,{state:'closed',detail:'removed'});
+      this.traceTerminal(s);
+    }
+    clearTimeout(s.typing);
     this.closeSocket(s.socket);
     if (s.files) {
       const previous = s.files;
@@ -378,7 +392,7 @@ export class TerminalHub {
     s.startSize = undefined;
     s.release = undefined;
     s.diagnostic={time:Date.now(),initiator:this.observe?.identify(port) ?? 'Shared worker'};
-    Object.assign(s.entry,{state:'connecting',detail:'starting',title:'',outputPrompt:undefined,run:(s.entry.run ?? 1)+1});
+    Object.assign(s.entry,{state:'connecting',detail:'starting',title:'',outputPrompt:undefined,shellFailed:undefined,run:(s.entry.run ?? 1)+1});
     this.transfer(s,port);
     s.model.write('', () => {
       if (this.sessions.get(s.entry.id) !== s) return;
@@ -440,12 +454,12 @@ export class TerminalHub {
       model.dispose();
       this.observe?.record({id:'terminal-'+id+'-1',type:'terminal',time,end:Date.now(),initiator,status:'error',
         node:'cli' in command ? command.cli.node : undefined,
-        info:'cli' in command ? command.cli.method : command.argv.join(' '),
+        info:'cli' in command ? command.cli.method : command.argv.join(' ') || 'shell',
         details:{input:launchPayload(command),error:String(error)}});
       return;
     }
     const cli = 'cli' in command ? {node:command.cli.node, method:command.cli.method} : undefined;
-    const program = 'argv' in command ? command.argv[0]?.split('/').pop() || '' : command.cli.method;
+    const program = 'argv' in command ? programName(command) : command.cli.method;
     const redirected=redirects(command),keyboard=terminalKeyboard(command);
     const stdin = command.stdio?.stdin ?? ('cli' in command ? command.cli.stdin : undefined);
     const s: Session = {command,diagnostic:{time,initiator},requestSandbox:m.sandbox,retiredTransfers:new Set(),keyboard,
@@ -486,23 +500,35 @@ export class TerminalHub {
       url => (s.owner ?? this.ports.keys().next().value)?.postMessage({type:'terminal.download', url}));
     socket.onopen = () => {
       socket.onopen = null;
-      // The terminal socket starts with {start: {rows, cols, pixelWidth?, pixelHeight?, argv}} and has no separate start acknowledgement; a method
+      // The terminal socket starts with {start: {rows, cols, pixelWidth?, pixelHeight?, argv?, cwd?}} and has no separate start acknowledgement; a method
       // socket starts its call with the same frame.
-      socket.send(JSON.stringify({start:{rows:model.rows, cols:model.cols, ...s.pixels, ...('argv' in command && terminalArgv(command) ? {argv:terminalArgv(command)} : {})}}));
+      socket.send(JSON.stringify({start:{rows:model.rows, cols:model.cols, ...s.pixels,  ...startFields(command)}}));
       Object.assign(s.entry, {state:'online', detail:'working'});
       this.changed();
     };
     const finish = (state: TerminalState, detail: string) => {
       if (!live(s)) return;
-      Object.assign(s.entry, {state, detail, outputPrompt:undefined});
+      clearTimeout(s.typing);
+      const shellFailed = shell(command) && state !== 'closed' && Date.now() - s.diagnostic.time < shellFailedMs;
+      Object.assign(s.entry, {state, detail, outputPrompt:undefined, ...(shellFailed && {shellFailed})});
       s.release = undefined;
       const hide = encoder.encode('\x1b[?25l');
       model.write(hide, () => this.publish(s, {type:'terminal.output', data:hide}));
       if (state==='failed' && s.entry.run) this.report(s,detail);
       this.changed();
     };
+    let typed = 'argv' in command ? command.typed : undefined;
+    const typeCommand = () => {
+      if (!typed || s.socket !== socket || !live(s) || !open(s)) return;
+      socket.send(encoder.encode(typed));
+      typed = undefined;
+    };
     socket.onmessage = ({data}: MessageEvent<unknown>) => {
       if (data instanceof ArrayBuffer) {
+        if (typed) {
+          clearTimeout(s.typing);
+          s.typing = setTimeout(typeCommand, promptQuietMs);
+        }
         const bytes = new Uint8Array(data);
         model.write(bytes, () => this.publish(s, {type:'terminal.output', data:bytes}));
         return;

@@ -54,7 +54,7 @@ export function Workspace({ session, feedback }: { session: Session; feedback: F
   useEffect(() => setPanelWindowPath(location.pathname), [location.pathname]);
   const navigate = useNavigate();
   const match = useMatch('/nodes/:nodeId/*');
-  const selected = match?.params.nodeId ?? ((location.pathname === '/' || location.pathname === '/terminal')
+  const selected = match?.params.nodeId ?? (location.pathname === '/'
     ? (nodes.find(node => node.id === viewer) ?? nodes.find(node => node.parentId === null) ?? nodes[0])?.id : undefined);
   const pathAction = match ? location.pathname.split('/').slice(3).join('/').replace(/\/$/, '') : '';
   const legacyFeature = /^methods\/[^/]+$/.test(pathAction);
@@ -65,8 +65,7 @@ export function Workspace({ session, feedback }: { session: Session; feedback: F
     void navigate({pathname:nodePath(selected) + '/' + action, search:location.search, hash:location.hash},
       {replace:true, state:location.state});
   }, [action, legacyFeature, selected, location, navigate]);
-  const terminalRoute = location.pathname === '/terminal';
-  const [sidebarTab, setSidebarTab] = useState<'workspace' | 'files' | 'terminals'>(terminalRoute ? 'terminals' : 'workspace');
+  const [sidebarTab, setSidebarTab] = useState<'workspace' | 'files' | 'terminals'>('workspace');
   const [sidebarWidth, setSidebarWidth] = useState(readSidebarWidth);
   const [filesVisited, setFilesVisited] = useState(false);
   const [fileRequest, setFileRequest] = useState<FileTerminalRequest>();
@@ -207,12 +206,12 @@ export function Workspace({ session, feedback }: { session: Session; feedback: F
     : location.pathname === '/account' ? (session.kind === 'lease' ? '/' : nodePath(session.kind === 'owner' ? '~' : session.identity) + '/account') : undefined;
   useEffect(() => { if (accountRedirect) void navigate(accountRedirect, {replace: true}); }, [accountRedirect, navigate]);
   const compactPath = compactSidebar ? workspacePath(nodes, selectedNode) : [];
-  const nodeRoute = !!match || location.pathname === '/' || terminalRoute;
-  const title = terminalRoute ? 'Terminal' : selectedNode?.name ?? selected;
-  return <TerminalProvider nodes={nodes} user={viewer} canChooseSandbox={false}
+  const nodeRoute = !!match || location.pathname === '/';
+  const title = selectedNode?.name ?? selected;
+  return <TerminalProvider nodes={nodes} user={viewer}
     fileRequest={fileRequest} onFileRequestHandled={() => setFileRequest(undefined)}
     sidebar={sidebar} drawer={drawer} drawerRequested={drawerRequested} narrow={narrow}
-    cliVisible={nodeRoute && (!narrow || pane === 'action')} terminalRoute={terminalRoute} feedback={feedback} navigationIntent={navigationIntent}
+    cliVisible={nodeRoute && (!narrow || pane === 'action')} feedback={feedback} navigationIntent={navigationIntent}
     onNavigateToTerminal={() => {
       if (narrow && pane === 'tree' && returnPane.current?.key === location.key) showPane(returnPane.current.pane);
       setTerminalTree(false);
@@ -285,7 +284,7 @@ export function Workspace({ session, feedback }: { session: Session; feedback: F
       }</p></section>)}
     {nodeRoute && !hasAction && <div className="node-detail-placeholder" aria-hidden="true"/>}
     <section ref={setDrawer} className="terminal-column terminal-drawer" aria-label="Terminal"/>
-    {!nodeRoute && !terminalRoute && !accountRedirect && <section className="node-column"><p>Page not found.</p><Link to="/">Workspace</Link></section>}
+    {!nodeRoute && !accountRedirect && <section className="node-column"><p>Page not found.</p><Link to="/">Workspace</Link></section>}
     {iconEditor && <NodeIconDialog node={nodes.find(node => node.id === iconEditor.node.id) ?? iconEditor.node}
       refresh={refresh} feedback={feedback} close={() => {
         setIconEditor(undefined);

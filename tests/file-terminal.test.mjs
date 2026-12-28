@@ -2,12 +2,21 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {fileTerminalCommand, terminalDropText} from '../src/terminal/file-terminal.ts';
 
-test('file actions pass literal paths and choose the correct working directory', () => {
-  const path = "/workspace/a path/we're here";
-  assert.deepEqual(fileTerminalCommand({action:'run',path}), {argv:[path],env:{},cwd:'/workspace/a path'});
+test('file actions open a shell in the folder and type a literal command', () => {
+  const path = "/workspace/a path/we're $1.sh";
+  const quoted = `'./we'\\''re $1.sh'`;
+  assert.deepEqual(fileTerminalCommand({action:'shell',path:'/w/a b'}), {argv:[],env:{},cwd:'/w/a b'});
+  assert.deepEqual(fileTerminalCommand({action:'run',path}), {argv:[],env:{},cwd:'/workspace/a path',typed:quoted + ' '});
+  assert.deepEqual(fileTerminalCommand({action:'run',path:'/w/-x.sh',stdin:'/w/in put'}),
+    {argv:[],env:{},cwd:'/w',typed:"./-x.sh < '/w/in put' "});
+  assert.equal(fileTerminalCommand({action:'run',path:'/run.sh'}).cwd, '/');
   assert.deepEqual(fileTerminalCommand({action:'edit',path},{EDITOR:'vim -f'}), {argv:['vim','-f',path],env:{},cwd:'/workspace/a path'});
   assert.deepEqual(fileTerminalCommand({action:'edit',path}).argv, ['nano',path]);
-  assert.deepEqual(fileTerminalCommand({action:'shell',path:'/'},{SHELL:'/bin/bash'}), {argv:['/bin/bash'],env:{},cwd:'/'});
+});
+
+test('a path with control characters is not typed', () => {
+  for (const request of [{path:'/w/a\nb.sh'}, {path:'/w/a.sh',stdin:'/w/x\x03y'}])
+    assert.equal('typed' in fileTerminalCommand({action:'run',...request}), false);
 });
 
 test('terminal drops contain plain text and cannot inject terminal control keys', () => {

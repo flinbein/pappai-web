@@ -15,7 +15,8 @@ export interface CliAction {
   input?: unknown;
 }
 export type Stdio = {stdin:'keyboard'|'file'|'server';stdout:'screen'|'download'|'server';inputPath?:string;outputPath?:string};
-export type TerminalStart = ({argv: string[]; env: Record<string, string>; cwd?:string; fileView?:'sandbox'} | {cli: {node: string; method: string; input: unknown; mode?: "pipe" | "terminal"; stdin?: "keyboard" | "file"; stdout?: "screen" | "download"; streams?: Record<string, "optional" | "required">; lease?: unknown; version?: string}})
+// An empty argv starts the identity's shell; `typed` is typed at its prompt and not run.
+export type TerminalStart = ({argv: string[]; env: Record<string, string>; cwd?:string; typed?:string} | {cli: {node: string; method: string; input: unknown; mode?: "pipe" | "terminal"; stdin?: "keyboard" | "file"; stdout?: "screen" | "download"; streams?: Record<string, "optional" | "required">; lease?: unknown; version?: string}})
   & {stdio?:Stdio;upload?:File;destination?:FileSystemFileHandle};
 
 

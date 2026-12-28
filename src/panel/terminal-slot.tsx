@@ -17,8 +17,6 @@ export function TerminalProvider({children, ...props}: {
   drawerRequested: boolean;
   narrow: boolean;
   cliVisible: boolean;
-  terminalRoute: boolean;
-  canChooseSandbox: boolean;
   fileRequest?: FileTerminalRequest;
   onFileRequestHandled():void;
   onNavigateToTerminal(): void;

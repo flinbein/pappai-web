@@ -3,7 +3,7 @@ import {bindSharedScreen, type SharedScreen} from './shared-screen';
 import {activeTerminalPort} from '../panel/shared-client';
 import {panelConnectionKey, panelRequestWithId} from '../panel/api';
 import {methodDeps, openMethod} from './method-deps';
-import {terminalArgv} from '../logic/terminal-argv';
+import {startFields} from './start-frame';
 import type {TerminalStart} from './launch-input';
 import {terminalPixels, type OutputChoice} from './protocol';
 import {FitAddon} from '@xterm/addon-fit';
@@ -139,7 +139,7 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: Ter
   // {start: {rows, cols, argv}} begins the terminal; there is no separate start acknowledgement.
   if (socket && launch) socket.onopen = () => {
     lastSize = JSON.stringify({resize: sizeNow()});
-    socket.send(JSON.stringify({start: {...sizeNow(), ...('argv' in launch && terminalArgv(launch) ? {argv: terminalArgv(launch)} : {})}}));
+    socket.send(JSON.stringify({start: {...sizeNow(), ...startFields(launch)}}));
     started = true;
     events.started('argv' in launch ? launch.argv[0] : launch.cli.method);
   };

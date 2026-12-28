@@ -11,11 +11,11 @@ import {treeBranch, useTreeExpansion} from './tree-expansion';
 import {TreeMenu, useTreeContextMenu} from './tree-menu';
 import {TreeHiddenToggle} from './tree-controls';
 import {TreeChevron} from './tree-chevron';
+import type {FileTerminalRequest} from '../terminal/file-terminal';
 import './tree-entry.css';
 import './files-tree.css';
 
 export const filesTreeDragType = 'application/x-pappai-file-tree';
-export type FilesTerminalRequest = {action: 'shell' | 'run' | 'edit'; path: string; stdin?: File | string};
 type Entry = {name: string; type: FileKind; executable?: boolean};
 type Listing = {entries?: Entry[]; error?: string};
 type Menu = {path: string; entry: Entry; row: HTMLDivElement; x: number; y: number};
@@ -69,7 +69,7 @@ function MenuButton({icon, children, run, danger, quick}: {
 
 function FileMenu({menu, selection, close, prompt, refresh, upload, run, transfer, copyPath}: {
   menu: Menu; selection: string[]; close: (restoreFocus: boolean) => void; prompt: (prompt: Prompt) => void;
-  refresh: (path: string) => void; upload: (path: string) => void; run?: (request: FilesTerminalRequest) => void;
+  refresh: (path: string) => void; upload: (path: string) => void; run?: (request: FileTerminalRequest) => void;
   transfer: (operation: 'copy' | 'move', paths: string[], directory: string) => void; copyPath: (path: string) => void;
 }) {
   const {path, entry, x, y} = menu;
@@ -224,11 +224,11 @@ function FileBranch({path}: {path: string}) {
 }
 
 
-export function FilesTree(props: {user: string | null; onTerminal?: (request: FilesTerminalRequest) => void}) {
+export function FilesTree(props: {user: string | null; onTerminal?: (request: FileTerminalRequest) => void}) {
   return <FilesSidebar key={props.user} {...props}/>;
 }
 
-function FilesSidebar({user, onTerminal}: {user: string | null; onTerminal?: (request: FilesTerminalRequest) => void}) {
+function FilesSidebar({user, onTerminal}: {user: string | null; onTerminal?: (request: FileTerminalRequest) => void}) {
   const [branches, setBranches] = useTreeExpansion(user, 'files');
   const [listings, setListings] = useState(new Map<string, Listing>());
   const [selection, setSelection] = useState<string[]>([]);
@@ -352,7 +352,7 @@ function FilesSidebar({user, onTerminal}: {user: string | null; onTerminal?: (re
     const source = drag.current;
     const external = event.dataTransfer.types.includes('Files');
     const executable = !!entry.executable && !!onTerminal && entry.type === 'file';
-    const input = executable && (source ? !!fileInputFor(path, source.paths, source.type) : external && event.dataTransfer.items.length <= 1);
+    const input = executable && !!source && !!fileInputFor(path, source.paths, source.type);
     const directory = entry.type === 'directory' && (source ? canTransferTo(source.paths, path) : external);
     if (!input && !directory) return;
     event.preventDefault();
@@ -366,17 +366,14 @@ function FilesSidebar({user, onTerminal}: {user: string | null; onTerminal?: (re
     const external = event.dataTransfer.types.includes('Files');
     if (!source && !external) return;
     event.preventDefault();
-    const dropped = external ? [...event.dataTransfer.files] : [];
     // Folders dropped from the system keep their structure (read before the event ends).
     const picked = external && entry.type === 'directory' ? fromDataTransfer(event.dataTransfer) : undefined;
-    const items = event.dataTransfer.items.length;
     endDrag();
     if (entry.type === 'directory') {
       if (source) transfer(event.ctrlKey ? 'copy' : 'move', source.paths, path);
       else void picked?.then(list => upload(path, list), reason => setNotice(errorMessage(reason)));
     } else if (entry.executable) {
-      const oneLocalFile = dropped.length === 1 && items <= 1;
-      const stdin = source ? fileInputFor(path, source.paths, source.type) : oneLocalFile ? dropped[0] : undefined;
+      const stdin = source && fileInputFor(path, source.paths, source.type);
       if (stdin) onTerminal?.({action: 'run', path, stdin});
     }
   }

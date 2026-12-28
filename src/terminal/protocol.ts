@@ -19,6 +19,8 @@ export interface TerminalEntry {
   outputPrompt?:string;
   redirected?:boolean;
   canRunAgain?:boolean;
+  // The identity's shell failed right after its start: the panel offers /bin/sh.
+  shellFailed?:boolean;
   run?:number;
 }
 
@@ -48,7 +50,7 @@ export type TerminalRequest =
   | {type: 'terminal.theme'; id: number; theme: ThemeName}
   | {type: 'terminal.outputChoice'; id:number; choice:OutputChoice}
   | {type: 'terminal.stop'; id:number}
-  | {type: 'terminal.runAgain'; id:number}
+  | {type: 'terminal.runAgain'; id:number; force?:boolean}
   | {type: 'terminal.remove'; ids: number[]};
 
 export type TerminalEvent =

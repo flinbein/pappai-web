@@ -369,9 +369,15 @@ test('only a shell that fails at once is marked', async t => {
     socket.onmessage({data:JSON.stringify({exit:{exitCode, signal:null}})});
     return (await until(() => lastEntry(owner)?.state !== 'connecting' && lastEntry(owner)?.state !== 'online' && lastEntry(owner))).shellFailed;
   };
-  assert.equal(await failed({argv:[], env:{}}, 1), true);
+  assert.deepEqual(await failed({argv:[], env:{}, cwd:'/w', typed:'./a.sh '}, 1), {cwd:'/w', typed:'./a.sh '});
   assert.equal(await failed({argv:[], env:{}}, 0), undefined);
   assert.equal(await failed({argv:['/bin/x'], env:{}}, 1), undefined);
+  // A refusal of the controller is not the shell's fault.
+  const {owner, launch} = setup(t);
+  const socket = launch({argv:[], env:{}});
+  socket.start();
+  socket.onmessage({data:JSON.stringify({error:{code:'pappai.permission_denied', message:'No'}})});
+  assert.equal((await until(() => lastEntry(owner)?.state === 'failed' && lastEntry(owner))).shellFailed, undefined);
 });
 
 test('a running terminal restarts only when asked to end its process', async t => {

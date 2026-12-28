@@ -38,7 +38,7 @@ type TerminalTab = {
   outputPrompt?:string;
   redirected?:boolean;
   canRunAgain?:boolean;
-  shellFailed?:boolean;
+  shellFailed?:{cwd?:string; typed?:string};
   run?:number;
 };
 export type TerminalUpdate = Partial<Pick<TerminalTab, 'program' | 'title' | 'state' | 'detail' | 'outputPrompt'>>;
@@ -194,7 +194,7 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
     onNavigateToTerminal();
   }
 
-  function newTerminal(argv: string[] = []) { launch({argv,env:{}},true); }
+  function newTerminal() { launch({argv:[],env:{}},true); }
 
   function runAgain(tab:TerminalTab, skipConfirmation = false) {
     if (!tab.canRunAgain) return;
@@ -498,7 +498,8 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
         <span className="tree-entry-leading" aria-hidden="true"><TreeChevron/><TreeNodeIcon type="app"/></span>
         <span className="tree-entry-label">Terminals{tabs.length > 0 && ' (' + tabs.length + ')'}</span>
       </button>
-      <button id="new-terminal" className="tree-entry-action" type="button" aria-label="New terminal" title="New terminal" onClick={event => {if (event.detail <= 1) newTerminal();}}>+</button>
+      <button id="new-terminal" className="tree-entry-action" type="button" aria-label="New terminal" title="New terminal" 
+        onKeyDown={event => {if (event.repeat) event.preventDefault();}} onClick={event => {if (event.detail <= 1) newTerminal();}}>+</button>
     </div>
     <ul className="terminal-tree tree-entry-list" aria-label="Terminals" hidden={!rootOpen}>
       {tabs.filter(tab => !tab.group).map(tab => row(tab,true))}
@@ -568,7 +569,7 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
             onClick={() => frame.current?.querySelector<HTMLButtonElement>('.terminal-frame:not([hidden]) [data-control="fullscreen"]')?.click()}>⛶</button>}
           {showRunAgain && <button type="button" aria-label={restartLabel(active)} title={restartLabel(active)+(live(active) ? '' : ' · '+runAgainHint)}
             aria-keyshortcuts={live(active) ? undefined : mac ? 'Meta+Enter' : 'Control+Enter'} onClick={event => runAgain(active,event.shiftKey)}>↻</button>}
-          {active.shellFailed && <button type="button" aria-label="Open /bin/sh" title="Open /bin/sh" onClick={() => newTerminal(['/bin/sh'])}>sh</button>}
+          {active.shellFailed && <button type="button" aria-label="Open /bin/sh" title="Open /bin/sh" onClick={() => launch({argv:['/bin/sh'],env:{},...active.shellFailed},true)}>sh</button>}
           <button type="button" aria-label="Close terminal" title="Close terminal" onClick={event => remove(active,event.shiftKey)}>×</button>
         </>}
       </div>

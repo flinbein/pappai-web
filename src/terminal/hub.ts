@@ -47,7 +47,6 @@ const validSize = (n?: number): n is number => n !== undefined && Number.isInteg
 const validPixels = (n?: number) => n !== undefined && Number.isInteger(n) && n >= 1 && n <= 65535;
 const open = (s: Session) => s.socket.readyState === 1;
 const live = (s: Session) => s.entry.state === 'connecting' || s.entry.state === 'online';
-const shell = (command: TerminalStart) => 'argv' in command && !command.argv.length;
 const programName = (command: Extract<TerminalStart,{argv:string[]}>) => command.argv[0]?.split('/').pop() || 'shell';
 // A prompt is taken as ready when the shell has been quiet for this long.
 const promptQuietMs = 100;
@@ -509,7 +508,8 @@ export class TerminalHub {
     const finish = (state: TerminalState, detail: string) => {
       if (!live(s)) return;
       clearTimeout(s.typing);
-      const shellFailed = shell(command) && state !== 'closed' && Date.now() - s.diagnostic.time < shellFailedMs;
+      const shellFailed = state === 'nonzero' && 'argv' in command && !command.argv.length && Date.now() - s.diagnostic.time < shellFailedMs &&
+        {...(command.cwd && {cwd:command.cwd}), ...(command.typed && {typed:command.typed})};
       Object.assign(s.entry, {state, detail, outputPrompt:undefined, ...(shellFailed && {shellFailed})});
       s.release = undefined;
       const hide = encoder.encode('\x1b[?25l');

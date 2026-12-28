@@ -19,8 +19,8 @@ export interface TerminalEntry {
   outputPrompt?:string;
   redirected?:boolean;
   canRunAgain?:boolean;
-  // The identity's shell failed right after its start: the panel offers /bin/sh.
-  shellFailed?:boolean;
+  // The identity's shell failed right after its start: the panel offers /bin/sh with the same folder and typed command.
+  shellFailed?:{cwd?:string; typed?:string};
   run?:number;
 }
 

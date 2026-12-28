@@ -354,7 +354,11 @@ function FilesSidebar({user, onTerminal}: {user: string | null; onTerminal?: (re
     const executable = !!entry.executable && !!onTerminal && entry.type === 'file';
     const input = executable && !!source && !!fileInputFor(path, source.paths, source.type);
     const directory = entry.type === 'directory' && (source ? canTransferTo(source.paths, path) : external);
-    if (!input && !directory) return;
+    if (!input && !directory) {
+      // The browser would open a dropped computer file in place of the panel.
+      if (external) {event.preventDefault(); event.dataTransfer.dropEffect = 'none';}
+      return;
+    }
     event.preventDefault();
     const effect = directory && source && !event.ctrlKey ? 'move' : 'copy';
     event.dataTransfer.dropEffect = effect;

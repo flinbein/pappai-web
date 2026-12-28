@@ -1,7 +1,7 @@
 import {joinWords, splitWords, type TerminalStart} from './launch-input.ts';
 
-// stdin: a server file for the input of the program to run.
-export type FileTerminalRequest = {action:'shell'|'run'|'edit'; path:string; stdin?:string};
+// stdin: a server file for the input of the program to run; file: one of the computer.
+export type FileTerminalRequest = {action:'shell'|'run'|'edit'; path:string; stdin?:string; file?:File};
 
 export function fileTerminalCommand(request:FileTerminalRequest, env:Record<string,string> = {}): Extract<TerminalStart,{argv:string[]}> {
   const {action,path} = request;
@@ -9,9 +9,12 @@ export function fileTerminalCommand(request:FileTerminalRequest, env:Record<stri
   if (action === 'shell') return {argv:[],env:{},cwd};
   if (action === 'run') {
     // A control character would act as a key before the shell sees the quotes, so such a path is not typed at all.
-    const typed = terminalDropText(joinWords(['./' + path.slice(path.lastIndexOf('/') + 1)]) +
+    const {file} = request;
+    // Unguessable, so a program in the terminal cannot ask for the file itself.
+    const id = file && Array.from(crypto.getRandomValues(new Uint8Array(16)),byte => byte.toString(16).padStart(2,'0')).join('');
+    const typed = terminalDropText((id ? 'upload --id ' + id + ' | ' : '') + joinWords(['./' + path.slice(path.lastIndexOf('/') + 1)]) +
       (request.stdin === undefined ? '' : ' < ' + joinWords([request.stdin])) + ' ');
-    return {argv:[],env:{},cwd,...(typed && {typed})};
+    return {argv:[],env:{},cwd,...(typed && {typed}),...(typed && file && {offer:{id:id!,file}})};
   }
   const argv = [...splitWords(env.EDITOR?.trim() || 'nano'),path];
   if (!argv[0]) throw Error('Enter a nonempty terminal command.');

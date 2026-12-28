@@ -362,3 +362,11 @@ html:has(.terminal-deck) { overscroll-behavior-x: none; }
   color:var(--term-fg,#e5eeec); background:var(--term-bg,#12191b); font:14px system-ui; }
 .terminal-pip-screen { flex:1; min-width:0; min-height:0; overflow:hidden; contain:size; }
 .terminal-pip-screen .xterm { height:100%; }
+.terminal-tab-waiting { flex:none; margin-inline-start:auto; padding-inline:.3rem; border-radius:.3rem; background:#e2ba48; color:#1c1500; font-weight:650; }
+.terminal-transfers { flex:none; margin:0; padding:.25rem .5rem; list-style:none; max-height:8.25rem; overflow-y:auto;
+  background:var(--term-panel); border-top:1px solid var(--term-edge); padding-bottom:max(.25rem,env(safe-area-inset-bottom)); }
+.terminal-transfer { display:flex; align-items:center; gap:.5rem; min-height:2.6rem; border-radius:.3rem; }
+.terminal-transfer[data-over] { outline:2px dashed var(--term-accent); outline-offset:-2px; }
+.terminal-transfer-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.terminal-transfer progress { flex:0 1 10rem; min-width:3rem; accent-color:var(--term-accent); }
+.terminal-transfer button { flex:none; min-height:2rem; }

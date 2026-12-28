@@ -5,7 +5,8 @@ import {SerializeAddon} from '@xterm/addon-serialize';
 import type {Size, TerminalEntry, TerminalEvent, TerminalPixels, TerminalRequest, TerminalState} from './protocol';
 import type {TerminalStart} from './launch-input';
 import type {ConsoleRecord, ConsoleTerminal} from '../panel/console-log';
-import type {ConnectionKey} from '../panel/connection-key';
+import {socketUrl, type ConnectionKey} from '../panel/connection-key.ts';
+import {terminalTransfers, type Offer} from './transfers.ts';
 
 type Port = {postMessage(message: TerminalEvent): void};
 type Launch = Extract<TerminalRequest, {type: 'terminal.launch'}>;
@@ -32,6 +33,8 @@ interface Session {
   imageOutput: {seen: boolean};
   serializer: SerializeAddon;
   files?: ReturnType<typeof fileTransfers>;
+  transfers?: ReturnType<typeof terminalTransfers>;
+  offer?: Offer;
   retiredTransfers: Set<ReturnType<typeof fileTransfers>>;
   restoring?: boolean;
   watches: Map<Port, Watch>;
@@ -101,6 +104,12 @@ function terminalSocket(key: ConnectionKey | undefined, _sandbox: boolean) {
   return new WebSocket(url);
 }
 
+// The bytes of an uploaded file travel on a socket of the same identity.
+function streamSocket(key: ConnectionKey | undefined) {
+  if (!key) throw Error('Uploads need the workspace connection');
+  return new WebSocket(socketUrl(key, location.href));
+}
+
 // xterm emits one mouse report per input event. Keep the latest coordinates
 // so the application receives a matching button-up before another page types.
 function trackMouse(s: Session, data: Uint8Array) {
@@ -131,15 +140,17 @@ export class TerminalHub {
   private nextSeq = 1;
   private browserSession?: ConnectionKey;
   private connect: typeof terminalSocket;
+  private stream: typeof streamSocket;
 
   private observe?: {identify(port:Port):string; record(row:ConsoleRecord):void; changed():void;
     // A method call with streams (a CLI command): a socket-shaped call on the identity's connection.
     method?(command:Extract<TerminalStart,{cli:unknown}>, download:(blob:Blob,name:string)=>void):WebSocket};
 
   constructor(browserSession?: ConnectionKey, connect = terminalSocket,
-    observe?: TerminalHub['observe']) {
+    observe?: TerminalHub['observe'], stream = streamSocket) {
     this.browserSession = browserSession;
     this.connect = connect;
+    this.stream = stream;
     this.observe = observe;
   }
   attach(port: Port) {
@@ -337,6 +348,13 @@ export class TerminalHub {
       case 'terminal.stop':
         if (s.entry.redirected && s.entry.state==='online' && open(s)) s.socket.send(JSON.stringify({stop:true}));
         return;
+      case 'terminal.transferCancel': s.transfers?.cancel(m.transfer); return;
+      case 'terminal.transferUpload': s.transfers?.upload(m.transfer,m.files); return;
+      case 'terminal.transferDownload': {
+        const download = s.transfers?.download(m.transfer);
+        if (download) port.postMessage({type:'terminal.download',...download});
+        return;
+      }
       case 'terminal.runAgain':
         this.runAgain(s,port,m.force);
         return;
@@ -358,6 +376,7 @@ export class TerminalHub {
     }
     this.sessions.delete(id);
     s.files?.abort();
+    s.transfers?.stop();
     for (const files of s.retiredTransfers) files.abort();
     s.retiredTransfers.clear();
     s.watches.clear();
@@ -380,6 +399,7 @@ export class TerminalHub {
       this.traceTerminal(s);
     }
     clearTimeout(s.typing);
+    s.transfers?.stop();
     this.closeSocket(s.socket);
     if (s.files) {
       const previous = s.files;
@@ -467,6 +487,7 @@ export class TerminalHub {
         redirected,
         // All permissions are lent only after the question in the form.
         canRunAgain:(stdin!=='file' || !!command.upload) && !('cli' in command && command.cli.lease)}};
+    if ('argv' in command) s.offer = command.offer;
     this.sessions.set(id, s);
     this.changed();
     port.postMessage({type:'terminal.created', id, requestId:m.requestId});
@@ -497,6 +518,19 @@ export class TerminalHub {
     socket.binaryType = 'arraybuffer';
     const files = s.files = fileTransfers(command,message => this.report(s,message),
       url => (s.owner ?? this.ports.keys().next().value)?.postMessage({type:'terminal.download', url}));
+    const transfers = s.transfers = terminalTransfers({
+      send: frame => { if (s.socket === socket && open(s)) socket.send(JSON.stringify(frame)); },
+      stream: () => this.stream(this.browserSession),
+      changed: list => {
+        if (s.transfers !== transfers || this.sessions.get(s.entry.id) !== s) return;
+        s.entry.transfers = list;
+        this.changed();
+      },
+    }, id => {
+      const file = s.offer?.id === id ? s.offer.file : undefined;
+      if (file) s.offer = undefined;
+      return file;
+    });
     socket.onopen = () => {
       socket.onopen = null;
       // The terminal socket starts with {start: {rows, cols, pixelWidth?, pixelHeight?, argv?, cwd?}} and has no separate start acknowledgement; a method
@@ -508,6 +542,7 @@ export class TerminalHub {
     const finish = (state: TerminalState, detail: string) => {
       if (!live(s)) return;
       clearTimeout(s.typing);
+      transfers.stop();
       const shellFailed = state === 'nonzero' && 'argv' in command && !command.argv.length && Date.now() - s.diagnostic.time < shellFailedMs &&
         {...(command.cwd && {cwd:command.cwd}), ...(command.typed && {typed:command.typed})};
       Object.assign(s.entry, {state, detail, outputPrompt:undefined, ...(shellFailed && {shellFailed})});
@@ -541,6 +576,7 @@ export class TerminalHub {
         return;
       }
       if (info.error) { finish('failed', info.error.message ?? info.error.code ?? 'Could not start terminal'); return; }
+      if (transfers.frame(info)) return;
       files.receive(info);
       if (typeof info.ioError==='string') this.report(s,info.ioError);
       if (typeof info.confirmOutput==='string' && s.entry.state==='connecting') {

@@ -14,6 +14,8 @@ import {defaultFontSize, openTerminal, type TerminalSession} from './session';
 import {bindDirectionPad, bindButtonHints, bindToolbarShortcut} from './toolbar';
 import {bindFullscreenTap, bindPanelSwipe, bindTerminalTouch, type TerminalSwipe} from './touch';
 import {bindScreenWheel} from './trackpad';
+import {TransferRows} from './transfer-rows';
+import type {Transfer} from './transfers';
 import {bindViewport, openKeyboard} from './viewport';
 import type {TerminalState, TerminalUpdate} from './tabs';
 import {themes, ThemeChoices, themeStyle, type ThemeName} from './themes';
@@ -33,6 +35,7 @@ interface TerminalProps {
   connection: TerminalState;
   redirected?:boolean;
   outputPrompt?:string;
+  transfers?:Transfer[];
   cancelLaunch():void;
   update(id: number, change: TerminalUpdate): void;
 }
@@ -46,7 +49,7 @@ function savedFontSize() {
 }
 
 export function TerminalView({id, command, port, owner, epoch, position, visible, sandbox, connection, update, carousel, theme, onThemeChange,
-  redirected,outputPrompt,cancelLaunch}: TerminalProps) {
+  redirected,outputPrompt,transfers,cancelLaunch}: TerminalProps) {
   const shared = !!port;
   const live = connection === 'connecting' || connection === 'online';
   const readOnly = shared && !owner && live;
@@ -288,6 +291,9 @@ export function TerminalView({id, command, port, owner, epoch, position, visible
       <div inert={!!copyView} ref={handles} className="terminal-handles">
         <button hidden aria-label="Selection start"/><button hidden aria-label="Selection end"/>
       </div>
+      {port && <TransferRows id={id} port={port} transfers={visible ? transfers : undefined} root={root} answered={() => {
+        if (!matchMedia('(pointer: coarse)').matches) session.current?.term.focus();
+      }}/>}
       <div inert={!!copyView} ref={toolbar} className="terminal-toolbar" data-menu={nativePaste ? 'paste' : menu} hidden={readOnly || (!toolsVisible && !nativePaste)} role="group" aria-label="Terminal toolbar"
         onClickCapture={event => {
           if (choosingTheme && event.target instanceof Element && !event.target.closest('[data-control="theme"], .terminal-theme-picker')) setChoosingTheme(false);

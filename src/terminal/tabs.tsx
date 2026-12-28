@@ -16,6 +16,7 @@ import type {CliAction,TerminalStart} from './launch-input';
 import {fileTerminalCommand, type FileTerminalRequest} from './file-terminal';
 import {isRunAgainShortcut,isUnmodifiedEscape} from './keys';
 import {TerminalHub} from './hub';
+import {waitingTransfers, type Transfer} from './transfers';
 import {TreeMenu, useTreeContextMenu} from '../panel/tree-menu';
 import {TreeChevron} from '../panel/tree-chevron';
 import {TreeNodeIcon} from '../panel/tree-node-icon';
@@ -39,6 +40,7 @@ type TerminalTab = {
   redirected?:boolean;
   canRunAgain?:boolean;
   shellFailed?:{cwd?:string; typed?:string};
+  transfers?:Transfer[];
   run?:number;
 };
 export type TerminalUpdate = Partial<Pick<TerminalTab, 'program' | 'title' | 'state' | 'detail' | 'outputPrompt'>>;
@@ -477,6 +479,7 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
         {inSidebar ? <span className="tree-entry-leading"><TerminalStatusIcon state={tab.state} label={tab.detail}/></span>
           : <TerminalStatusIcon state={tab.state} label={tab.detail}/>}
         <span className="terminal-tab-title tree-entry-label">{title}</span>
+        {waitingTransfers(tab) > 0 && <span className="terminal-tab-waiting" role="img" title="Waits for a file" aria-label="Waits for a file">⇅</span>}
       </button>
       {!inSidebar && pipButton(tab)}
       <button type="button" className="terminal-tab-close tree-entry-action" data-close-terminal={tab.id}
@@ -581,7 +584,7 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
           style={themeStyle(tab.theme)} inert={!visible} hidden={!visible} tabIndex={-1} id={'terminal-panel-' + tab.id}>
           <pre className="terminal-launch-error" role="alert">{tab.detail}</pre></div>;
         return <TerminalView key={tab.id} id={tab.id} port={port} owner={tab.owner} epoch={tab.epoch}
-          position={0} sandbox={tab.sandbox} theme={tab.theme} redirected={tab.redirected} outputPrompt={tab.outputPrompt}
+          position={0} sandbox={tab.sandbox} theme={tab.theme} redirected={tab.redirected} outputPrompt={tab.outputPrompt} transfers={tab.transfers}
           cancelLaunch={() => removeTabs([tab])} onThemeChange={theme => chooseTheme(theme,tab.id)} connection={tab.state}
           visible={visible} update={update} carousel={swipe}/>;
       })}

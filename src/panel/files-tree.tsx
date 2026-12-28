@@ -352,7 +352,8 @@ function FilesSidebar({user, onTerminal}: {user: string | null; onTerminal?: (re
     const source = drag.current;
     const external = event.dataTransfer.types.includes('Files');
     const executable = !!entry.executable && !!onTerminal && entry.type === 'file';
-    const input = executable && !!source && !!fileInputFor(path, source.paths, source.type);
+    const input = executable && (source ? !!fileInputFor(path, source.paths, source.type)
+      : external && Array.from(event.dataTransfer.items).filter(item => item.kind === 'file').length === 1);
     const directory = entry.type === 'directory' && (source ? canTransferTo(source.paths, path) : external);
     if (!input && !directory) {
       // The browser would open a dropped computer file in place of the panel.
@@ -372,6 +373,8 @@ function FilesSidebar({user, onTerminal}: {user: string | null; onTerminal?: (re
     event.preventDefault();
     // Folders dropped from the system keep their structure (read before the event ends).
     const picked = external && entry.type === 'directory' ? fromDataTransfer(event.dataTransfer) : undefined;
+    const items = external ? Array.from(event.dataTransfer.items).filter(item => item.kind === 'file') : [];
+    const computer = !source && items.length === 1 && !items[0].webkitGetAsEntry()?.isDirectory ? items[0].getAsFile() : null;
     endDrag();
     if (entry.type === 'directory') {
       if (source) transfer(event.ctrlKey ? 'copy' : 'move', source.paths, path);
@@ -379,6 +382,7 @@ function FilesSidebar({user, onTerminal}: {user: string | null; onTerminal?: (re
     } else if (entry.executable) {
       const stdin = source && fileInputFor(path, source.paths, source.type);
       if (stdin) onTerminal?.({action: 'run', path, stdin});
+      else if (computer) onTerminal?.({action: 'run', path, file: computer});
     }
   }
 

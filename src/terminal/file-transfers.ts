@@ -9,7 +9,7 @@ export function browserDownload(url:string, name = 'stdout.bin') {
   anchor.click();
 }
 export function launchPayload(command: TerminalStart) {
-  const {upload:_upload,destination:_destination,...request}=command;
+  const {upload:_upload,destination:_destination,offer:_offer,...request}={offer:undefined,...command};
   return request;
 }
 export function redirects(command:TerminalStart) {

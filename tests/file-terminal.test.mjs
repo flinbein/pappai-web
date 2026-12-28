@@ -25,3 +25,14 @@ test('terminal drops contain plain text and cannot inject terminal control keys'
   assert.equal(terminalDropText('/workspace/a\nfile'), undefined);
   assert.equal(terminalDropText('/workspace/a\x1bfile'), undefined);
 });
+
+test('a computer file dropped on a program is offered under an unguessable ID', () => {
+  const file = new File(['x'], 'a.txt');
+  const first = fileTerminalCommand({action:'run',path:'/w/my run.sh',file}), second = fileTerminalCommand({action:'run',path:'/w/my run.sh',file});
+  assert.match(first.offer.id, /^[0-9a-f]{32}$/);
+  assert.notEqual(first.offer.id, second.offer.id);
+  assert.equal(first.offer.file, file);
+  assert.equal(first.typed, `upload --id ${first.offer.id} | './my run.sh' `);
+  const untyped = fileTerminalCommand({action:'run',path:'/w/a\nb.sh',file});
+  assert.equal('typed' in untyped || 'offer' in untyped, false);
+});

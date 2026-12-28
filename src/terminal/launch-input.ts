@@ -1,6 +1,7 @@
 import {compileSchema, draft2020, type JsonSchema, type SchemaNode} from 'json-schema-library';
 import {addFormats} from 'json-schema-library/formats';
 import type {Feature} from '../panel/api';
+import type {Offer} from './transfers';
 
 addFormats([draft2020]);
 
@@ -16,7 +17,7 @@ export interface CliAction {
 }
 export type Stdio = {stdin:'keyboard'|'file'|'server';stdout:'screen'|'download'|'server';inputPath?:string;outputPath?:string};
 // An empty argv starts the identity's shell; `typed` is typed at its prompt and not run.
-export type TerminalStart = ({argv: string[]; env: Record<string, string>; cwd?:string; typed?:string} | {cli: {node: string; method: string; input: unknown; mode?: "pipe" | "terminal"; stdin?: "keyboard" | "file"; stdout?: "screen" | "download"; streams?: Record<string, "optional" | "required">; lease?: unknown; version?: string}})
+export type TerminalStart = ({argv: string[]; env: Record<string, string>; cwd?:string; typed?:string; offer?:Offer} | {cli: {node: string; method: string; input: unknown; mode?: "pipe" | "terminal"; stdin?: "keyboard" | "file"; stdout?: "screen" | "download"; streams?: Record<string, "optional" | "required">; lease?: unknown; version?: string}})
   & {stdio?:Stdio;upload?:File;destination?:FileSystemFileHandle};
 
 

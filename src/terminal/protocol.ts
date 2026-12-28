@@ -1,6 +1,7 @@
 import type {Terminal} from '@xterm/xterm';
 import type {TerminalStart} from './launch-input';
 import type {ThemeName} from './themes';
+import type {Transfer} from './transfers';
 
 export type TerminalState = 'connecting' | 'online' | 'closed' | 'nonzero' | 'failed';
 export type OutputChoice = 'replace'|'append';
@@ -21,6 +22,8 @@ export interface TerminalEntry {
   canRunAgain?:boolean;
   // The identity's shell failed right after its start: the panel offers /bin/sh with the same folder and typed command.
   shellFailed?:{cwd?:string; typed?:string};
+  // `upload` and `download` commands that wait for an answer or run.
+  transfers?:Transfer[];
   run?:number;
 }
 
@@ -51,6 +54,8 @@ export type TerminalRequest =
   | {type: 'terminal.outputChoice'; id:number; choice:OutputChoice}
   | {type: 'terminal.stop'; id:number}
   | {type: 'terminal.runAgain'; id:number; force?:boolean}
+  | {type: 'terminal.transferCancel' | 'terminal.transferDownload'; id:number; transfer:string}
+  | {type: 'terminal.transferUpload'; id:number; transfer:string; files:File[]}
   | {type: 'terminal.remove'; ids: number[]};
 
 export type TerminalEvent =

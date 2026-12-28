@@ -16,7 +16,7 @@ function useAction(root: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const bindings = new AbortController();
     const options = {capture: true, signal: bindings.signal};
-    const act = (event: Event) => { if (event.isTrusted) acted.current = performance.now(); };
+    const act = (event: Event) => { if (event.isTrusted && !(event.target instanceof Element && event.target.closest('.terminal-transfers'))) acted.current = performance.now(); };
     for (const type of ['keydown', 'pointerup', 'paste']) root.current?.addEventListener(type, act, options);
     return () => bindings.abort();
   }, [root]);

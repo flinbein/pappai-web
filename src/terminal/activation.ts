@@ -16,6 +16,8 @@ export function bindTerminalActivation(root: HTMLElement, take: () => void) {
     event.preventDefault();
     event.stopImmediatePropagation();
   }
+  // Any page may answer a file transfer, so its controls work at the first press and claim nothing.
+  const answers = (event: Event) => event.target instanceof Element && !!event.target.closest('.terminal-transfers');
   function activate() {
     clearTimeout(focusTimer);
     if (pointerHeld || document.visibilityState !== 'visible' || !document.hasFocus()) return;
@@ -45,6 +47,7 @@ export function bindTerminalActivation(root: HTMLElement, take: () => void) {
   }, {signal});
 
   root.addEventListener('keydown', event => {
+    if (answers(event)) return;
     const key = event.code || event.key;
     if (!event.repeat) keys.delete(key);
     if (!preview() && !keys.size) return;
@@ -59,7 +62,7 @@ export function bindTerminalActivation(root: HTMLElement, take: () => void) {
   }, capture);
 
   root.addEventListener('pointerdown', event => {
-    previewPress = preview();
+    previewPress = preview() && !answers(event);
     if (previewPress) {
       consume(event);
     }
@@ -69,7 +72,7 @@ export function bindTerminalActivation(root: HTMLElement, take: () => void) {
     if (previewPress) consume(event);
   }, capture);
   const finishPress = (event: Event) => {
-    if (!previewPress && !preview()) return;
+    if (!previewPress && (!preview() || answers(event))) return;
     previewPress = false;
     consume(event);
     if (preview()) take();
@@ -77,7 +80,7 @@ export function bindTerminalActivation(root: HTMLElement, take: () => void) {
   root.addEventListener('click', finishPress, capture);
   root.addEventListener('auxclick', finishPress, capture);
   root.addEventListener('contextmenu', event => {
-    if (previewPress || preview()) consume(event);
+    if (previewPress || preview() && !answers(event)) consume(event);
   }, capture);
 
   activate();

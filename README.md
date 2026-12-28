@@ -32,6 +32,8 @@ Open **Terminals** in the sidebar to start a shell as the tab's identity. Termin
 
 **File access** under the form of a method whose contract declares `lease` shows what the method expects and lends paths for that one call: choose read, write or create beside a path (create lends the folder that will hold it; a path ending in / includes its contents). The panel sends them as an ephemeral lease whose keys derive from the keys that give you access there; paths in /tmp are lent from your /tmp.
 
+Such a method also has a second button, **Call with your permissions**, or **Run with your permissions** in a terminal. After a question it lends the app everything you may do while the call runs: your files, your rights in pappai and programs that run as you. You need the permission `{"node": "APP", "lease": true}`. The button is not there when the tab acts through a lease or as the owner.
+
 The panel saves method arguments in the tab's session storage for a week.
 
 ## Connections

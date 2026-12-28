@@ -8,6 +8,7 @@ import {restoreTerminal, type SavedTerminal} from './drawer-state';
 import {canOpenTerminalPictureInPicture, openTerminalPictureInPicture} from './picture-in-picture';
 import {rememberTheme, savedTheme, themeStyle, type ThemeName} from './themes';
 import {LaunchForm} from './launch-form';
+import {canLendAll} from '../logic/call-lease';
 import {activeTerminalPort, connectTerminalWindow} from '../panel/shared-client';
 import type {TerminalEntry, TerminalEvent, TerminalRequest, TerminalState} from './protocol';
 import {call, errorMessage, type DirectoryNode} from '../panel/api';
@@ -545,9 +546,10 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
   </>,sidebar);
 
   const action = slot?.action;
+  const lendAllTo = action && canLendAll(action.feature,nodes.find(node => node.id === user)) ? nodes.find(node => node.id === action.node)?.name ?? action.node : undefined;
   const cliForm = slot && action && createPortal(<div className="terminal-cli-form">
     <LaunchForm action={action} idPrefix={launchVisible ? 'cli-' : ''} startLabel="Run" visible={cliVisible && !drawerOpen}
-      user={user} theme={launchTheme} chooseTheme={chooseTheme} canRunAsAdministrator={canChooseSandbox} start={launch}/>
+      user={user} theme={launchTheme} chooseTheme={chooseTheme} canRunAsAdministrator={canChooseSandbox} lendAllTo={lendAllTo} start={launch}/>
     {!!groups.get(groupId(action))?.length && <ul className="terminal-tree" aria-label="Sessions for this method">
       {groups.get(groupId(action))!.map(tab => row(tab,false))}
     </ul>}

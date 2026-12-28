@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { acceptedLease, callLease, grantTargets, leaseKey } from '../src/logic/call-lease.ts';
+import { ALL_ACCESS, acceptedLease, callLease, canLendAll, grantTargets, leaseKey } from '../src/logic/call-lease.ts';
 import { methodStreams, screenBytes, streamKey } from '../src/logic/method-streams.ts';
 
 test('grant rows become one target per path; create lends the folder; the higher mode wins', () => {
@@ -56,4 +56,11 @@ test('File access is offered only by methods that accept a lease, with their des
   assert.equal(acceptedLease({}), undefined);
   assert.deepEqual(acceptedLease({lease: true}), {});
   assert.deepEqual(acceptedLease({lease: 'The file to send.'}), {hint: 'The file to send.'});
+});
+
+test('all permissions are offered to a method that takes a lease, by somebody who has rights of their own', () => {
+  const takes = {lease: 'What the agent may use.'}, node = type => ({type});
+  assert.deepEqual(ALL_ACCESS, {files: true, rpc: true, exec: true, delegate: 1});
+  assert.deepEqual(['user', 'app', 'lease', 'workspace'].map(type => canLendAll(takes, node(type))), [true, true, false, false]);
+  assert.deepEqual([canLendAll({}, node('user')), canLendAll({lease: true}, node('user')), canLendAll(takes, undefined), canLendAll(undefined, node('user'))], [false, true, false, false]);
 });

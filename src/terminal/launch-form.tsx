@@ -8,6 +8,8 @@ import {call,getCatalog,type Feature} from '../panel/api';
 import {usePappaiEvent} from '../panel/use-pappai-event';
 import {initialSchemaText, SchemaInput, type MethodInputDraft} from '../panel/schema-input';
 import {draftKey, useSessionDraft} from '../panel/session-drafts';
+import {ALL_ACCESS} from '../logic/call-lease';
+import {LendAll} from '../panel/lend-all';
 
 const defaultShell = '/bin/sh';
 const defaultCwd = '/workspace';
@@ -24,10 +26,12 @@ interface Props {
   theme: ThemeName;
   chooseTheme(theme: ThemeName): void;
   canRunAsAdministrator: boolean;
+  // The name of the app, when the method takes a lease and the person has rights to lend.
+  lendAllTo?: string;
   start(request: TerminalStart, sandbox: boolean): void;
 }
 
-export function LaunchForm({action, preset, idPrefix = '', startLabel, visible, user, theme, chooseTheme, canRunAsAdministrator, start}: Props) {
+export function LaunchForm({action, preset, idPrefix = '', startLabel, visible, user, theme, chooseTheme, canRunAsAdministrator, lendAllTo, start}: Props) {
   const [commandDraft, setCommand] = useState(() => preset && joinWords(preset.argv));
   const [cwdDraft, setCwd] = useState<string>();
   const [home, setHome] = useState<string>();
@@ -117,18 +121,20 @@ export function LaunchForm({action, preset, idPrefix = '', startLabel, visible, 
     }
   }, [visible]);
   const label = action ? 'Arguments' : 'Command';
-  return <form ref={form} onSubmit={event => {
-    event.preventDefault();
+  function run({administrator = false, lease}: {administrator?: boolean; lease?: unknown} = {}) {
     if (issues.length) return;
-    const administrator = !action && canRunAsAdministrator && (event.nativeEvent as SubmitEvent).submitter?.id === 'start-admin-terminal';
     const routing=supportsPipes && redirected ? {stdio:{stdin:stdio.stdin,stdout:stdio.stdout,
       ...(stdio.stdin==='server' && {inputPath:stdio.inputPath}),...(stdio.stdout==='server' && {outputPath:stdio.outputPath})},
       ...(stdio.stdin==='file' && {upload})} : {};
     const command:TerminalStart=action ? {cli:{node:action.node,method:action.method,input:methodInput,
-      ...(stream && {mode:pipe?'pipe':'terminal'}),...(currentFeature?.streams && {streams:currentFeature.streams}),...(currentFeature?.version && {version:currentFeature.version})},...routing} :
+      ...(stream && {mode:pipe?'pipe':'terminal'}),...(currentFeature?.streams && {streams:currentFeature.streams}),...(currentFeature?.version && {version:currentFeature.version}),...(lease !== undefined && {lease})},...routing} :
       {argv:administrator && commandDraft===undefined?[defaultShell]:words,env:variables,...(cwd && {cwd}),
         ...(administrator && preset && {fileView:'sandbox'}),...routing};
     start(command,!action && !administrator);
+  }
+  return <form ref={form} onSubmit={event => {
+    event.preventDefault();
+    run({administrator:!action && canRunAsAdministrator && (event.nativeEvent as SubmitEvent).submitter?.id === 'start-admin-terminal'});
   }}>
     {action && <header className="cli-launch-context"><h2>{action.method}</h2><code>{action.node}</code></header>}
     {currentFeature && <details className="cli-reference">
@@ -184,6 +190,7 @@ export function LaunchForm({action, preset, idPrefix = '', startLabel, visible, 
     {issues.length > 0 && <ul className="launch-issues" role="status">{issues.map((issue,i) => <li key={i}>{issue.message}</li>)}</ul>}
     <div className={action ? "app-actions" : "terminal-launch-actions"}>
       <button id={idPrefix + 'start-terminal'} type="submit" disabled={issues.length > 0}>{startLabel}</button>
+      {action && lendAllTo !== undefined && <LendAll label="Run with your permissions" app={lendAllTo} disabled={issues.length > 0} run={() => run({lease:ALL_ACCESS})}/>}
       {!action && canRunAsAdministrator && <button id="start-admin-terminal" type="submit" disabled={issues.length > 0}
         title={preset ? 'Run the specified command with administrator rights.' : 'Saved user environment variables are not applied. Uses /bin/sh unless you edit the command.'}>Run as administrator</button>}
     </div>

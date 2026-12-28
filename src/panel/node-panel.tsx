@@ -1,3 +1,4 @@
+import { canLendAll } from '../logic/call-lease';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppWindow, FileKey, FolderTree, KeyRound, Link2, ListTree, Mail, Pencil, ShieldCheck, SlidersHorizontal, Terminal, UserCog, Users } from 'lucide-react';
 import { call, checkCall, errorMessage, streamed } from './api';
@@ -168,7 +169,8 @@ function NodePanelContent({ user, session, node, nodes, permissionRevision, acti
       const feature = featureHelp?.data?.[name] ?? catalog[name];
       if (!feature) return <p role="status">This feature is unavailable for this node.</p>;
       if (streamed(feature)) return <TerminalSlot node={id} method={name} feature={feature} />;
-      if (feature.type === 'method') return <Method key={name} user={user} id={id} name={name} feature={feature} refresh={refresh} />;
+      if (feature.type === 'method') return <Method key={name} user={user} id={id} name={name} feature={feature} refresh={refresh}
+        lendAllTo={canLendAll(feature, nodes.find(n => n.id === user)) ? node.name : undefined} />;
       return <><h2>{name}</h2><FeatureReference feature={feature} />{feature.type === 'event' && <EventLog key={name} node={id} name={name} />}</>;
     }
     return <p role="status">This action is unavailable for this node.</p>;

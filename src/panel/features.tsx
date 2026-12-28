@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowLeftRight, BookOpen, ChevronDown, ChevronRight, Code2, RotateCw, Terminal, Zap } from 'lucide-react';
-import { callFeature, formatJSON, rpc } from './api';
+import { callFeature, errorMessage, formatJSON, rpc } from './api';
 import { ancestorNames, featureBranches } from '../logic/feature-tree';
 import { FileAccess, type FileAccessRow } from './file-access';
-import { acceptedLease, callLease, type Source } from '../logic/call-lease';
+import { ALL_ACCESS, acceptedLease, callLease, type Source } from '../logic/call-lease';
+import { LendAll } from './lend-all';
 import type { Catalog, Feature } from './api';
 import { Form, Submit, useMounted } from './controls';
 import { initialSchemaText, readSchemaInput, SchemaInput, type MethodInputDraft } from './schema-input';
@@ -81,6 +82,8 @@ interface MethodProps {
   name: string;
   feature: Feature;
   refresh: Refresh;
+  // The name of the app, when the person has rights to lend it.
+  lendAllTo?: string;
 }
 
 function FeatureSchema({ feature }: { feature: Feature }) {
@@ -97,7 +100,7 @@ export function FeatureReference({ feature }: { feature: Feature }) {
   </>;
 }
 
-export function Method({ user, id, name, feature, refresh }: MethodProps) {
+export function Method({ user, id, name, feature, refresh, lendAllTo }: MethodProps) {
   const [result, setResult] = useState('');
   const [files, setFiles] = useState<FileAccessRow[]>([]);
   const schema=feature.schema?.input;
@@ -105,23 +108,31 @@ export function Method({ user, id, name, feature, refresh }: MethodProps) {
   const [draft, setDraft] = useSessionDraft<MethodInputDraft>(storesDraft ? draftKey(user,id,name) : undefined);
   const mounted = useMounted();
   const accepted = acceptedLease(feature);
+  const [running, setRunning] = useState(false);
+  async function run(lend: () => Promise<unknown>) {
+    const data = readSchemaInput(draft?.text ?? initialSchemaText(schema),schema);
+    const lease = await lend();
+    setResult('Running…');
+    const value = await callFeature(id, name, data, feature.version, lease ? {lease} : {});
+    setResult(formatJSON(value));
+    if (!storesDraft) setDraft(undefined);
+    if (mounted.current && name.startsWith('$.') && !feature.readOnly) await refresh();
+  }
   return <>
     <h2>{name}</h2>
     <FeatureReference feature={feature} />
-    <Form id="method-call" feedback={setResult} submit={async () => {
-      const data = readSchemaInput(draft?.text ?? initialSchemaText(schema),schema);
+    <Form id="method-call" feedback={setResult} submit={() =>
       // File access for this call: an ephemeral lease whose keys name the chosen paths (only for a method that accepts one).
-      const lease = !accepted ? undefined : await callLease(files, path => rpc<{sources: Source[]}>('files.access', {path}));
-      setResult('Running…');
-      const value = await callFeature(id, name, data, feature.version, lease ? {lease} : {});
-      setResult(formatJSON(value));
-      if (!storesDraft) setDraft(undefined);
-      if (mounted.current && name.startsWith('$.') && !feature.readOnly) await refresh();
-    }}>
+      run(async () => accepted && callLease(files, path => rpc<{sources: Source[]}>('files.access', {path})))}>
       <SchemaInput id="arguments" label="Method arguments" schema={schema} value={draft?.text}
         change={(text,form)=>setDraft({text,form})} compactJson saveForm savedForm={draft?.form}
         afterInput={!accepted ? undefined : values=><FileAccess hint={accepted.hint} values={values} rows={files} change={setFiles}/>}/>
-      <Submit>Call method</Submit>
+      <div className="app-actions"><Submit disabled={running}>Call method</Submit>
+        {lendAllTo !== undefined && <LendAll label="Call with your permissions" app={lendAllTo} disabled={running} run={() => {
+          setRunning(true);
+          void run(async () => ALL_ACCESS).catch(error => { if (mounted.current) setResult(errorMessage(error)); }).finally(() => { if (mounted.current) setRunning(false); });
+        }}/>}
+      </div>
     </Form>
     <pre id="method-result" role="status">{result}</pre>
   </>;

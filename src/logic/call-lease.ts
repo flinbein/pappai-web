@@ -5,6 +5,12 @@
 export const acceptedLease = (feature: {lease?: true | string}): {hint?: string} | undefined =>
   feature.lease === undefined ? undefined : typeof feature.lease === 'string' ? {hint: feature.lease} : {};
 
+// "Run with your permissions": everything the caller may do, which the method may pass on once.
+export const ALL_ACCESS = {files: true, rpc: true, exec: true, delegate: 1};
+// A lease cannot lend rights further, and the workspace has none to lend.
+export const canLendAll = (feature: {lease?: true | string} | undefined, identity: {type: string} | undefined): boolean =>
+  !!feature && acceptedLease(feature) !== undefined && (identity?.type === 'user' || identity?.type === 'app');
+
 export type GrantMode = 'read' | 'write' | 'create';
 export type GrantRow = {path: string; modes: GrantMode[]};
 type Access = 'R' | 'RW';

@@ -451,7 +451,9 @@ export class TerminalHub {
     const s: Session = {command,diagnostic:{time,initiator},requestSandbox:m.sandbox,retiredTransfers:new Set(),keyboard,
       pipeKeyboard:keyboard && (redirected || 'cli' in command && command.cli.mode==='pipe'),owner:port,socket,model,imageOutput:trackImageOutput(model),serializer,watches:new Map(),
       entry:{id, cli, program, nodeName:m.nodeName, sandbox:m.sandbox, theme:m.theme, title:'', state:'connecting', detail:'starting', epoch:1,
-        redirected,canRunAgain:stdin!=='file' || !!command.upload}};
+        redirected,
+        // All permissions are lent only after the question in the form.
+        canRunAgain:(stdin!=='file' || !!command.upload) && !('cli' in command && command.cli.lease)}};
     this.sessions.set(id, s);
     this.changed();
     port.postMessage({type:'terminal.created', id, requestId:m.requestId});

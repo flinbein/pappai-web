@@ -312,3 +312,16 @@ test('alternate buffer with origin-relative scroll margins continues scrolling a
   assert.equal(term.buffer.active.getLine(2).translateToString(true), 'bottom');
   assert.equal(term.buffer.active.getLine(3).translateToString(true), 'next');
 });
+
+test('a run that lent all permissions cannot be repeated without the question', async t => {
+  const {launch, owner, sockets} = setup(t);
+  for (const lease of [undefined, {files:true}]) {
+    const socket = launch({cli:{node:'n',method:'x.shell',input:{},...(lease && {lease})}}), before = sockets.length;
+    socket.start();
+    socket.onmessage({data:JSON.stringify({exit:{exitCode:0, signal:null}})});
+    socket.close();
+    const entry = await until(() => { const e = owner.frames('registry').at(-1).entries.at(-1); return e?.state === 'closed' && e; });
+    assert.equal(entry.canRunAgain,!lease);
+    assert.equal(sockets.length,before);
+  }
+});

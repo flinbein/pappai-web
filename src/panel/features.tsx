@@ -111,12 +111,15 @@ export function Method({ user, id, name, feature, refresh, lendAllTo }: MethodPr
   const [running, setRunning] = useState(false);
   async function run(lend: () => Promise<unknown>) {
     const data = readSchemaInput(draft?.text ?? initialSchemaText(schema),schema);
-    const lease = await lend();
-    setResult('Running…');
-    const value = await callFeature(id, name, data, feature.version, lease ? {lease} : {});
-    setResult(formatJSON(value));
-    if (!storesDraft) setDraft(undefined);
-    if (mounted.current && name.startsWith('$.') && !feature.readOnly) await refresh();
+    setRunning(true);
+    try {
+      const lease = await lend();
+      setResult('Running…');
+      const value = await callFeature(id, name, data, feature.version, lease ? {lease} : {});
+      setResult(formatJSON(value));
+      if (!storesDraft) setDraft(undefined);
+      if (mounted.current && name.startsWith('$.') && !feature.readOnly) await refresh();
+    } finally { if (mounted.current) setRunning(false); }
   }
   return <>
     <h2>{name}</h2>
@@ -129,8 +132,7 @@ export function Method({ user, id, name, feature, refresh, lendAllTo }: MethodPr
         afterInput={!accepted ? undefined : values=><FileAccess hint={accepted.hint} values={values} rows={files} change={setFiles}/>}/>
       <div className="app-actions"><Submit disabled={running}>Call method</Submit>
         {lendAllTo !== undefined && <LendAll label="Call with your permissions" app={lendAllTo} disabled={running} run={() => {
-          setRunning(true);
-          void run(async () => ALL_ACCESS).catch(error => { if (mounted.current) setResult(errorMessage(error)); }).finally(() => { if (mounted.current) setRunning(false); });
+          void run(async () => ALL_ACCESS).catch(error => { if (mounted.current) setResult(errorMessage(error)); });
         }}/>}
       </div>
     </Form>

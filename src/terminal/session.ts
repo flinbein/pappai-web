@@ -10,6 +10,8 @@ import {FitAddon} from '@xterm/addon-fit';
 import {ImageAddon} from '@xterm/addon-image';
 import {WebLinksAddon} from '@xterm/addon-web-links';
 import {Terminal} from '@xterm/xterm';
+import {kittyImages} from './kitty';
+import {kittyLayer} from './kitty-layer';
 import {terminalSize} from './size';
 import {encodeKey, escape, isSpecialKey, noModifiers, type Modifiers} from './keys';
 
@@ -37,7 +39,8 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: Ter
   term.open(screen);
   term.loadAddon(new ImageAddon());
   term.loadAddon(new WebLinksAddon());
-  const shared = 'port' in command ? bindSharedScreen(screen,term,fit,command) : undefined;
+  const layer = kittyLayer(term);
+  const shared = 'port' in command ? bindSharedScreen(screen,term,fit,command,layer.change) : undefined;
   // Without a shared worker the tab talks to the terminal socket itself (and calls methods on its own connection).
   function openSocket(): WebSocket {
     const key = panelConnectionKey();
@@ -152,9 +155,10 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: Ter
     clearModifiers();
     events.closed(result);
   }
+  const kitty = kittyImages(layer.change, text => send(encoder.encode(text)));
   if (socket) socket.onmessage = ({data}: MessageEvent<unknown>) => {
     if (data instanceof ArrayBuffer) {
-      const bytes = new Uint8Array(data);
+      const bytes = kitty.feed(new Uint8Array(data));
       events.output?.(bytes);
       term.write(bytes);
     } else if (typeof data === 'string') {
@@ -197,6 +201,7 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: Ter
       close();
       observer.disconnect();
       view.cancelAnimationFrame(resizeFrame);
+      layer.dispose();
       term.dispose();
     },
   };

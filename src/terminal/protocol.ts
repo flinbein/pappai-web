@@ -2,6 +2,7 @@ import type {Terminal} from '@xterm/xterm';
 import type {TerminalStart} from './launch-input';
 import type {ThemeName} from './themes';
 import type {Transfer} from './transfers';
+import type {KittyChange} from './kitty';
 
 export type TerminalState = 'connecting' | 'online' | 'closed' | 'nonzero' | 'failed';
 export type OutputChoice = 'replace'|'append';
@@ -62,6 +63,8 @@ export type TerminalEvent =
   | {type:"terminal.download"; url:string; name?:string}
   | {type: 'terminal.registry'; worker: string; entries: TerminalEntry[]; seq: number}
   | {type: 'terminal.created'; id: number; requestId: string}
+  // An image for cells with placeholders. It has no place among the frames: the cells are drawn again when it comes.
+  | {type: 'terminal.image'; id: number; change: KittyChange}
   | ({type: 'terminal.snapshot'; owner: boolean; data: string} & Frame & Size)
   | ({type: 'terminal.output'; data: Uint8Array} & Frame)
   | ({type: 'terminal.resize'} & Frame & Size);

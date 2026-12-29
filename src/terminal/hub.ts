@@ -7,6 +7,7 @@ import type {TerminalStart} from './launch-input';
 import type {ConsoleRecord, ConsoleTerminal} from '../panel/console-log';
 import {socketUrl, type ConnectionKey} from '../panel/connection-key.ts';
 import {terminalTransfers, type Offer} from './transfers.ts';
+import {kittyImages} from './kitty.ts';
 
 type Port = {postMessage(message: TerminalEvent): void};
 type Launch = Extract<TerminalRequest, {type: 'terminal.launch'}>;
@@ -31,6 +32,7 @@ interface Session {
   requestSandbox: boolean;
   model: Terminal;
   imageOutput: {seen: boolean};
+  kitty?: ReturnType<typeof kittyImages>;
   serializer: SerializeAddon;
   files?: ReturnType<typeof fileTransfers>;
   transfers?: ReturnType<typeof terminalTransfers>;
@@ -322,6 +324,7 @@ export class TerminalHub {
         if (s.watches.has(port)) return;
         const watch: Watch = {ready:false, epoch:0, partial:false, scheduling:false, bytes:0, pending:new Map()};
         s.watches.set(port, watch);
+        for (const image of s.kitty?.images.values() ?? []) port.postMessage({type:'terminal.image', id:s.entry.id, change:{set:image}});
         this.snapshot(s, port, watch);
         return;
       }
@@ -531,6 +534,12 @@ export class TerminalHub {
       if (file) s.offer = undefined;
       return file;
     });
+    // The images of the program that ran here before stay for what it left on the screen.
+    const kitty = kittyImages(change => {
+      for (const port of s.watches.keys()) port.postMessage({type:'terminal.image', id:s.entry.id, change});
+    }, text => { if (s.keyboard && !s.pipeKeyboard && s.socket === socket && open(s)) socket.send(encoder.encode(text)); });
+    for (const [id, image] of s.kitty?.images ?? []) kitty.images.set(id, image);
+    s.kitty = kitty;
     socket.onopen = () => {
       socket.onopen = null;
       // The terminal socket starts with {start: {rows, cols, pixelWidth?, pixelHeight?, argv?, cwd?}} and has no separate start acknowledgement; a method
@@ -564,8 +573,8 @@ export class TerminalHub {
           clearTimeout(s.typing);
           s.typing = setTimeout(typeCommand, promptQuietMs);
         }
-        const bytes = new Uint8Array(data);
-        model.write(bytes, () => this.publish(s, {type:'terminal.output', data:bytes}));
+        const bytes = kitty.feed(new Uint8Array(data));
+        if (bytes.length) model.write(bytes, () => this.publish(s, {type:'terminal.output', data:bytes}));
         return;
       }
       if (typeof data !== 'string') return;

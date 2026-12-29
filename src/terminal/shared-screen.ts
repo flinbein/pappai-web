@@ -1,5 +1,6 @@
 import type {Terminal} from '@xterm/xterm';
 import type {FitAddon} from '@xterm/addon-fit';
+import type {KittyChange} from './kitty';
 import {terminalSize} from './size';
 import {terminalPixels, useWorkerDeviceReplies, type TerminalEvent, type TerminalRequest} from './protocol';
 
@@ -10,7 +11,7 @@ export interface SharedScreen {
   owner: boolean;
 }
 
-export function bindSharedScreen(screen: HTMLElement, term: Terminal, fit: FitAddon, view: SharedScreen) {
+export function bindSharedScreen(screen: HTMLElement, term: Terminal, fit: FitAddon, view: SharedScreen, image: (change: KittyChange) => void) {
   let disposed = false;
   let ready = false;
   let running = true;
@@ -58,6 +59,7 @@ export function bindSharedScreen(screen: HTMLElement, term: Terminal, fit: FitAd
     if (!running) term.write('\x1b[?25l');
   }
   function receive({data:frame}: MessageEvent<TerminalEvent>) {
+    if (frame.type === 'terminal.image') { if (frame.id === view.id) image(frame.change); return; }
     if (frame.type !== 'terminal.snapshot' && frame.type !== 'terminal.resize' && frame.type !== 'terminal.output') return;
     if (frame.id !== view.id) return;
     if (frame.epoch !== view.epoch) {

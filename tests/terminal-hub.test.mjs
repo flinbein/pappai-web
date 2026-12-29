@@ -397,3 +397,25 @@ test('a running terminal restarts only when asked to end its process', async t =
   sockets[1].start();
   await until(() => lastEntry(owner).state === 'online' && lastEntry(owner).run === 2);
 });
+
+test('images of the kitty protocol go to every page beside the output, also to one that comes later', async t => {
+  const {owner, page, launch} = setup(t), socket = launch();
+  socket.start();
+  owner.send('watch');
+  await until(() => owner.frames('snapshot')[0]);
+  const png = Buffer.alloc(24);
+  Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(png); png.writeUInt32BE(1, 16); png.writeUInt32BE(1, 20);
+  socket.output(`\x1b_Gi=31,U=1,a=q,s=1,v=1,f=24;AAAA\x1b\\\x1b[c\x1b_Ga=T,U=1,q=2,f=100,i=5,c=2,r=1;${png.toString('base64')}\x1b\\`);
+  await until(() => socket.inputs.length === 2);
+  assert.deepEqual(socket.inputs.map(decode), ['\x1b_Gi=31;OK\x1b\\', '\x1b[?62;4;9;22c']);
+  assert.deepEqual(owner.frames('image').map(m => m.change.set.id), [5]);
+  socket.output('\x1b[38;5;5m\u{10EEEE}\u0305\u0305\x1b[0m');
+  await until(() => owner.frames('output').some(m => decode(m.data).includes('\u{10EEEE}')));
+  assert.ok(!owner.frames('output').some(m => decode(m.data).includes('_G')));
+  const late = page();
+  late.send('watch');
+  assert.match((await until(() => late.frames('snapshot')[0])).data, /\u{10EEEE}\u0305\u0305/u);
+  assert.deepEqual(late.frames('image').map(m => [m.change.set.id, m.change.set.data.length]), [[5, 24]]);
+  socket.output('\x1b_Ga=d,d=I,i=5\x1b\\');
+  assert.deepEqual(late.frames('image').at(-1).change, {remove:5});
+});

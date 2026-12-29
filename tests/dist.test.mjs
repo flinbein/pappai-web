@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, readdir, stat } from 'node:fs/promises';
 
 const root = new URL('../', import.meta.url);
 
@@ -16,3 +16,16 @@ for (const entry of ['index.html', 'console.html']) {
     }
   });
 }
+
+test('the image layer of the terminal is not a desynchronized canvas, which Android draws as opaque black', async () => {
+  const assets = new URL('dist/assets/', root);
+  let layers = 0;
+  for (const name of (await readdir(assets)).filter(name => name.endsWith('.js'))) {
+    const code = await readFile(new URL(name, assets), 'utf8');
+    for (const {index} of code.matchAll(/xterm-image-layer/g)) {
+      layers++;
+      assert.doesNotMatch(code.slice(index, index + 400), /desynchronized:\s*(?:!0|true)/, name);
+    }
+  }
+  assert.ok(layers, 'The image layer is not in the build');
+});

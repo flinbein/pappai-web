@@ -11,12 +11,23 @@ const headlessXterm = () => ({
   },
 });
 
+// Chrome on Android composites a desynchronized canvas as opaque: the image layer hid the text of the terminal behind black.
+// xterm.js dropped the option after addon-image 0.9.0; remove this plugin once a release without it is used.
+const synchronizedImageLayer = () => ({
+  name: 'xterm-image-layer-synchronized',
+  transform(code: string, id: string) {
+    if (id.includes('/@xterm/addon-image/') || id.includes('/deps/@xterm_addon-image.js')) {
+      return code.replace(/desynchronized:\s*(?:!0|true)/g, 'desynchronized:false');
+    }
+  },
+});
+
 export default defineConfig(() => ({
   // The controller serves the panel from the site root (paths.web); /console serves console.html.
   base: '/',
   // The shared worker imports modules (xterm, the transport): build it as an ES module.
   worker: { format: 'es' as const, plugins: () => [headlessXterm()] },
-  plugins: [react(), headlessXterm()],
+  plugins: [react(), headlessXterm(), synchronizedImageLayer()],
   server: {
     port: 5173,
     strictPort: true,

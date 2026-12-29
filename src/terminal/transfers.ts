@@ -10,6 +10,8 @@ export type Transfer = {
   name?: string;
   size?: number;
   prompt?: string;
+  // The node whose program asks, when it is not the one that has the terminal.
+  from?: string;
   multiple?: boolean;
   bytes: number;
 };
@@ -75,11 +77,11 @@ export function terminalTransfers(host: Host, takeOffer: (id: string) => File | 
     // A frame of the controller; false when it is about something else.
     frame(info: any): boolean {
       if (info.transfer) {
-        const {id, kind, name, size, prompt, multiple, fileId} = info.transfer;
+        const {id, kind, name, size, prompt, multiple, fileId, from} = info.transfer;
         const item: Item = {id, kind, state: 'waiting', bytes: 0, abort: new AbortController(),
-          ...(name !== undefined && {name}), ...(size !== undefined && {size}), ...(prompt !== undefined && {prompt}), ...(multiple && {multiple})};
+          ...(name !== undefined && {name}), ...(size !== undefined && {size}), ...(prompt !== undefined && {prompt}), ...(multiple && {multiple}), ...(from !== undefined && {from})};
         items.set(id, item);
-        const offered = kind === 'upload' && typeof fileId === 'string' ? takeOffer(fileId) : undefined;
+        const offered = kind === 'upload' && typeof fileId === 'string' && from === undefined ? takeOffer(fileId) : undefined;
         if (!offered) { changed(); return true; }
         // The file may be gone since it was dropped; then the person chooses again.
         void offered.slice(0, 1).arrayBuffer().then(() => { if (items.get(id) === item) choose(item, [offered]); }, () => {}).then(changed);

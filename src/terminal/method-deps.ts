@@ -6,13 +6,14 @@ import type { TerminalStart } from './launch-input';
 
 type Request = (method: string, params: unknown, signal: AbortSignal) => {id: number; result: Promise<unknown>};
 
-export function methodDeps(key: ConnectionKey, request: Request, download: (blob: Blob, name: string) => void): MethodDeps {
+export function methodDeps(key: ConnectionKey, request: Request, download: (blob: Blob, name: string) => void,
+  transfers?: MethodDeps['transfers']): MethodDeps {
   return {
     request: (method, params, signal) => { const r = request(method, params, signal); return {id: Promise.resolve(r.id), result: r.result}; },
     streamUrl: () => socketUrl(key, location.href),
     fileUrl: (path, extra) => fileUrl(path, key.identity, key.elevation, extra),
     headers: (): Record<string, string> => key.elevation ? {'x-pappai-elevation': key.elevation} : {},
-    download,
+    download, transfers,
   };
 }
 

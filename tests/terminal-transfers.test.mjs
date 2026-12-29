@@ -113,3 +113,15 @@ test('a dropped file answers its own ID once', async t => {
   await until(() => a.transfers()?.[0]?.state === 'waiting');
   assert.deepEqual(answers(terminals[1]),[]);
 });
+
+test('a request of another node names it and does not take a dropped file', async t => {
+  const {a,socket} = setup(t,{argv:[],env:{},offer:{id:'secret',file:new File(['x'],'x.txt')}});
+  socket.frame({transfer:{id:'u1',kind:'upload',prompt:'upload',from:'codex',fileId:'secret'}});
+  await until(() => a.transfers());
+  assert.deepEqual(a.transfers(),[{id:'u1',kind:'upload',state:'waiting',bytes:0,prompt:'upload',from:'codex'}]);
+  await delay(20);
+  assert.deepEqual(answers(socket),[]);
+  socket.frame({transfer:{id:'u2',kind:'upload',prompt:'upload --id secret',fileId:'secret'}});
+  await until(() => answers(socket).length);
+  assert.equal(answers(socket)[0].transferFiles.id,'u2');
+});

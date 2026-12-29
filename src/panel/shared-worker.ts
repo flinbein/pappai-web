@@ -57,6 +57,8 @@ let notifyQueued=false;
 // The console page pings every few seconds; without a recent ping nothing is broadcast.
 let watchedUntil=0;
 const channel = typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel(consoleChannel);
+// Method terminals whose programs may ask for files, by the ID of their call.
+const transferListeners = new Map<number, (frame: object) => void>();
 const terminals = new TerminalHub(key, undefined, {
   identify:port => initiator(Array.from(clients).find(client=>client.port===port)),
   record,
@@ -65,7 +67,10 @@ const terminals = new TerminalHub(key, undefined, {
   method:(command, download) => openMethod(command, methodDeps(key, (method, params, signal) => {
     panel ??= connectPanel();
     return panel.rpcWithId(method, params, signal);
-  }, download)) as unknown as WebSocket,
+  }, download, (call, frame) => {
+    transferListeners.set(call, frame);
+    return () => { transferListeners.delete(call); };
+  })) as unknown as WebSocket,
 });
 let panel: PanelConnection | undefined;
 let idle: ReturnType<typeof setTimeout> | undefined;
@@ -166,6 +171,11 @@ function connectPanel() {
     onExpired: () => shutdown(true),
     prelude: prelude(key!),
     notification(method, params) {
+      if (method==='terminal.transfer') {
+        const {request, ...frame}=params as {request:number};
+        transferListeners.get(request)?.(frame);
+        return;
+      }
       if (method==='$.files.batch.done' || method==='$.files.batch.progress') {
         const id=(params as any)?.id;
         const row=typeof id==='string' ? fileBatches.get(id) : undefined;

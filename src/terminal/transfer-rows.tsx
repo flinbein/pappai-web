@@ -30,7 +30,7 @@ function useAction(root: RefObject<HTMLElement | null>) {
 
 function Row({transfer, automatic, answer}: {transfer: Transfer; automatic: () => boolean;
   answer(action: 'cancel' | 'download' | File[]): void}) {
-  const {kind, state, name, size, prompt, multiple, bytes} = transfer;
+  const {kind, state, name, size, prompt, multiple, bytes, from} = transfer;
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const upload = kind === 'upload', waiting = state === 'waiting';
@@ -38,7 +38,8 @@ function Row({transfer, automatic, answer}: {transfer: Transfer; automatic: () =
   useLayoutEffect(() => {
     if (started.current) return;
     started.current = true;
-    if (!waiting || !automatic()) return;
+    // An APP could wait for a key press to pass its request off as the person's.
+    if (!waiting || from !== undefined || !automatic()) return;
     if (upload) input.current?.click();
     else answer('download');
   });
@@ -46,7 +47,8 @@ function Row({transfer, automatic, answer}: {transfer: Transfer; automatic: () =
     const list = Array.from(files);
     if (list.length) answer(multiple ? list : list.slice(0, 1));
   };
-  const label = waiting && upload ? prompt : name;
+  const request = waiting && upload ? prompt : name;
+  const label = from === undefined ? request : `${from}: ${waiting && !upload ? 'download ' : ''}${request}`;
   const percent = size ? Math.min(100, Math.floor(bytes / size * 100)) : undefined;
   return <li className="terminal-transfer" data-over={over || undefined}
     onDragOver={event => {

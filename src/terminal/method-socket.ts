@@ -15,6 +15,8 @@ export type MethodDeps = {
   fileUrl(path: string, extra?: Record<string, string>): string;
   headers(): Record<string, string>;
   download(blob: Blob, name: string): void;
+  // The requests of `upload` and `download` in the terminal of a call; returns the end of listening. Absent where nobody answers.
+  transfers?(call: number, frame: (frame: object) => void): () => void;
   WebSocket?: new (url: string) => WebSocket;
 };
 type Message = {data: unknown};
@@ -36,6 +38,7 @@ export class MethodSocket {
   #lastCR = false;
   #callId?: Promise<number>;
   #ended = false;
+  #stopTransfers?: () => void;
   #routing: Routing;
 
   constructor(launch: MethodLaunch, deps: MethodDeps) {
@@ -52,6 +55,8 @@ export class MethodSocket {
       try { message = JSON.parse(data); } catch { return; }
       if (message.start) this.#begin(message.start);
       else if (message.resize && this.#callId) void this.#callId.then(id => this.#deps.request('resize', {id, ...message.resize}, new AbortController().signal).result.catch(() => {}));
+      else if ((message.transferFiles || message.transferCancel) && this.#callId) void this.#callId.then(request =>
+        this.#deps.request('terminal.transfer.answer', {request, ...message}, new AbortController().signal).result.catch(() => {}));
       else if (message.eof) this.#streams.get('stdin')?.close();
       else if (message.stop) this.close();
       return;
@@ -67,6 +72,7 @@ export class MethodSocket {
   close() {
     if (this.readyState >= 2) return;
     this.readyState = 3;
+    this.#stopTransfers?.();
     this.#abort.abort();
     for (const socket of this.#streams.values()) socket.close();
     this.onclose?.({code: 1000});
@@ -84,10 +90,13 @@ export class MethodSocket {
     let channels: string[];
     try { channels = methodStreams(declared, mode, this.#routing); }
     catch (error) { this.#finish({error: {message: (error as Error).message}}); return; }
-    const key = streamKey();
+    const key = streamKey(), transfers = mode === 'terminal' ? this.#deps.transfers : undefined;
     const {id, result} = this.#deps.request('call', {node, method, input, streamKey: key, streams: channels,
-      ...(mode === 'terminal' ? {terminal: size} : {}), ...(lease ? {lease} : {}), ...(version ? {version} : {})}, this.#abort.signal);
+      ...(mode === 'terminal' ? {terminal: size} : {}), ...(transfers ? {transfers: true} : {}), ...(lease ? {lease} : {}), ...(version ? {version} : {})}, this.#abort.signal);
     this.#callId = id;
+    if (transfers) void id.then(call => {
+      if (!this.#ended && this.readyState === 1) this.#stopTransfers = transfers(call, frame => this.#control(frame));
+    });
     for (const channel of channels) this.#connect(key, channel, 0);
     result.then(async value => {
       await this.#saveOutput();
@@ -192,6 +201,7 @@ export class MethodSocket {
   #finish(frame: object) {
     if (this.#ended) return;
     this.#ended = true;
+    this.#stopTransfers?.();
     this.#control(frame);
     for (const socket of this.#streams.values()) socket.close();
     if (this.readyState === 1) { this.readyState = 3; this.onclose?.({code: 1000}); }

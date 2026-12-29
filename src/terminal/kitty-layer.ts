@@ -1,7 +1,7 @@
 // Draws the images of kitty.ts over the cells that stand for them.
 import type {Terminal} from '@xterm/xterm';
 import type {KittyChange, KittyImage} from './kitty.ts';
-import {placeholder, runsOf} from './kitty-cells.ts';
+import {placeholder, placeholdersOf, runsOf} from './kitty-cells.ts';
 
 export function kittyLayer(term: Terminal) {
   const images = new Map<number, KittyImage & {bitmap?: ImageBitmap}>();
@@ -31,7 +31,13 @@ export function kittyLayer(term: Terminal) {
     // The font may have a wide box for the character, which reaches into the next cell.
     const lines = screen.querySelector('.xterm-rows')?.children;
     rows.forEach((runs, y) => {
-      if (runs.length) for (const span of lines?.[y]?.querySelectorAll('span') ?? []) if (span.textContent?.includes(placeholder)) span.style.visibility = 'hidden';
+      if (runs.length) for (const span of lines?.[y]?.querySelectorAll('span') ?? []) {
+        if (!span.textContent?.includes(placeholder)) continue;
+        span.style.visibility = 'hidden';
+        // The font may also draw the marks wider or narrower than cells, which would move the text after the image.
+        const cells = placeholdersOf(span.textContent);
+        if (cells) { span.style.width = cells * width / term.cols + 'px'; span.style.overflow = 'hidden'; }
+      }
     });
     rows.forEach((runs, y) => runs.forEach(({x, length, image: id, row, col, background}) => {
       const left = Math.round(x * cellWidth), top = Math.round(y * cellHeight);

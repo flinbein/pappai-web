@@ -23,6 +23,16 @@ export function zeroWidthMarks(term: {unicode: IUnicodeHandling}) {
   term.unicode.activeVersion = '6-kitty';
 }
 
+/** The number of cells in a text of nothing but placeholders; 0 for any other text. */
+export function placeholdersOf(text: string) {
+  let cells = 0;
+  for (const char of text) {
+    if (char === placeholder) cells++;
+    else if (!marks.has(char.codePointAt(0)!)) return 0;
+  }
+  return cells;
+}
+
 /** Cells next to each other that show neighbouring columns of one row of an image. */
 export interface Run {x: number; length: number; image: number; row: number; col: number; background: number | undefined}
 

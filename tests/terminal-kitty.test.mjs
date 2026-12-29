@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import headless from '@xterm/headless';
 import {SerializeAddon} from '@xterm/addon-serialize';
 import {kittyImages} from '../src/terminal/kitty.ts';
-import {marks, placeholder, runsOf, zeroWidthMarks} from '../src/terminal/kitty-cells.ts';
+import {marks, placeholder, placeholdersOf, runsOf, zeroWidthMarks} from '../src/terminal/kitty-cells.ts';
 
 const encode = text => new TextEncoder().encode(text), decode = bytes => new TextDecoder().decode(bytes);
 function png(width = 2, height = 1, extra = 0) {
@@ -83,6 +83,8 @@ test('no mark takes a cell of its own, so a wide image stays whole', async () =>
   zeroWidthMarks(term);
   await write(term, '\x1b[38;5;42m' + Array.from(marks.keys(), mark => placeholder + '\u0305' + String.fromCodePoint(mark)).join(''));
   assert.deepEqual(runsOf(term.buffer.active.getLine(0)), [{x: 0, length: cols, image: 42, row: 0, col: 0, background: undefined}]);
+  assert.equal(placeholdersOf(term.buffer.active.getLine(0).translateToString()), cols);
+  assert.equal(placeholdersOf(placeholder + '\u0305|'), 0);
   await write(term, '\x1b[0m\r\n日e\u0301x');
   assert.equal(term.buffer.active.cursorX, 4);
 });

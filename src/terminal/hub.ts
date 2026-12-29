@@ -8,6 +8,7 @@ import type {ConsoleRecord, ConsoleTerminal} from '../panel/console-log';
 import {socketUrl, type ConnectionKey} from '../panel/connection-key.ts';
 import {terminalTransfers, type Offer} from './transfers.ts';
 import {kittyImages} from './kitty.ts';
+import {zeroWidthMarks} from './kitty-cells.ts';
 
 type Port = {postMessage(message: TerminalEvent): void};
 type Launch = Extract<TerminalRequest, {type: 'terminal.launch'}>;
@@ -463,6 +464,7 @@ export class TerminalHub {
     const {command} = m;
     const model = new headless.Terminal({cols:validSize(m.cols) ? m.cols : 80, rows:validSize(m.rows) ? m.rows : 24,
       scrollback:3000, allowProposedApi:true});
+    zeroWidthMarks(model);
     const serializer = new SerializeAddon();
     // SerializeAddon uses buffer/parser APIs shared by browser and headless.
     model.loadAddon(serializer as unknown as ITerminalAddon);

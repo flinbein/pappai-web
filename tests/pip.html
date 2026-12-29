@@ -46,11 +46,11 @@
 
     function shiftTwice() {
       const target = find('.xterm-helper-textarea');
-      for (let i = 0; i < 2; i++) for (const type of ['keydown', 'keyup'])
-        target.dispatchEvent(new pip.KeyboardEvent(type, {key: 'Shift', code: 'ShiftLeft', shiftKey: type === 'keydown', bubbles: true, cancelable: true}));
+      // As from a keyboard, their times do not depend on the page: the first key opens the sound for the bell, which takes long.
+      const events = ['keydown', 'keyup', 'keydown', 'keyup'].map(type =>
+        new pip.KeyboardEvent(type, {key: 'Shift', code: 'ShiftLeft', shiftKey: type === 'keydown', bubbles: true, cancelable: true}));
+      for (const event of events) target.dispatchEvent(event);
     }
-    // The first key opens the sound for the bell, which may take longer than the pause between two presses.
-    find('.xterm-helper-textarea').dispatchEvent(new pip.KeyboardEvent('keydown', {key: 'Control', code: 'ControlLeft', bubbles: true}));
     shiftTwice();
     await until(() => shown('.terminal-toolbar'), 'the toolbar after Shift twice');
     check(!shown('[data-control=fullscreen]'), 'Picture-in-Picture offers fullscreen');

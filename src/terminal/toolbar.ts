@@ -4,7 +4,7 @@ type GestureButton = HTMLButtonElement;
 type Point = {id: number; x: number; y: number};
 type Hint = (text: string, anchor?: HTMLElement) => void;
 
-// Two complete Shift taps. Using Shift to type or as part of a chord cancels the gesture.
+// Two complete Shift taps, by the time of the keys: the page may be busy between them. Using Shift to type or as part of a chord cancels the gesture.
 export function bindToolbarShortcut(root: HTMLElement, toggle: () => void, fullscreen: () => void, signal: AbortSignal) {
   const window = windowOf(root);
   let down: number | undefined;
@@ -27,13 +27,13 @@ export function bindToolbarShortcut(root: HTMLElement, toggle: () => void, fulls
     } else if (!event.repeat) {
       if (ctrl !== event.ctrlKey) reset();
       ctrl = event.ctrlKey;
-      down = performance.now();
+      down = event.timeStamp;
     }
   }, {capture:true, signal});
   root.addEventListener('keyup', event => {
     if (event.key !== 'Shift' || ctrl !== event.ctrlKey) { reset(); return; }
     if (down === undefined) return;
-    const now = performance.now();
+    const now = event.timeStamp;
     if (now - down > 350) { reset(); return; }
     down = undefined;
     if (released !== undefined && now - released <= 400) {

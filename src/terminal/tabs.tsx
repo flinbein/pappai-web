@@ -335,7 +335,7 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
         pip.current = null;
         setPipId(undefined);
         if (returnedToTab) reopenInline.current(tab.id);
-      });
+      },theme => chooseTheme(theme,tab.id));
       if (request !== pipRequest.current) { result.close(); return; }
       pip.current = {id:tab.id,close:result.close};
       setPipId(tab.id);

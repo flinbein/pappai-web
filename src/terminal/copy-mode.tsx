@@ -1,6 +1,7 @@
 import {useLayoutEffect, useRef, useState} from 'react';
 import type {Terminal} from '@xterm/xterm';
 import {writeSelection} from './clipboard';
+import {windowOf} from './realm';
 
 export function snapshot(term: Terminal) {
   const buffer = term.buffer.active;
@@ -67,6 +68,7 @@ export function CopyMode({view,onClose}:{view:Snapshot;onClose:()=>void}){
   }
   useLayoutEffect(()=>{
     const el=field.current!, scope=panel.current!;
+    const {document,ResizeObserver}=windowOf(el);
     el.focus({preventScroll:true});
     el.setSelectionRange(view.range[0],view.range[1]);
     if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
@@ -141,7 +143,7 @@ export function CopyMode({view,onClose}:{view:Snapshot;onClose:()=>void}){
     if(writing.current || closing.current)return;
     writing.current=true;
     try{
-      if(await writeSelection(value)){if(el.isConnected)dismiss();}
+      if(await writeSelection(value,windowOf(el))){if(el.isConnected)dismiss();}
       else if(el.isConnected){setProblem('Use Copy in the system menu.');if(all)el.select();el.focus({preventScroll:true});}
     }finally{writing.current=false;}
   }

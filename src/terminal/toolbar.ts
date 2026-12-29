@@ -1,15 +1,18 @@
+import {elementOf, windowOf} from './realm';
+
 type GestureButton = HTMLButtonElement;
 type Point = {id: number; x: number; y: number};
 type Hint = (text: string, anchor?: HTMLElement) => void;
 
 // Two complete Shift taps. Using Shift to type or as part of a chord cancels the gesture.
 export function bindToolbarShortcut(root: HTMLElement, toggle: () => void, fullscreen: () => void, signal: AbortSignal) {
+  const window = windowOf(root);
   let down: number | undefined;
   let released: number | undefined;
   let ctrl = false;
   function reset() { down = released = undefined; }
   root.addEventListener('keydown', event => {
-    const target = event.target instanceof Element ? event.target : null;
+    const target = elementOf(event.target);
     if (event.key === 'Enter' && event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey &&
         !event.isComposing && !target?.closest('dialog, .terminal-native-paste')) {
       reset();
@@ -51,6 +54,7 @@ function bindPress<T extends Point>(button: GestureButton, signal: AbortSignal, 
   finish?(press: T, event: PointerEvent): void;
   cancel?(): void;
 }) {
+  const window = windowOf(button), {document} = window;
   let press: T | undefined;
   const label = button.textContent;
   function reset() {
@@ -85,6 +89,7 @@ const point = (event: PointerEvent) => ({id: event.pointerId, x: event.clientX, 
 
 // Preserve keyboard clicks and perform touch actions while the user's activation is live.
 export function bindButtonHints(scope: HTMLElement, toolbar: HTMLElement, report: Hint, signal: AbortSignal) {
+  const window = windowOf(scope), {document} = window;
   let press: (Point & {button: HTMLButtonElement}) | undefined;
   let suppressed: HTMLButtonElement | undefined;
   let timer: number | undefined;
@@ -95,8 +100,8 @@ export function bindButtonHints(scope: HTMLElement, toolbar: HTMLElement, report
   scope.addEventListener('pointerdown', () => { suppressed = undefined; }, {capture: true, signal});
   toolbar.addEventListener('pointerdown', event => {
     cancel();
-    const button = event.target instanceof Element ? event.target.closest('button[data-hint]') : null;
-    if (!(button instanceof HTMLButtonElement) || !event.isPrimary || event.button !== 0 || button.disabled) return;
+    const button = elementOf(event.target)?.closest<HTMLButtonElement>('button[data-hint]');
+    if (!button || !event.isPrimary || event.button !== 0 || button.disabled) return;
     press = {...point(event), button};
     timer = window.setTimeout(() => {
       suppressed = button;
@@ -140,6 +145,7 @@ type Arrow = keyof typeof directions;
 const navigation = {ArrowLeft: 'Home', ArrowRight: 'End', ArrowUp: 'PageUp', ArrowDown: 'PageDown'} as const;
 
 export function bindDirectionPad(button: GestureButton, mode: 'arrows' | 'nav', signal: AbortSignal, act: (key: string, shift: boolean) => void, report: Hint) {
+  const window = windowOf(button);
   let timer: number | undefined;
   const hint = () => report(mode === 'nav' ? '↑ PgUp · ↓ PgDown · ← Home · → End. Hold to repeat pages.'
     : 'Drag in any direction for arrows. Hold after dragging to repeat.', button);

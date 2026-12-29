@@ -3,9 +3,10 @@ import {useCallback, useEffect, useRef, useState, type RefObject} from 'react';
 import type {TerminalSession} from './session';
 
 import {snapshot} from './copy-mode';
+import {windowOf} from './realm';
 type CopyView = ReturnType<typeof snapshot>;
 
-export async function writeSelection(text: string) {
+export async function writeSelection(text: string, {document, navigator}: Window) {
   try {
     await navigator.clipboard.writeText(text);
     return true;
@@ -34,7 +35,7 @@ export function useTerminalClipboard(session: RefObject<TerminalSession | null>,
     const text = current.term.getSelection();
     if (!text) { setCopyView(snapshot(current.term)); return; }
     const fallback = snapshot(current.term);
-    const copied = await writeSelection(text);
+    const copied = await writeSelection(text, windowOf(current.term.element!));
     if (session.current !== current || !current.visible()) return;
     if (copied) report('Copied.');
     else setCopyView(fallback);
@@ -43,7 +44,7 @@ export function useTerminalClipboard(session: RefObject<TerminalSession | null>,
     const current = session.current;
     if (!current?.online() || !current.visible()) return;
     try {
-      const text = await navigator.clipboard.readText();
+      const text = await windowOf(current.term.element!).navigator.clipboard.readText();
       if (session.current === current && current.online() && current.visible()) {
         current.paste(text);
         current.term.focus();

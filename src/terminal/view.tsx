@@ -10,6 +10,7 @@ import {CopyMode} from './copy-mode';
 import {bindBell} from './bell';
 import {PasteField, useTerminalClipboard} from './clipboard';
 import {functionKeys, noModifiers} from './keys';
+import {elementOf, windowOf} from './realm';
 import {defaultFontSize, openTerminal, type TerminalSession} from './session';
 import {bindDirectionPad, bindButtonHints, bindToolbarShortcut} from './toolbar';
 import {bindFullscreenTap, bindPanelSwipe, bindTerminalTouch, type TerminalSwipe} from './touch';
@@ -23,6 +24,8 @@ import {themes, ThemeChoices, themeStyle, type ThemeName} from './themes';
 interface TerminalProps {
   theme: ThemeName;
   onThemeChange(theme: ThemeName): void;
+  // Whether the terminal may fill the screen; a Picture-in-Picture window cannot.
+  canFullscreen?: boolean;
   carousel?: {readonly current: TerminalSwipe | null};
   id: number;
   command?: TerminalStart;
@@ -49,7 +52,7 @@ function savedFontSize() {
 }
 
 export function TerminalView({id, command, port, owner, epoch, position, visible, sandbox, connection, update, carousel, theme, onThemeChange,
-  redirected,outputPrompt,transfers,cancelLaunch}: TerminalProps) {
+  redirected,outputPrompt,transfers,cancelLaunch,canFullscreen=document.fullscreenEnabled}: TerminalProps) {
   const shared = !!port;
   const live = connection === 'connecting' || connection === 'online';
   const readOnly = shared && !owner && live;
@@ -67,6 +70,7 @@ export function TerminalView({id, command, port, owner, epoch, position, visible
   const [choosingTheme, setChoosingTheme] = useState(false);
   const [menu, setMenu] = useState<'input' | 'tools' | 'function'>('input');
   useLayoutEffect(() => {
+    const {document, navigator} = windowOf(root.current!);
     if (!visible || connection !== 'online' || !navigator.wakeLock) return;
     let generation = 0;
     let lock: WakeLockSentinel | undefined;
@@ -157,10 +161,11 @@ export function TerminalView({id, command, port, owner, epoch, position, visible
       setChoosingTheme(false);
       return;
     }
+    const {document} = windowOf(root.current!);
     const bindings = new AbortController();
     const options = {capture: true, signal: bindings.signal};
     document.addEventListener('pointerdown', event => {
-      if (event.target instanceof Node && !toolbar.current?.contains(event.target)) setChoosingTheme(false);
+      if (!toolbar.current?.contains(event.target as Node)) setChoosingTheme(false);
     }, options);
     document.addEventListener('keydown', event => {
       if (event.key !== 'Escape') return;
@@ -175,6 +180,7 @@ export function TerminalView({id, command, port, owner, epoch, position, visible
     const current = session.current;
     if (!visible || !current) return;
     const scope = root.current!, keys = toolbar.current!;
+    const {document} = windowOf(scope);
     const button = (name: string) => keys.querySelector<HTMLButtonElement>(`[data-control="${name}"]`)!;
     const bindings = new AbortController();
     const {signal} = bindings;
@@ -217,7 +223,7 @@ export function TerminalView({id, command, port, owner, epoch, position, visible
       bindings.abort();
       setCopyView(null);
       setNativePaste(false);
-      if (scope.contains(document.activeElement) && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      if (scope.contains(document.activeElement)) elementOf(document.activeElement)?.blur();
     };
   }, [visible, sandbox, copy, paste, report, setCopyView, setNativePaste, carousel, readOnly, epoch, owner]);
 
@@ -283,9 +289,9 @@ export function TerminalView({id, command, port, owner, epoch, position, visible
       }}/>}
       <div inert={!!copyView} ref={toolbar} className="terminal-toolbar" data-menu={nativePaste ? 'paste' : menu} hidden={readOnly || (!toolsVisible && !nativePaste)} role="group" aria-label="Terminal toolbar"
         onClickCapture={event => {
-          if (choosingTheme && event.target instanceof Element && !event.target.closest('[data-control="theme"], .terminal-theme-picker')) setChoosingTheme(false);
+          if (choosingTheme && !elementOf(event.target)?.closest('[data-control="theme"], .terminal-theme-picker')) setChoosingTheme(false);
         }}
-        onPointerDown={event => { if (event.target instanceof Element && event.target.closest('button')) event.preventDefault(); }}>
+        onPointerDown={event => { if (elementOf(event.target)?.closest('button')) event.preventDefault(); }}>
         <span ref={notice} className="terminal-hint" role="status"/>
         {choosingTheme && <div className="terminal-theme-picker">
           <ThemeChoices value={theme} choose={next => {onThemeChange(next); setChoosingTheme(false);}}/>
@@ -320,7 +326,7 @@ export function TerminalView({id, command, port, owner, epoch, position, visible
             <button {...control('font-down')} aria-label="Decrease font size" data-hint="Decrease the font size." onClick={() => stepFont(-1)}>A−</button>
             <button {...control('theme')} aria-label="Theme" aria-expanded={choosingTheme} data-hint="Choose a terminal theme."
               onClick={() => setChoosingTheme(open => !open)}>🎨</button>
-            <button {...control('fullscreen')} hidden={!document.fullscreenEnabled} aria-label="Enter fullscreen" data-hint="">⛶</button>
+            <button {...control('fullscreen')} hidden={!canFullscreen} aria-label="Enter fullscreen" data-hint="">⛶</button>
           </div>
           <button {...control('terminal-input')} aria-label="Show input keys" data-hint="Return to input keys." onClick={() => switchMenu('input')}>⌨</button>
         </div>

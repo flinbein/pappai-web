@@ -1,5 +1,6 @@
 import type {Terminal} from '@xterm/xterm';
 import type {TabCarousel} from './carousel';
+import {elementOf, windowOf} from './realm';
 
 export type TerminalSwipe = Pick<TabCarousel, 'canSwipe' | 'touch' | 'release' | 'cancel'>;
 
@@ -63,7 +64,7 @@ export function bindFullscreenTap(root: HTMLElement, toggle: () => void, signal:
   root.addEventListener('touchstart', event => {
     if (!starts.size) started = event.timeStamp;
     for (const touch of Array.from(event.changedTouches)) {
-      if (!(touch.target instanceof Element) || !touch.target.closest('.terminal-screen, .terminal-copy-mode textarea')) cancelled = true;
+      if (!elementOf(touch.target)?.closest('.terminal-screen, .terminal-copy-mode textarea')) cancelled = true;
       starts.set(touch.identifier, touch);
     }
     if (starts.size > 3) cancelled = true;
@@ -91,6 +92,7 @@ export function bindFullscreenTap(root: HTMLElement, toggle: () => void, signal:
 export function bindTerminalTouch(term: Terminal, screen: HTMLElement, handles: HTMLElement,
   font: (size: number) => void, openKeyboard: () => void, toggleToolbar: () => void, signal: AbortSignal,
   carouselRef?: {readonly current: TerminalSwipe | null}) {
+  const window = windowOf(screen);
   const grid = screen.querySelector<HTMLElement>('.xterm-screen')!;
   const knobs = Array.from(handles.querySelectorAll('button'));
   let gesture: Gesture | undefined;
@@ -156,7 +158,7 @@ export function bindTerminalTouch(term: Terminal, screen: HTMLElement, handles: 
     screen.addEventListener(type, handle, options);
     deck?.addEventListener(type, event => {
       // A second swipe can begin over the inert outgoing pane during the glide.
-      if (!(event.target instanceof Element) || !event.target.matches('.terminal-track, .terminal-deck') ||
+      if (!elementOf(event.target)?.matches('.terminal-track, .terminal-deck') ||
           screen.inert || (!gesture && !deck.querySelector('[data-moving]'))) return;
       const y = event.changedTouches[0]?.clientY, box = screen.getBoundingClientRect();
       if (type === 'touchstart' && (y < box.top || y >= box.bottom)) return;
@@ -243,7 +245,7 @@ export function bindTerminalTouch(term: Terminal, screen: HTMLElement, handles: 
       if (tracking === 'none' || tracking === 'x10' || term.options.disableStdin) term.scrollLines(lines);
       else for (let i = 0; i < Math.abs(lines); i++) {
         // Let xterm choose the encoding and coordinates for the active mouse protocol.
-        grid.dispatchEvent(new WheelEvent('wheel', {bubbles: true, cancelable: true, clientX: x, clientY: y,
+        grid.dispatchEvent(new window.WheelEvent('wheel', {bubbles: true, cancelable: true, clientX: x, clientY: y,
           deltaMode: WheelEvent.DOM_DELTA_LINE, deltaY: Math.sign(lines)}));
       }
     } else if (gesture.mode === 'select' && range && distance(point, gesture.point) > 6) {
@@ -286,8 +288,8 @@ export function bindTerminalTouch(term: Terminal, screen: HTMLElement, handles: 
           // Touch handling suppresses Chrome's compatibility mouse events. Replay a
           // completed tap through xterm before the keyboard can resize the grid.
           const mouse = {bubbles: true, cancelable: true, button: 0, clientX, clientY};
-          grid.dispatchEvent(new MouseEvent('mousedown', {...mouse, buttons: 1}));
-          grid.dispatchEvent(new MouseEvent('mouseup', {...mouse, buttons: 0}));
+          grid.dispatchEvent(new window.MouseEvent('mousedown', {...mouse, buttons: 1}));
+          grid.dispatchEvent(new window.MouseEvent('mouseup', {...mouse, buttons: 0}));
         }
       }
       openKeyboard();
@@ -310,7 +312,7 @@ export function bindTerminalTouch(term: Terminal, screen: HTMLElement, handles: 
     if (drag.index === 0) range[0] = Math.min(pos, range[1] - 1);
     else range[1] = Math.max(pos + 1, range[0] + 1);
     paint();
-    if (edge) frame = requestAnimationFrame(extend);
+    if (edge) frame = window.requestAnimationFrame(extend);
   }
   knobs.forEach((knob, index) => {
     knob.addEventListener('pointerdown', e => {
@@ -322,15 +324,15 @@ export function bindTerminalTouch(term: Terminal, screen: HTMLElement, handles: 
       if (drag?.index !== index) return;
       drag.x = e.clientX;
       drag.y = e.clientY;
-      cancelAnimationFrame(frame);
+      window.cancelAnimationFrame(frame);
       extend();
     }, {signal});
-    knob.addEventListener('lostpointercapture', () => { drag = undefined; cancelAnimationFrame(frame); }, {signal});
+    knob.addEventListener('lostpointercapture', () => { drag = undefined; window.cancelAnimationFrame(frame); }, {signal});
   });
   const listeners = [term.onScroll(markers), term.onSelectionChange(markers), term.onResize(clear)];
   signal.addEventListener('abort', () => {
     cancelTouch();
-    cancelAnimationFrame(frame);
+    window.cancelAnimationFrame(frame);
     listeners.forEach(listener => listener.dispose());
     knobs.forEach(knob => { knob.hidden = true; });
   }, {once: true});

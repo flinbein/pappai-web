@@ -1,0 +1,101 @@
+<!doctype html>
+<output></output>
+<script type="module">
+  import {openTerminalPictureInPicture} from '../src/terminal/picture-in-picture';
+
+  const output = document.querySelector('output');
+  async function until(read, what) {
+    const end = performance.now() + 5000;
+    while (performance.now() < end) {
+      const result = read();
+      if (result) return result;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    throw Error('Timed out waiting for ' + what);
+  }
+  function check(value, what) { if (!value) throw Error(what); }
+
+  try {
+    // Like the real window, a frame has a document and classes of its own.
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'width:660px;height:360px';
+    document.body.append(frame);
+    const pip = frame.contentWindow, doc = pip.document;
+    pip.close = () => frame.remove();
+    Object.defineProperty(window, 'documentPictureInPicture', {value: {requestWindow: async () => pip}});
+
+    const {port1: worker, port2: page} = new MessageChannel();
+    const seen = [];
+    const sent = type => seen.filter(message => message.type === 'terminal.' + type);
+    const entry = {id: 7, sandbox: true, program: 'sh', title: 'agent', state: 'online', detail: '', theme: 'Pappai', owner: false, epoch: 1};
+    let seq = 0;
+    const registry = change => worker.postMessage({type: 'terminal.registry', worker: 'w', seq: ++seq, entries: [Object.assign(entry, change)]});
+    worker.onmessage = ({data}) => {
+      seen.push(data);
+      if (data.type === 'terminal.list') registry({});
+      if (data.type === 'terminal.take' && !entry.owner) registry({owner: true, epoch: 2});
+      if (data.type === 'terminal.watch') worker.postMessage({type: 'terminal.snapshot', id: 7, epoch: entry.epoch, owner: entry.owner, seq: ++seq, data: 'ready', cols: 80, rows: 24});
+    };
+    const themes = [];
+    let closed = false;
+    await openTerminalPictureInPicture(7, () => page, () => { closed = true; }, theme => themes.push(theme));
+    const find = selector => doc.querySelector(selector);
+    const shown = selector => { const element = find(selector); return element && element.getClientRects().length ? element : null; };
+    const button = text => Array.from(doc.querySelectorAll('button')).find(item => item.textContent === text && item.getClientRects().length);
+    await until(() => sent('size').length, 'the size of the terminal');
+
+    function shiftTwice() {
+      const target = find('.xterm-helper-textarea');
+      for (let i = 0; i < 2; i++) for (const type of ['keydown', 'keyup'])
+        target.dispatchEvent(new pip.KeyboardEvent(type, {key: 'Shift', code: 'ShiftLeft', shiftKey: type === 'keydown', bubbles: true, cancelable: true}));
+    }
+    // The first key opens the sound for the bell, which may take longer than the pause between two presses.
+    find('.xterm-helper-textarea').dispatchEvent(new pip.KeyboardEvent('keydown', {key: 'Control', code: 'ControlLeft', bubbles: true}));
+    shiftTwice();
+    await until(() => shown('.terminal-toolbar'), 'the toolbar after Shift twice');
+    check(!shown('[data-control=fullscreen]'), 'Picture-in-Picture offers fullscreen');
+    find('[data-control=theme]').click();
+    (await until(() => shown('.terminal-theme-choices button:last-child'), 'the themes')).click();
+    check(themes.length === 1, 'The theme was not chosen');
+    find('[data-control=copy]').click();
+    await until(() => shown('.terminal-copy-mode textarea')?.value.includes('ready'), 'the text to copy');
+    find('[aria-label="Close copy mode"]').click();
+    await until(() => !find('.terminal-copy-mode'), 'the end of copying');
+    shiftTwice();
+    await until(() => !shown('.terminal-toolbar'), 'the toolbar to hide');
+
+    registry({transfers: [{id: 'd1', kind: 'download', state: 'waiting', name: 'report.pdf', size: 2048, bytes: 0}]});
+    await until(() => shown('.terminal-transfer')?.textContent.includes('report.pdf'), 'the offered file');
+    const saved = [];
+    document.addEventListener('click', event => { if (event.target.download) { event.preventDefault(); saved.push(event.target.download); } }, true);
+    const click = HTMLAnchorElement.prototype.click;
+    // The panel clicks a link outside of the page.
+    HTMLAnchorElement.prototype.click = function () { if (this.download) saved.push(this.download); else click.call(this); };
+    button('Download').click();
+    await until(() => sent('transferDownload')[0]?.transfer === 'd1', 'the answer to the offer');
+    worker.postMessage({type: 'terminal.download', url: '/api/transfers/d1', name: 'report.pdf'});
+    await until(() => saved.includes('report.pdf'), 'the download');
+
+    registry({transfers: [{id: 'u1', kind: 'upload', state: 'waiting', prompt: 'Photos', multiple: true, bytes: 0}]});
+    await until(() => shown('.terminal-transfer')?.textContent.includes('Photos') && button('Choose files'), 'the request for files');
+    const files = new pip.DataTransfer();
+    files.items.add(new pip.File(['a'], 'a.txt'));
+    files.items.add(new pip.File(['b'], 'b.txt'));
+    const input = find('.terminal-transfer input[type=file]');
+    input.files = files.files;
+    input.dispatchEvent(new pip.Event('change', {bubbles: true}));
+    const upload = await until(() => sent('transferUpload')[0], 'the chosen files');
+    check(upload.files.map(file => file.name).join() === 'a.txt,b.txt', 'Other files were sent');
+    registry({transfers: undefined});
+    await until(() => !find('.terminal-transfer'), 'the end of the transfer');
+
+    check(!closed, 'The window closed early');
+    // Another window took the terminal.
+    registry({owner: false, epoch: 3});
+    await until(() => closed, 'the window to close');
+    check(sent('unwatch').length === 1, 'The terminal is still watched');
+    output.textContent = 'pass';
+  } catch (error) { output.textContent = error.stack; }
+  finally { await fetch('/test-finished'); }
+</script>
+<img hidden src="/test-pending" alt="">

@@ -18,6 +18,7 @@ const chrome = [process.env.PAPPAI_CHROME_BIN,
 
 for (const [fixture, title, reducedMotion] of [
   ['transfer','SharedWorker finishes binary input and output after the initiating frame closes'],
+  ['pip', 'A terminal in Picture-in-Picture has the toolbar and answers file transfers'],
   ['hook', 'React event hook orders registration before effects, updates callbacks and cleans up'],
 ]) test(title, {
   skip: chrome ? false : 'Set PAPPAI_CHROME_BIN to run this Chromium test',

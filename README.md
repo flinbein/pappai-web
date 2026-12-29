@@ -32,6 +32,8 @@ Open **Terminals** in the sidebar and press **+** to start a shell as the tab's 
 
 A terminal shows images in SIXEL and in the iTerm2 format, and those of the kitty graphics protocol that a program places with characters (Unicode placeholders, PNG up to 8 MiB). It answers a kitty query only when the query has `U=1`, so a program that places images in another way goes on to use SIXEL. The worker keeps these images, so a tab that opens the terminal later shows them too.
 
+**Picture-in-Picture** (⧉) shows the same terminal in a small window above the others, with its toolbar (Shift twice), themes and requests for files; only fullscreen is missing. Code of the terminal takes `document`, `window` and events from the nodes that it serves (`src/terminal/realm.ts`), because that window has its own.
+
 **File access** under the form of a method whose contract declares `lease` shows what the method expects and lends paths for that one call: choose read, write or create beside a path (create lends the folder that will hold it; a path ending in / includes its contents). The panel sends them as an ephemeral lease whose keys derive from the keys that give you access there; paths in /tmp are lent from your /tmp.
 
 Such a method also has a second button, **Call with your permissions**, or **Run with your permissions** in a terminal. After a question it lends the app everything you may do while the call runs: your files, your rights in pappai and programs that run as you. You need the permission `{"node": "APP", "lease": true}`. The button is not there when the tab acts through a lease or as the owner.

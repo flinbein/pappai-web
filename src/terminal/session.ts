@@ -11,6 +11,7 @@ import {ImageAddon} from '@xterm/addon-image';
 import {WebLinksAddon} from '@xterm/addon-web-links';
 import {Terminal} from '@xterm/xterm';
 import {kittyImages} from './kitty';
+import {zeroWidthMarks} from './kitty-cells';
 import {kittyLayer} from './kitty-layer';
 import {terminalSize} from './size';
 import {encodeKey, escape, isNewLineKey, isSpecialKey, noModifiers, type Modifiers} from './keys';
@@ -34,6 +35,7 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: Ter
     allowProposedApi: true, cursorBlink: true, fontSize, fontFamily: 'monospace', scrollback: 3000,
     theme: {background: '#12191b', foreground: '#e5eeec', selectionBackground: '#387466'},
   });
+  zeroWidthMarks(term);
   const fit = new FitAddon();
   term.loadAddon(fit);
   term.open(screen);

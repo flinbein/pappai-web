@@ -1,8 +1,11 @@
+import {elementOf, windowOf} from './realm';
+
 const focusDelayMs = 200;
 
 /** Bind only to the selected live terminal. Ownership notifications alone must
  * never make the previous window ask for control again. */
 export function bindTerminalActivation(root: HTMLElement, take: () => void) {
+  const window = windowOf(root), {document} = window;
   const events = new AbortController();
   const {signal} = events;
   const capture = {capture:true, passive:false, signal};
@@ -17,7 +20,7 @@ export function bindTerminalActivation(root: HTMLElement, take: () => void) {
     event.stopImmediatePropagation();
   }
   // Any page may answer a file transfer, so its controls work at the first press and claim nothing.
-  const answers = (event: Event) => event.target instanceof Element && !!event.target.closest('.terminal-transfers');
+  const answers = (event: Event) => !!elementOf(event.target)?.closest('.terminal-transfers');
   function activate() {
     clearTimeout(focusTimer);
     if (pointerHeld || document.visibilityState !== 'visible' || !document.hasFocus()) return;

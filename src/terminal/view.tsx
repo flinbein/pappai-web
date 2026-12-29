@@ -1,6 +1,6 @@
 import {bindTerminalActivation} from './activation';
 import type {TerminalStart} from './launch-input';
-import {isTreeTextDrag, terminalDropText} from './file-terminal';
+import {dragOverTerminal, dropOnTerminal} from './file-terminal';
 import type {OutputChoice,TerminalRequest} from './protocol';
 import {useCallback, useLayoutEffect, useRef, useState} from 'react';
 import {flushSync} from 'react-dom';
@@ -268,24 +268,11 @@ export function TerminalView({id, command, port, owner, epoch, position, visible
         else session.current?.stop();
       }}>Stop</button>}
       <div inert={!!copyView} ref={screen} {...control('screen')} className="terminal-screen" aria-label="Container terminal"
-        onDragOver={event => {
-          if (!isTreeTextDrag(event.dataTransfer)) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = online && !readOnly ? 'copy' : 'none';
-        }}
-        onDrop={event => {
-          if (!isTreeTextDrag(event.dataTransfer)) return;
-          event.preventDefault();
-          event.stopPropagation();
-          if (!online || readOnly) return;
-          const text = terminalDropText(event.dataTransfer.getData('text/plain'));
-          if (!text) {
-            report('This filename contains characters that cannot be pasted into a terminal.');
-            return;
-          }
+        onDragOver={event => dragOverTerminal(event, online && !readOnly)}
+        onDrop={event => dropOnTerminal(event, online && !readOnly, text => {
           session.current?.paste(text);
           session.current?.term.focus();
-        }}>
+        }, report)}>
         <div ref={host} className="terminal-host" inert={readOnly}/>
       </div>
       <div inert={!!copyView} ref={handles} className="terminal-handles">

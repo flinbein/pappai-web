@@ -1,4 +1,5 @@
 import {openTerminal, defaultFontSize, type TerminalSession} from './session';
+import {dragOverTerminal, dropOnTerminal} from './file-terminal';
 import {themeStyle, themes} from './themes';
 import {isRunAgainShortcut,isUnmodifiedEscape} from './keys';
 import type {TerminalEvent, TerminalRequest} from './protocol';
@@ -33,11 +34,15 @@ export async function openTerminalPictureInPicture(id: number, connect: () => Me
   doc.body.className = 'terminal-pip';
   const screen = doc.createElement('div');
   screen.className = 'terminal-pip-screen';
-  doc.body.append(screen);
+  const notice = doc.createElement('span');
+  notice.className = 'terminal-screen-notice';
+  notice.setAttribute('role','status');
+  doc.body.append(screen,notice);
   let terminal: TerminalSession | undefined;
   let epoch: number | undefined;
   let requestedEpoch: number | undefined;
   let owner = false;
+  let online = false;
   let stopped = false;
   let canRunAgain = false;
   let closed = false;
@@ -75,6 +80,13 @@ export async function openTerminalPictureInPicture(id: number, connect: () => Me
       close();
     }
   },{capture:true});
+  screen.addEventListener('dragover', event => { notice.textContent = ''; dragOverTerminal(event,online && owner); });
+  screen.addEventListener('drop', event => dropOnTerminal(event,online && owner,text => {
+    terminal?.paste(text);
+    // The panel has the focus after a drag from its tree.
+    pip.focus();
+    terminal?.term.focus();
+  },message => { notice.textContent = message; }));
   connection.onmessage = ({data}: MessageEvent<TerminalEvent | {type:'panel.expired'}>) => {
     if (data.type === 'panel.expired') { close(); return; }
     if (data.type !== 'terminal.registry') return;
@@ -82,6 +94,7 @@ export async function openTerminalPictureInPicture(id: number, connect: () => Me
     const entry = data.entries.find(item => item.id === id);
     if (!entry || entry.state === 'failed' || entry.outputPrompt) { close(); return; }
     const live = entry.state === 'online' || entry.state === 'connecting';
+    online = entry.state === 'online';
     stopped = !live;
     canRunAgain = !!entry.canRunAgain;
     if (live && !entry.owner && (owner || (requestedEpoch !== undefined && entry.epoch > requestedEpoch + 1))) { close(); return; }

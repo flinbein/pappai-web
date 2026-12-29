@@ -25,6 +25,25 @@ export function terminalDropText(text:string) {
   return text && !/[\x00-\x1f\x7f-\x9f]/.test(text) ? text : undefined;
 }
 
-export function isTreeTextDrag(data:DataTransfer) {
+function isTreeTextDrag(data:DataTransfer) {
   return data.types.includes('application/x-pappai-file-tree') || data.types.includes('application/x-pappai-node');
+}
+
+// A row of the trees dropped on a terminal, in the page and in Picture-in-Picture: its path or node ID is pasted.
+type TerminalDrag = Pick<DragEvent,'preventDefault'|'stopPropagation'> & {dataTransfer:DataTransfer|null};
+
+export function dragOverTerminal(event:TerminalDrag, ready:boolean) {
+  if (!event.dataTransfer || !isTreeTextDrag(event.dataTransfer)) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = ready ? 'copy' : 'none';
+}
+
+export function dropOnTerminal(event:TerminalDrag, ready:boolean, paste:(text:string)=>void, report:(message:string)=>void) {
+  if (!event.dataTransfer || !isTreeTextDrag(event.dataTransfer)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (!ready) return;
+  const text = terminalDropText(event.dataTransfer.getData('text/plain'));
+  if (text) paste(text);
+  else report('This filename contains characters that cannot be pasted into a terminal.');
 }

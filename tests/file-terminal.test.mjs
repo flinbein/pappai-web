@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {fileTerminalCommand, terminalDropText} from '../src/terminal/file-terminal.ts';
+import {dragOverTerminal, dropOnTerminal, fileTerminalCommand, terminalDropText} from '../src/terminal/file-terminal.ts';
 
 test('file actions open a shell in the folder and type a literal command', () => {
   const path = "/workspace/a path/we're $1.sh";
@@ -35,4 +35,33 @@ test('a computer file dropped on a program is offered under an unguessable ID', 
   assert.equal(first.typed, `upload --id ${first.offer.id} | './my run.sh' `);
   const untyped = fileTerminalCommand({action:'run',path:'/w/a\nb.sh',file});
   assert.equal('typed' in untyped || 'offer' in untyped, false);
+});
+
+function drag(types, text = '') {
+  const event = {prevented:false, stopped:false, preventDefault() { event.prevented = true; }, stopPropagation() { event.stopped = true; },
+    dataTransfer:{types, dropEffect:'none', getData:type => type === 'text/plain' ? text : ''}};
+  return event;
+}
+const row = 'application/x-pappai-file-tree';
+
+test('a row of the tree can be dropped on a terminal that takes input', () => {
+  const over = drag([row, 'text/plain']), idle = drag([row, 'text/plain']), foreign = drag(['Files']);
+  dragOverTerminal(over, true); dragOverTerminal(idle, false); dragOverTerminal(foreign, true);
+  assert.deepEqual([over.prevented, over.dataTransfer.dropEffect], [true, 'copy']);
+  assert.deepEqual([idle.prevented, idle.dataTransfer.dropEffect], [true, 'none']);
+  assert.equal(foreign.prevented, false, 'other drags are left to the browser');
+});
+
+test('the drop pastes the path, or says why it cannot', () => {
+  const run = (event, ready = true) => {
+    const seen = [];
+    dropOnTerminal(event, ready, text => seen.push(['paste', text]), text => seen.push(['report', text]));
+    return seen;
+  };
+  const cat = drag([row, 'text/plain'], '/workspace/a cat.png');
+  assert.deepEqual(run(cat), [['paste', '/workspace/a cat.png']]);
+  assert.deepEqual([cat.prevented, cat.stopped], [true, true]);
+  assert.deepEqual(run(drag([row], '/workspace/x'), false), []);
+  assert.equal(run(drag([row], '/workspace/a\nb'))[0][0], 'report');
+  assert.deepEqual(run(drag(['text/plain'], 'text')), []);
 });

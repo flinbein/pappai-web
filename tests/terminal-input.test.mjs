@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {forbidsField, inputValidator, joinWords, onlyEmptyObject, splitWords} from '../src/terminal/launch-input.ts';
+import {encodeKey, isNewLineKey} from '../src/terminal/keys.ts';
 
 test('terminal compact input round-trips exact arguments and reports incomplete quoting', () => {
   const values = ['', 'a b', 'a"b', "a'b", '\\', 'tabs\t', 'multi\nline', '--option=$HOME', '日本'];
@@ -46,4 +47,17 @@ test('launch schema checks local references, formats and specific argument and e
   assert.deepEqual(validate({}).map(e => e.path), ['#/args']);
   assert.deepEqual(validate({args:['three'],env:{USER:'name'}}).map(e => e.path).sort(), ['#/args/0','#/env/USER']);
   assert.ok(inputValidator(false)({}).length);
+});
+
+test('Shift+Enter is a line feed, other Enters stay with xterm', () => {
+  const press = event => isNewLineKey({key:'Enter',ctrlKey:false,altKey:false,shiftKey:true,metaKey:false,isComposing:false,...event});
+  assert.equal(press({}), true);
+  for (const event of [{shiftKey:false},{ctrlKey:true},{altKey:true},{metaKey:true},{isComposing:true},{key:'a'}]) assert.equal(press(event), false, JSON.stringify(event));
+});
+
+test('Enter after the Shift button of the touch keyboard is a line feed', () => {
+  const none = {ctrl:false,alt:false,shift:false};
+  assert.equal(encodeKey('\r', {...none,shift:true}, false, false), '\n');
+  assert.equal(encodeKey('\r', none, false, false), '\r');
+  assert.equal(encodeKey('\r', {...none,alt:true}, false, false), '\x1b\r');
 });

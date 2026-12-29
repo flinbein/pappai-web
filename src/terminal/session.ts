@@ -13,7 +13,7 @@ import {Terminal} from '@xterm/xterm';
 import {kittyImages} from './kitty';
 import {kittyLayer} from './kitty-layer';
 import {terminalSize} from './size';
-import {encodeKey, escape, isSpecialKey, noModifiers, type Modifiers} from './keys';
+import {encodeKey, escape, isNewLineKey, isSpecialKey, noModifiers, type Modifiers} from './keys';
 
 export type TerminalEnd = {error: string} | {exitCode: number} | {disconnected: true};
 type SessionEvents = {
@@ -119,6 +119,12 @@ export function openTerminal(screen: HTMLElement, fontSize: number, command: Ter
       event.preventDefault();
       if (event.code === 'KeyC') events.copy();
       else if (online()) { clearModifiers(); events.paste(); }
+      return false;
+    }
+    if (isNewLineKey(event) && !modifiers.ctrl && !modifiers.alt) {
+      event.preventDefault();
+      send(encoder.encode('\n'));
+      clearModifiers();
       return false;
     }
     if ((modifiers.ctrl || modifiers.alt || modifiers.shift) && isSpecialKey(event.key)) {

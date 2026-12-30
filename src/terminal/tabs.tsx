@@ -115,7 +115,10 @@ export default function TerminalTabs({nodes, user, sidebar, drawer, drawerReques
     channel.port1.onmessage=({data}:MessageEvent<TerminalEvent>) => {
       if (data.type==='terminal.registry') channel.port1.postMessage({type:'terminal.registryAck',seq:data.seq});
     };
+    const awake = () => { if (document.visibilityState === 'visible') hub.wake(); };
+    document.addEventListener('visibilitychange',awake);
     const dispose = () => {
+      document.removeEventListener('visibilitychange',awake);
       hub.dispose();
       channel.port1.close();
       channel.port2.close();

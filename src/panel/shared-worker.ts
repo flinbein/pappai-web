@@ -9,7 +9,7 @@ import { identityUsable, prelude, readWorkerName, socketUrl } from './connection
 import { methodDeps, openMethod } from '../terminal/method-deps';
 
 type PanelRequest =
-  | {type: 'panel.detach' | 'panel.logout'}
+  | {type: 'panel.detach' | 'panel.logout' | 'panel.wake'}
   | {type: 'panel.documentLock'; name: string}
   | {type: 'panel.window'; path:string}
   | {type: 'panel.rpc'; id: number; method: string; params: unknown}
@@ -275,6 +275,10 @@ function dispatch(client: Client, message: Request) {
         client.path=message.path;
         changedConsoleState();
       }
+      break;
+    case 'panel.wake':
+      panel!.wake();
+      terminals.wake();
       break;
     case 'panel.watchConnection':
       client.stopObservingConnection ??= panel!.observeConnection(connection =>

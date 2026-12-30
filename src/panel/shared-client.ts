@@ -18,6 +18,7 @@ export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'sub
   private worker: SharedWorker;
   private port: MessagePort;
   private stopped = false;
+  private lifetime = new AbortController();
   private releaseDocumentLock?: () => void;
   private nextId = 0;
   private requests = new Map<number, {resolve(value: unknown): void; reject(error: Error): void}>();
@@ -66,6 +67,9 @@ export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'sub
           break;
       }
     };
+    const awake = () => { if (document.visibilityState === 'visible') this.port.postMessage({type: 'panel.wake'}); };
+    document.addEventListener('visibilitychange', awake, {signal: this.lifetime.signal});
+    window.addEventListener('online', awake, {signal: this.lifetime.signal});
     this.port.start();
     this.setWindowPath(location.pathname);
     if (navigator.locks) {
@@ -125,6 +129,7 @@ export class SharedPanelConnection implements Pick<PanelConnection, 'rpc' | 'sub
   stop() {
     if (this.stopped) return;
     this.stopped = true;
+    this.lifetime.abort();
     if (terminalPort === this.port) terminalWindowPort = undefined;
     this.worker.onerror = null;
     this.port.postMessage({type: 'panel.detach'});

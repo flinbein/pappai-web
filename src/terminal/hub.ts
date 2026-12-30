@@ -23,7 +23,18 @@ interface Watch {
   pending: Map<number, number>;
   imageSeq?: number;
 }
+// One run of the program. A shell gets an ID, so that a new socket can attach to it after the connection was lost.
+interface Run {
+  keep?: string;
+  // The position in what the controller sent: a text frame counts one, binary data its length.
+  received: number;
+  over: boolean;
+  lostAt?: number;
+  timer?: ReturnType<typeof setTimeout>;
+  reconnect?(): void;
+}
 interface Session {
+  current?: Run;
   pipeKeyboard?:boolean;
   keyboard:boolean;
   entry: Omit<TerminalEntry, 'owner'>;
@@ -57,6 +68,9 @@ const programName = (command: Extract<TerminalStart,{argv:string[]}>) => command
 // A prompt is taken as ready when the shell has been quiet for this long.
 const promptQuietMs = 100;
 const shellFailedMs = 3000;
+// The controller keeps a terminal without a socket for this long.
+const keptMs = 30 * 60_000;
+const attemptMs = 15_000;
 const maxFrames = 32, maxBytes = 131072;
 const maxImageFrames = 8192, maxImageBytes = 32 * 1024 * 1024;
 
@@ -167,6 +181,11 @@ export class TerminalHub {
       s.watches.delete(port);
       if (s.owner === port) this.transfer(s, undefined);
     }
+  }
+  // A page became visible or the network came back: do not wait for the next attempt. An attempt that began while the
+  // system blocked the network of the browser may hang for minutes.
+  wake() {
+    for (const s of this.sessions.values()) if (live(s) && s.current?.lostAt) s.current.reconnect?.();
   }
   dispose() {
     this.ports.clear();
@@ -386,12 +405,31 @@ export class TerminalHub {
     s.watches.clear();
     s.owner = undefined;
     clearTimeout(s.typing);
-    this.closeSocket(s.socket);
+    this.endRun(s);
     s.model.dispose();
   }
   private closeSocket(socket:WebSocket) {
     socket.onopen = socket.onmessage = socket.onclose = socket.onerror = null;
     socket.close();
+  }
+  // Closing the socket alone would leave the program running in the controller.
+  private endRun(s:Session) {
+    const run = s.current;
+    s.current = undefined;
+    clearTimeout(run?.timer);
+    if (run?.keep && !run.over) {
+      const end = JSON.stringify({end:true});
+      if (run.lostAt) {
+        try {
+          const socket = this.connect(this.browserSession, s.requestSandbox);
+          socket.onopen = () => {
+            socket.send(JSON.stringify({attach:{id:run.keep, received:run.received}}));
+            socket.send(end);
+          };
+        } catch { /* The controller ends it later. */ }
+      } else if (open(s)) s.socket.send(end);
+    }
+    this.closeSocket(s.socket);
   }
 
   // force: the person agreed to end the running process. The new one does not wait for its end.
@@ -404,7 +442,7 @@ export class TerminalHub {
     }
     clearTimeout(s.typing);
     s.transfers?.stop();
-    this.closeSocket(s.socket);
+    this.endRun(s);
     if (s.files) {
       const previous = s.files;
       s.retiredTransfers.add(previous);
@@ -519,12 +557,12 @@ export class TerminalHub {
 
   private bindRun(s:Session,socket:WebSocket) {
     const {command,model}=s;
-    s.socket=socket;
-    socket.binaryType = 'arraybuffer';
+    const run:Run = s.current = {received:0, over:false, ...('argv' in command && {keep:crypto.randomUUID()})};
+    const current = () => s.current === run;
     const files = s.files = fileTransfers(command,message => this.report(s,message),
       url => (s.owner ?? this.ports.keys().next().value)?.postMessage({type:'terminal.download', url}));
     const transfers = s.transfers = terminalTransfers({
-      send: frame => { if (s.socket === socket && open(s)) socket.send(JSON.stringify(frame)); },
+      send: frame => { if (current() && open(s)) s.socket.send(JSON.stringify(frame)); },
       stream: () => this.stream(this.browserSession),
       changed: list => {
         if (s.transfers !== transfers || this.sessions.get(s.entry.id) !== s) return;
@@ -539,19 +577,23 @@ export class TerminalHub {
     // The images of the program that ran here before stay for what it left on the screen.
     const kitty = kittyImages(change => {
       for (const port of s.watches.keys()) port.postMessage({type:'terminal.image', id:s.entry.id, change});
-    }, text => { if (s.keyboard && !s.pipeKeyboard && s.socket === socket && open(s)) socket.send(encoder.encode(text)); });
+    }, text => { if (s.keyboard && !s.pipeKeyboard && current() && s.entry.state === 'online' && open(s)) s.socket.send(encoder.encode(text)); });
     for (const [id, image] of s.kitty?.images ?? []) kitty.images.set(id, image);
     s.kitty = kitty;
-    socket.onopen = () => {
+    const started = () => {
       socket.onopen = null;
       // The terminal socket starts with {start: {rows, cols, pixelWidth?, pixelHeight?, argv?, cwd?}} and has no separate start acknowledgement; a method
       // socket starts its call with the same frame.
-      socket.send(JSON.stringify({start:{rows:model.rows, cols:model.cols, ...s.pixels,  ...startFields(command)}}));
+      socket.send(JSON.stringify({start:{rows:model.rows, cols:model.cols, ...s.pixels, ...startFields(command), ...(run.keep && {keep:run.keep})}}));
       Object.assign(s.entry, {state:'online', detail:'working'});
       this.changed();
     };
     const finish = (state: TerminalState, detail: string) => {
       if (!live(s)) return;
+      run.over = true;
+      // Everything arrived, so the controller need not keep it for another connection.
+      if (run.keep && open(s)) s.socket.send(JSON.stringify({end:true}));
+      clearTimeout(run.timer);
       clearTimeout(s.typing);
       transfers.stop();
       const shellFailed = state === 'nonzero' && 'argv' in command && !command.argv.length && Date.now() - s.diagnostic.time < shellFailedMs &&
@@ -565,12 +607,13 @@ export class TerminalHub {
     };
     let typed = 'argv' in command ? command.typed : undefined;
     const typeCommand = () => {
-      if (!typed || s.socket !== socket || !live(s) || !open(s)) return;
-      socket.send(encoder.encode(typed));
+      if (!typed || !current() || s.entry.state !== 'online' || !open(s)) return;
+      s.socket.send(encoder.encode(typed));
       typed = undefined;
     };
-    socket.onmessage = ({data}: MessageEvent<unknown>) => {
+    const receive = ({data}: MessageEvent<unknown>) => {
       if (data instanceof ArrayBuffer) {
+        run.received += data.byteLength;
         if (typed) {
           clearTimeout(s.typing);
           s.typing = setTimeout(typeCommand, promptQuietMs);
@@ -581,6 +624,8 @@ export class TerminalHub {
       }
       if (typeof data !== 'string') return;
       const info = JSON.parse(data);
+      if (info.attached) { attached(info.attached.from); return; }
+      run.received++;
       if (info.exit && typeof info.exit === 'object') {
         const {exitCode, signal} = info.exit;
         finish(exitCode === 0 ? 'closed' : 'nonzero', typeof exitCode === 'number' ? 'exit code ' + exitCode : 'signal ' + signal);
@@ -599,10 +644,56 @@ export class TerminalHub {
         Object.assign(s.entry, {state:'online', detail:'working',
           program:info.program?.split('/').pop() || s.entry.program, sandbox:info.sandboxed ?? s.entry.sandbox});
         const size=JSON.stringify({cols:model.cols,rows:model.rows,...s.pixels});
-        if (s.startSize!==size) socket.send(size);
+        if (s.startSize!==size) s.socket.send(size);
         this.changed();
       } else if (typeof info.exitCode === 'number') finish(info.exitCode ? 'nonzero' : 'closed', 'exit code ' + info.exitCode);
     };
-    socket.onclose = () => { if (live(s)) files.abort(); finish('closed', 'disconnected'); };
+    const attached = (from: number) => {
+      clearTimeout(run.timer);
+      run.lostAt = undefined;
+      failures = 0;
+      // The controller keeps only the end of a long output. What comes next may begin inside a sequence.
+      if (from > run.received) {
+        const note = encoder.encode('\x18\x1b[0m\r\n--- Some output was lost while the connection was down ---\r\n');
+        model.write(note, () => this.publish(s, {type:'terminal.output', data:note}));
+      }
+      run.received = from;
+      Object.assign(s.entry, {state:'online', detail:'working'});
+      s.socket.send(JSON.stringify({resize:{rows:model.rows, cols:model.cols, ...s.pixels}}));
+      this.changed();
+    };
+    let failures = 0;
+    const lost = () => {
+      if (!current() || !live(s)) return;
+      clearTimeout(run.timer);
+      run.lostAt ??= Date.now();
+      if (!run.keep || Date.now() - run.lostAt > keptMs) { files.abort(); finish('closed', 'disconnected'); return; }
+      s.release = undefined;
+      if (s.entry.detail !== 'reconnecting') {
+        Object.assign(s.entry, {state:'connecting', detail:'reconnecting'});
+        this.changed();
+      }
+      run.timer = setTimeout(reconnect, Math.min(1000 * 2 ** failures++, 30_000));
+    };
+    const reconnect = () => {
+      clearTimeout(run.timer);
+      this.closeSocket(s.socket);
+      let next: WebSocket;
+      try { next = this.connect(this.browserSession, s.requestSandbox); } catch { lost(); return; }
+      bind(next);
+      next.onopen = () => next.send(JSON.stringify({attach:{id:run.keep, received:run.received}}));
+      run.timer = setTimeout(() => { this.closeSocket(next); lost(); }, attemptMs);
+    };
+    run.reconnect = reconnect;
+    const bind = (next: WebSocket) => {
+      s.socket = next;
+      next.binaryType = 'arraybuffer';
+      next.onmessage = receive;
+      next.onclose = lost;
+    };
+    bind(socket);
+    socket.onopen = started;
+    // A socket that never opened has started nothing to come back to.
+    socket.onclose = () => { if (s.entry.state === 'online') lost(); else { if (live(s)) files.abort(); finish('closed', 'disconnected'); } };
   }
 }

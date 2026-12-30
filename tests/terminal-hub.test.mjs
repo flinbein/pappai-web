@@ -6,6 +6,8 @@ import {TerminalHub} from '../src/terminal/hub.ts';
 import {useWorkerDeviceReplies} from '../src/terminal/protocol.ts';
 
 const encode = text => new TextEncoder().encode(text);
+// Without the random ID that lets a shell outlive its socket.
+const startOf = ({start: {keep, ...start}}) => { assert.match(keep, /^[\w-]{16,64}$/); return {start}; };
 const decode = data => new TextDecoder().decode(data);
 async function until(read) {
   const end = Date.now() + 2000;
@@ -92,7 +94,7 @@ test('one PTY per launch, private launch fields, port and epoch fenced handoff a
   const socket = launch();
   socket.start();
   // The terminal socket starts with {start: {rows, cols, argv}} (docs/transports.md).
-  assert.deepEqual(socket.controls[0], {start:{rows:22, cols:90, argv:['/bin/sh','secret']}});
+  assert.deepEqual(startOf(socket.controls[0]), {start:{rows:22, cols:90, argv:['/bin/sh','secret']}});
   owner.send('watch');
   mirror.send('watch');
   const first = await until(() => owner.frames('snapshot')[0]);
@@ -124,7 +126,7 @@ test('one PTY per launch, private launch fields, port and epoch fenced handoff a
   hub.detach(mirror.port);
   assert.equal(socket.readyState, 1);
   socket.close();
-  await until(() => owner.frames('registry').at(-1).entries[0].detail === 'disconnected');
+  await until(() => owner.frames('registry').at(-1).entries[0].detail === 'reconnecting');
   owner.send('take', {cols:80, rows:24});
   assert.equal(sockets.length, 1);
   owner.send('remove', {ids:[1]});
@@ -141,7 +143,7 @@ test('the size in pixels goes with the start and with every resize', async t => 
   size({cols:90, rows:22, pixelWidth:810, pixelHeight:396});
   await delay(20);
   socket.start();
-  assert.deepEqual(socket.controls[0], {start:{rows:22, cols:90, pixelWidth:810, pixelHeight:396, argv:['/bin/sh']}});
+  assert.deepEqual(startOf(socket.controls[0]), {start:{rows:22, cols:90, pixelWidth:810, pixelHeight:396, argv:['/bin/sh']}});
   size({cols:60, rows:20, pixelWidth:540, pixelHeight:360});
   await until(() => socket.controls.some(c => c.resize?.cols === 60));
   assert.deepEqual(socket.controls.at(-1), {resize:{rows:20, cols:60, pixelWidth:540, pixelHeight:360}});
@@ -209,7 +211,7 @@ test('Run again opens a fresh connection in the same tab and preserves previous 
   const second = await until(() => sockets[1]);
   assert.equal(sockets.length,2,'two rapid requests open only one connection');
   second.start();
-  assert.deepEqual(second.controls[0],{start:{rows:22, cols:90, argv:['/bin/sh','private argument']}});
+  assert.deepEqual(startOf(second.controls[0]),{start:{rows:22, cols:90, argv:['/bin/sh','private argument']}});
   second.output('\x1b[2J\x1b[Hnew output');
   observer.send('watch');
   const snapshot = await until(() => observer.frames('snapshot').find(frame=>frame.data.includes('new output')));
@@ -332,7 +334,7 @@ test('a shell starts without argv, in its folder', async t => {
   const {owner, launch} = setup(t);
   const socket = launch({argv:[], env:{}, cwd:'/w'});
   socket.start();
-  assert.deepEqual(socket.controls[0], {start:{rows:22, cols:90, cwd:'/w'}});
+  assert.deepEqual(startOf(socket.controls[0]), {start:{rows:22, cols:90, cwd:'/w'}});
   assert.equal((await until(() => lastEntry(owner))).program, 'shell');
 });
 
@@ -378,6 +380,85 @@ test('only a shell that fails at once is marked', async t => {
   socket.start();
   socket.onmessage({data:JSON.stringify({error:{code:'pappai.permission_denied', message:'No'}})});
   assert.equal((await until(() => lastEntry(owner)?.state === 'failed' && lastEntry(owner))).shellFailed, undefined);
+});
+
+test('a shell attaches again after its connection was lost', async t => {
+  const {hub, owner, launch, sockets} = setup(t);
+  const first = launch({argv:[], env:{}});
+  first.readyState = 1;
+  first.onopen();
+  const {keep} = first.controls[0].start;
+  assert.match(keep, /^[\w-]{16,64}$/);
+  owner.send('watch');
+  first.output('one ');
+  first.onmessage({data:JSON.stringify({transfer:{id:'t1', kind:'upload', prompt:'Pick'}})});
+  first.close();
+  await until(() => lastEntry(owner)?.detail === 'reconnecting');
+  assert.equal(lastEntry(owner).state, 'connecting');
+  assert.equal(lastEntry(owner).transfers.length, 1, 'a request goes on waiting');
+  hub.wake();
+  assert.equal(sockets.length, 2);
+  // Woken again, it replaces an attempt that hangs.
+  hub.wake();
+  assert.equal(sockets.length, 3);
+  assert.equal(sockets[1].readyState, 3);
+  const next = sockets[2];
+  next.readyState = 1;
+  next.onopen();
+  assert.deepEqual(next.controls, [{attach:{id:keep, received:5}}]);   // four bytes and one text frame
+  next.onmessage({data:JSON.stringify({attached:{from:5}})});
+  next.output('two');
+  await until(() => lastEntry(owner).state === 'online');
+  assert.deepEqual(next.controls[1], {resize:{rows:22, cols:90}});
+  next.close();
+  hub.wake();
+  sockets[3].readyState = 1;
+  sockets[3].onopen();
+  assert.equal(sockets[3].controls[0].attach.received, 8);
+  sockets[3].onmessage({data:JSON.stringify({attached:{from:100}})});
+  const text = () => owner.frames('output').map(({data}) => decode(data)).join('') + owner.frames('snapshot').map(({data}) => data).join('');
+  await until(() => text().includes('Some output was lost'));
+  sockets[3].onmessage({data:JSON.stringify({exit:{exitCode:0, signal:null}})});
+  await until(() => lastEntry(owner).detail === 'exit code 0');
+  assert.deepEqual(sockets[3].controls.at(-1), {end:true}, 'the panel confirms the end');
+});
+
+test('closing a terminal ends its program, also without a connection', async t => {
+  const {hub, owner, launch, sockets} = setup(t);
+  const first = launch({argv:[], env:{}});
+  first.start();
+  owner.send('remove', {ids:[1]});
+  assert.deepEqual(first.controls.at(-1), {end:true});
+  const second = launch({argv:[], env:{}});
+  second.start();
+  const {keep} = second.controls[0].start;
+  second.close();
+  owner.send('remove', {ids:[2]});
+  const last = sockets.at(-1);
+  assert.notEqual(last, second);
+  last.readyState = 1;
+  last.onopen();
+  assert.equal(last.controls[0].attach.id, keep);
+  assert.deepEqual(last.controls[1], {end:true});
+  hub.wake();
+  assert.equal(sockets.at(-1), last, 'no more attempts');
+});
+
+test('a terminal that ended meanwhile says so', async t => {
+  const {hub, owner, launch, sockets} = setup(t);
+  const first = launch({argv:[], env:{}});
+  first.start();
+  first.close();
+  hub.wake();
+  const next = sockets[1];
+  next.readyState = 1;
+  next.onopen();
+  next.onmessage({data:JSON.stringify({error:{code:'pappai.not_found', message:'The terminal ended while it was disconnected'}})});
+  next.close();
+  await until(() => lastEntry(owner)?.state === 'failed');
+  assert.match(lastEntry(owner).detail, /ended while/);
+  hub.wake();
+  assert.equal(sockets.length, 2);
 });
 
 test('a running terminal restarts only when asked to end its process', async t => {

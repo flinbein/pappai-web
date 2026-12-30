@@ -94,6 +94,7 @@ export class PanelConnection {
   private connectionObservers = new Set<(connection: number | null) => void>();
   private generation = 0;
   private currentConnection: number | null = null;
+  private connectingSince = 0;
 
   constructor(options: ConnectionOptions) {
     this.options = options;
@@ -113,6 +114,7 @@ export class PanelConnection {
       return;
     }
     this.socket = socket;
+    this.connectingSince = Date.now();
     let opened = false;
     socket.onopen = () => {
       if (this.socket !== socket) return;
@@ -190,6 +192,22 @@ export class PanelConnection {
     if (!set) this.notified.set(method, set = new Set());
     set.add(notify);
     return () => { set.delete(notify); };
+  }
+
+  // The page became visible or the network came back: connect now. An attempt that began while the system blocked the
+  // network of the browser may hang for minutes; a recent one goes on.
+  wake() {
+    if (this.stopped || this.currentConnection !== null) return;
+    if (this.waiting) {
+      clearTimeout(this.timer);
+      this.waiting = false;
+    } else if (this.socket?.readyState === 0 && Date.now() - this.connectingSince > 3000) {
+      const socket = this.socket;
+      this.disconnect();
+      socket.close();
+    } else return;
+    this.failures = 0;
+    this.connect();
   }
 
   stop() {

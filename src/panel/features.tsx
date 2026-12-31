@@ -87,9 +87,15 @@ interface MethodProps {
 }
 
 function FeatureSchema({ feature }: { feature: Feature }) {
-  return feature.schema !== undefined && <details id="schema-block">
-    <summary>JSON schema</summary><pre id="feature-schema">{formatJSON(feature.schema)}</pre>
-  </details>;
+  return <>
+    {feature.schema !== undefined && <details id="schema-block">
+      <summary>JSON schema</summary><pre id="feature-schema">{formatJSON(feature.schema)}</pre>
+    </details>}
+    {/* What pappai does not check: the method does, so the input form knows nothing of it. */}
+    {Object.entries(feature.hints ?? {}).map(([part,{format,content}]) => <details key={part} className="feature-hint" open={part.split('.')[0]==='input'}>
+      <summary>{part} · {format}</summary><pre>{typeof content === 'string' ? content : formatJSON(content)}</pre>
+    </details>)}
+  </>;
 }
 
 export function FeatureReference({ feature }: { feature: Feature }) {

@@ -27,6 +27,8 @@ export interface Feature {
   pipe?: boolean;
   doc?: string;
   schema?: {input?: unknown; result?: unknown; data?: unknown};
+  // What a part of a value looks like (input.arguments), in any language. pappai checks nothing by it.
+  hints?: Record<string, {format: string; content: unknown}>;
   // The streams an APP feature declares: stdin, stdout and terminal, each optional or required.
   streams?: Record<string, 'optional' | 'required'>;
   provides?: {methods?: number; events?: number; documents?: number};

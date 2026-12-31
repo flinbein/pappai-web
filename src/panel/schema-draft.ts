@@ -53,7 +53,8 @@ export function saveDraft(draft:Draft):SavedDraft {
     default: return {kind:draft.kind,value:draft.value};
   }
 }
-export interface DraftIssue {path:string;message:string}
+// A warning does not keep the form from being sent.
+export interface DraftIssue {path:string;message:string;warning?:boolean}
 const omitted = Symbol('omitted');
 let nextId=0;
 
@@ -195,7 +196,7 @@ export function draftFor(schema:unknown,value:unknown=undefined,options:{all?:bo
           const fieldNode=childNode(node,name);
           const present=Object.hasOwn(existing,name);
           const mandatory=required.includes(name);
-          if (!present && (!fresh || field===false || !mandatory && (!all || isRecursiveField(field,fieldNode,node)))) return [];
+          if (!present && (!fresh || field===false || !mandatory && (!all || opensObject(field,fieldNode) || isRecursiveField(field,fieldNode,node)))) return [];
           return [{name,required:mandatory,value:build(field,present?existing[name]:undefined,level+1,fieldNode)}];
         });
         return {...base,kind,fields};
@@ -215,6 +216,16 @@ export function draftFor(schema:unknown,value:unknown=undefined,options:{all?:bo
     }
   }
   return build(schema,value,depth,options.node ?? compiledNode(schema),options.saved);
+}
+
+// An optional object without a default: its required fields would have to be filled in before the form can be sent.
+function opensObject(schema:unknown,node:SchemaNode|undefined):boolean {
+  const target=resolveLayout(schema,node);
+  if (!record(target.schema) || Object.hasOwn(target.schema,'default')) return false;
+  const kind=kindOf(target.schema);
+  if (kind!=='anyOf' && kind!=='oneOf') return kind==='object';
+  const first=initialBranch(target.schema[kind] as unknown[],target.node?.[kind],kind,undefined);
+  return kindOf(resolveLayout((target.schema[kind] as unknown[])[first],target.node?.[kind]?.[first]).schema)==='object';
 }
 
 function isRecursiveField(schema:unknown,node:SchemaNode|undefined,parent:SchemaNode|undefined) {

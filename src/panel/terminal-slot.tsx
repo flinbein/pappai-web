@@ -34,14 +34,14 @@ export function TerminalProvider({children, ...props}: {
   </AttachTerminal.Provider>;
 }
 
-export function TerminalSlot({node, method, feature, input}: Partial<CliAction>) {
+export function TerminalSlot({node, method, feature, input, modes}: Partial<CliAction>) {
   const outlet = useRef<HTMLDivElement>(null);
   const attach = useContext(AttachTerminal)!;
   const {key} = useLocation();
   useLayoutEffect(() => {
     if (!node || !method) return;
-    attach({element:outlet.current!, entryKey:key, action:{node, method, feature, input}});
+    attach({element:outlet.current!, entryKey:key, action:{node, method, feature, input, modes}});
     return () => attach(undefined);
-  }, [attach, key, node, method, feature, input]);
+  }, [attach, key, node, method, feature, input, modes]);
   return <div className="terminal-outlet" ref={outlet}/>;
 }

@@ -1,14 +1,13 @@
 import { canLendAll } from '../logic/call-lease';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppWindow, FileKey, FolderTree, KeyRound, Link2, ListTree, Mail, Pencil, ShieldCheck, SlidersHorizontal, Terminal, UserCog, Users } from 'lucide-react';
-import { call, checkCall, errorMessage, streamed } from './api';
+import { call, checkCall, errorMessage } from './api';
 import { AppEditor, EnvironmentEditor, FilesEditor, LeaseEditor, LimitsEditor, MembersEditor, PermissionsEditor, SecretsEditor } from './settings';
 import type { DirectoryNode, Status } from './api';
 import { Dialog, useMounted } from './controls';
 import { snapshotReader } from './refresh-snapshot';
-import { FeatureLinks, FeatureReference, Method } from './features';
+import { FeatureLinks, FeatureReference, MethodPage } from './features';
 import { EventLog } from './event-log';
-import { TerminalSlot } from './terminal-slot';
 import { NodeCatalogProvider, useFeatureHelp, useNodeCatalog, useNodeOverviewEvent } from './node-catalog';
 import type { Refresh } from './workspace';
 import { createActions, TreeActionDialog, type CreateAction } from './tree-controls';
@@ -168,8 +167,7 @@ function NodePanelContent({ user, session, node, nodes, permissionRevision, acti
       // The opened feature with its documentation (read when it opens), else the catalog's entry.
       const feature = featureHelp?.data?.[name] ?? catalog[name];
       if (!feature) return <p role="status">This feature is unavailable for this node.</p>;
-      if (streamed(feature)) return <TerminalSlot node={id} method={name} feature={feature} />;
-      if (feature.type === 'method') return <Method key={name} user={user} id={id} name={name} feature={feature} refresh={refresh}
+      if (feature.type === 'method') return <MethodPage key={name} user={user} id={id} name={name} feature={feature} refresh={refresh}
         lendAllTo={canLendAll(feature, nodes.find(n => n.id === user)) ? node.name : undefined} />;
       return <><h2>{name}</h2><FeatureReference feature={feature} />{feature.type === 'event' && <EventLog key={name} node={id} name={name} />}</>;
     }

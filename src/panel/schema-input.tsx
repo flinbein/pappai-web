@@ -35,6 +35,8 @@ interface Props {
   id?:string;label:string;value:string|undefined;change(text:string, form?:MethodInputDraft['form']):void;
   saveForm?:boolean; savedForm?:MethodInputDraft['form'];
   schema?:unknown; layout?:unknown; compactJson?:boolean; emptyAllowed?:boolean; seedOptional?:boolean;
+  // The layout says more than the schema, from hints: what breaks only the layout is a warning.
+  hinted?:boolean;
   afterInput?:(preview:unknown)=>ReactNode;
 }
 export function SchemaInput(props:Props) {
@@ -42,7 +44,7 @@ export function SchemaInput(props:Props) {
   return fixed ? props.afterInput?.({}) ?? null : <EditableSchemaInput {...props}/>;
 }
 
-function EditableSchemaInput({id,label,value,change,schema,layout=schema,compactJson=false,emptyAllowed=false,seedOptional=true,saveForm=false,savedForm,afterInput}:Props) {
+function EditableSchemaInput({id,label,value,change,schema,layout=schema,compactJson=false,emptyAllowed=false,seedOptional=true,hinted=false,saveForm=false,savedForm,afterInput}:Props) {
   // An equal schema in a new object (a method's schema from the catalog, then from its documentation) keeps the form:
   // a new root would replace every input, losing what was typed meanwhile.
   const layoutKey=typeof layout==='string'?'':stringify(layout);
@@ -65,10 +67,12 @@ function EditableSchemaInput({id,label,value,change,schema,layout=schema,compact
     return draftFor(editorSchema,parsed.data,{all:seedOptional});
   },[supportsForm,draft,editorSchema,initial,value,emptyAllowed,parsed,seedOptional,savedForm,schemaKey]);
   const validating=useMemo(()=>inputValidator(typeof schema==='string'?undefined:schema),[schema]);
+  const advising=useMemo(()=>hinted?inputValidator(editorSchema):()=>[],[hinted,editorSchema]);
   const inForm=mode==='form' && root!==undefined;
   const draftResult=inForm?collectDraft(root):undefined;
   const formResult=draftResult??parsed;
-  const issues=emptyAllowed && !initial.trim() ? [] : formResult.issues.length ? formResult.issues : validating(formResult.data);
+  const issues:DraftIssue[]=emptyAllowed && !initial.trim() ? [] : formResult.issues.length ? formResult.issues : validating(formResult.data);
+  if (!issues.length && formResult.data!==undefined) issues.push(...advising(formResult.data).map(issue=>({...issue,warning:true})));
   const raw=initial===incomplete && root ? '' : initial;
   function update(root:Draft) {
     const text=textFor(root);
@@ -90,7 +94,7 @@ function EditableSchemaInput({id,label,value,change,schema,layout=schema,compact
       compactJson ? <label>{!supportsForm && label}<textarea id={id} aria-label={label} rows={5} spellCheck={false}
         autoCapitalize="off" value={raw} onChange={event=>editJson(event.target.value)}/></label> :
         <JsonInput label={label} value={raw} change={editJson}/>}
-    {!inForm && issues.length>0 && <ul className="schema-errors">{issues.map((issue,index)=><li key={index}>{issue.path.replace(/^#/,'') || '/'} {issue.message}</li>)}</ul>}
+    {!inForm && issues.length>0 && <ul className="schema-errors">{issues.map((issue,index)=><li key={index} className={issue.warning?'schema-warning':undefined}>{issue.path.replace(/^#/,'') || '/'} {issue.message}</li>)}</ul>}
   </div>{afterInput?.(draftResult?draftResult.preview:parsed.data)}</>;
 }
 
@@ -119,7 +123,7 @@ function Editor({node,label,path,issues,change,root,required,remove,removeDisabl
     if (node.kind==='array') return !node.items.some((_,i)=>issue.path===childPath(path,i) || issue.path.startsWith(childPath(path,i)+'/'));
     return true;
   });
-  const errors=[...exact,...unnamed].map((issue,i)=><small key={i} className="schema-error">{issue.path!==path && issue.path.replace(path,'')+' '}{issue.message}</small>);
+  const errors=[...exact,...unnamed].map((issue,i)=><small key={i} className={issue.warning?'schema-error schema-warning':'schema-error'}>{issue.path!==path && issue.path.replace(path,'')+' '}{issue.message}</small>);
   const removeButton=remove && <button className="secondary schema-remove" type="button" title={`Remove ${label}`} aria-label={`Remove ${label}`}
     disabled={removeDisabled} onClick={remove}>×</button>;
   if (node.kind==='anyOf' || node.kind==='oneOf') {
@@ -171,14 +175,15 @@ function Editor({node,label,path,issues,change,root,required,remove,removeDisabl
     }
     if (root) return <>{description && <small>{description}</small>}{body}{errors}</>;
     const count=exact.length+descendants.length;
+    const onlyWarnings=[...exact,...descendants].every(issue=>issue.warning);
     return <div className="schema-row schema-group">
       <details open={open} onToggle={event=>setOpen(event.currentTarget.open)}>
-        <summary title={description}>{title} <small>{summary}</small>{count>0 && <small className="schema-error">{count} {count===1?'issue':'issues'}</small>}</summary>
+        <summary title={description}>{title} <small>{summary}</small>{count>0 && <small className={onlyWarnings?'schema-error schema-warning':'schema-error'}>{count} {onlyWarnings?'warning':'issue'}{count===1?'':'s'}</small>}</summary>
         <div className="schema-group-body">{body}{errors}</div>
       </details>{removeButton}
     </div>;
   }
-  const invalid=errors.length>0 || undefined;
+  const invalid=[...exact,...unnamed].some(issue=>!issue.warning) || undefined;
   let control:ReactNode;
   switch(node.kind) {
     case 'const': case 'null': control=<output id={id}><code>{JSON.stringify(node.value)}</code></output>;break;

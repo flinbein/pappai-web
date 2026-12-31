@@ -1,6 +1,7 @@
 import {compileSchema, draft2020, type JsonSchema, type SchemaNode} from 'json-schema-library';
 import {addFormats} from 'json-schema-library/formats';
 import type {Feature} from '../panel/api';
+import type {CallModes} from '../panel/call-mode-field';
 import type {Offer} from './transfers';
 
 addFormats([draft2020]);
@@ -14,6 +15,8 @@ export interface CliAction {
   method: string;
   feature?: Feature;
   input?: unknown;
+  // The ways to run the method, and the one in use: a terminal or stdio.
+  modes?: CallModes;
 }
 export type Stdio = {stdin:'keyboard'|'file'|'server';stdout:'screen'|'download'|'server';inputPath?:string;outputPath?:string};
 // An empty argv starts the identity's shell; `typed` is typed at its prompt and not run.

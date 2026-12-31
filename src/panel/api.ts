@@ -33,9 +33,6 @@ export interface Feature {
   streams?: Record<string, 'optional' | 'required'>;
   provides?: {methods?: number; events?: number; documents?: number};
 }
-export function streamed(feature?: Feature) {
-  return feature?.type === 'method' && !!(feature.terminal || feature.pipe);
-}
 export type Catalog = Record<string, Feature>;
 export const statusLabel: Record<Status, string> = {
   running: 'Running', stopping: 'Stopping', stopped: 'Stopped', error: 'Error', unconfigured: 'Not configured', suspended: 'Suspended',

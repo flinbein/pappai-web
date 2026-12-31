@@ -31,3 +31,13 @@ export function screenBytes(bytes: Uint8Array, previousWasCR: boolean): {bytes: 
 
 // A random stream key (at least 16 characters).
 export const streamKey = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), b => b.toString(16).padStart(2, '0')).join('');
+
+// How a person can run a method, the usual way first: for its result (as any call), on a terminal, or with its
+// stdin and stdout. A call opens no stream, so a method that requires one has no such way.
+export type CallMode = 'call' | 'terminal' | 'stdio';
+export function callModes(declared: Declared = {}): CallMode[] {
+  const {stdin, stdout, terminal} = declared;
+  if (terminal === 'required') return ['terminal'];
+  const needed = stdin === 'required' || stdout === 'required';
+  return [...(terminal ? ['terminal' as const] : []), ...(needed ? [] : ['call' as const]), ...(stdin || stdout ? ['stdio' as const] : [])];
+}

@@ -8,6 +8,8 @@ import {call,getCatalog,type Feature} from '../panel/api';
 import {usePappaiEvent} from '../panel/use-pappai-event';
 import {initialSchemaText, SchemaInput, type MethodInputDraft} from '../panel/schema-input';
 import {draftKey, useSessionDraft} from '../panel/session-drafts';
+import {CallModeField} from '../panel/call-mode-field';
+import {hintedLayout} from '../logic/hint-schema';
 import {ALL_ACCESS} from '../logic/call-lease';
 import {LendAll} from '../panel/lend-all';
 
@@ -36,22 +38,21 @@ export function LaunchForm({action, startLabel, visible, user, theme, chooseThem
   const profileTerminal=startLabel==='Start' && action.method.endsWith('.terminal');
   const currentFeature=feature ?? action.feature;
   const schema = currentFeature?.schema?.input;
+  const hinted = useMemo(() => hintedLayout(schema, currentFeature?.hints), [schema, currentFeature?.hints]);
   const validate = useMemo(() => inputValidator(schema), [schema]);
   const fixedInput = useMemo(() => onlyEmptyObject(schema,validate), [schema,validate]);
   const stream = action.feature?.type === 'method';
   const inputDraftKey = user && stream && action.input === undefined ? draftKey(user, action.node, action.method) : undefined;
   const [draft, setDraft] = useSessionDraft<MethodInputDraft>(inputDraftKey,
     action.input === undefined ? undefined : {text:JSON.stringify(action.input, null, 2)});
-  const [usePipe, setUsePipe] = useState(false);
   const [upload, setUpload] = useState<File>();
   const [stdio,setStdio]=useState<Stdio>({stdin:'keyboard',stdout:'screen'});
   const redirected=stdio.stdin!=='keyboard' || stdio.stdout!=='screen';
-  const supportsPipes=!!(stream && action.feature?.pipe);
-  const pipe=stream && supportsPipes && (redirected || usePipe || !action.feature?.terminal);
+  const pipe=stream && !!action.feature?.pipe && (action.modes?.mode==='stdio' || !action.feature.terminal);
   const showArgs = !stream && !fixedInput && !forbidsField(schema, 'args');
   const showEnv = !stream && !fixedInput && !forbidsField(schema, 'env');
   const issues: Issue[] = [];
-  if (supportsPipes) {
+  if (pipe) {
     for (const [mode,path,label] of [[stdio.stdin,stdio.inputPath,'input'],[stdio.stdout,stdio.outputPath,'output']] as const)
       if (mode==='server' && (!path?.startsWith('/') || path.endsWith('/') || /\0|\/\/|(?:^|\/)\.{1,2}(?:\/|$)/.test(path)))
         issues.push({path:'#/stdio/'+label,message:'Enter an absolute server '+label+' file path.'});
@@ -77,7 +78,7 @@ export function LaunchForm({action, startLabel, visible, user, theme, chooseThem
   if (showEnv && (env.length || envTouched)) input.env = variables;
   let methodInput: unknown = input;
   if (stream && !fixedInput) {
-    try { methodInput = JSON.parse(draft?.text ?? initialSchemaText(schema)); }
+    try { methodInput = JSON.parse(draft?.text ?? initialSchemaText(hinted ?? schema, !hinted)); }
     catch { issues.push({path:'#', message:'Enter valid JSON.'}); }
   }
   issues.push(...validate(methodInput));
@@ -92,7 +93,7 @@ export function LaunchForm({action, startLabel, visible, user, theme, chooseThem
   const label = 'Arguments';
   function run(lease?: unknown) {
     if (issues.length) return;
-    const routing=supportsPipes && redirected ? {stdio:{stdin:stdio.stdin,stdout:stdio.stdout,
+    const routing=pipe && redirected ? {stdio:{stdin:stdio.stdin,stdout:stdio.stdout,
       ...(stdio.stdin==='server' && {inputPath:stdio.inputPath}),...(stdio.stdout==='server' && {outputPath:stdio.outputPath})},
       ...(stdio.stdin==='file' && {upload})} : {};
     const command:TerminalStart={cli:{node:action.node,method:action.method,input:methodInput,
@@ -108,12 +109,10 @@ export function LaunchForm({action, startLabel, visible, user, theme, chooseThem
       <summary>Documentation</summary>
       <FeatureReference feature={currentFeature}/>
     </details>}
-    {stream && <SchemaInput label="Method input" schema={schema} value={draft?.text}
+    <CallModeField modes={action.modes}/>
+    {stream && <SchemaInput label="Method input" schema={schema} layout={hinted ?? schema} hinted={!!hinted} seedOptional={!hinted}
+      value={draft?.text}
       change={(text,form)=>setDraft({text,form})} compactJson saveForm={!!inputDraftKey} savedForm={draft?.form}/>}
-    {stream && action.feature?.pipe && action.feature.terminal &&
-      <label>Mode<select value={pipe ? 'pipe' : 'terminal'} disabled={redirected} onChange={e => setUsePipe(e.target.value === 'pipe')}>
-        <option value="terminal">Terminal</option><option value="pipe">Pipes</option>
-      </select></label>}
     {showArgs && <fieldset className="launch-fields" aria-invalid={invalid('#/args')}>
       <legend>{label}</legend>
       {!structured && <textarea id="terminal-command" name="command" aria-label={label} rows={1} value={command}
@@ -145,7 +144,7 @@ export function LaunchForm({action, startLabel, visible, user, theme, chooseThem
         </div>;
       })}<button type="button" onClick={() => {setEnvTouched(true); setEnv([...env,{key:'',value:''}]);}}>Add variable</button></div>
     </details>}
-    {supportsPipes && <StdioFields stdio={stdio} change={setStdio} upload={upload} changeUpload={setUpload}/>}
+    {pipe && <StdioFields stdio={stdio} change={setStdio} upload={upload} changeUpload={setUpload}/>}
     <details className="terminal-stdio launch-themes">
       <summary>theme: {theme}</summary>
       <ThemeChoices value={theme} choose={chooseTheme}/>
